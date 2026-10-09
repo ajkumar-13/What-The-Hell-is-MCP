@@ -7,7 +7,7 @@ array whether or not the host can render anything.
 
 ## What the SDK gives you, and what it does not
 
-`mcp` 2.0.0b2 ships the server half of MCP Apps at `mcp.server.apps`. That
+`mcp` 2.3.0 ships the server half of MCP Apps at `mcp.server.apps`. That
 module is real, introspectable API:
 
     from mcp.server.apps import Apps, APP_MIME_TYPE, client_supports_apps
@@ -77,7 +77,7 @@ class ClockReadings:
     """What `world_clock` returns.
 
     This becomes `structuredContent` on the wire, and it is what the widget
-    reads. The `content` array carries the same facts as prose, for the model
+    reads. The `content` array carries the same facts as JSON text, for the model
     and for hosts that cannot render a View.
     """
 

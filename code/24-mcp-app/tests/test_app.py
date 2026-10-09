@@ -116,7 +116,7 @@ async def test_a_ui_client_gets_byte_identical_structured_content():
     async with Client(mcp, extensions=[UI_CLIENT]) as c:
         rich = (await c.call_tool("world_clock", {"zones": zones})).structured_content
 
-    assert plain["readings"] == rich["readings"]
+    assert plain == rich
 
 
 async def test_an_unknown_zone_is_a_row_not_a_failure():

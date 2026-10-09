@@ -635,4 +635,4 @@ Full citations are in [REFERENCES.md](../../REFERENCES.md).
 ## What to read next
 
 - **[Post 10 - Building your own MCP client](../10-mcp-client/index.md):** the client side of these exchanges: one `Client` over three transports, results read by `isError` rather than by exceptions, and the `input_required` loop driven from the client, which is where a task-capable client would add its polling.
-- **[Post 24 - MCP Apps, extensions, and where the protocol goes next](../24-mcp-apps-and-frontier/index.md):** the rest of the extension landscape, including the one extension that is unambiguously stable, and what promotion into core would mean for tasks.
+- **[Post 24 - MCP Apps, extensions, and where the protocol goes next](../24-mcp-apps-and-frontier/index.md):** the rest of the extension landscape, including the one extension that is unambiguously stable, and what promotion into core takes.

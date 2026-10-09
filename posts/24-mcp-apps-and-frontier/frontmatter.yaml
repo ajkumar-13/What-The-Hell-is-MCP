@@ -1,8 +1,23 @@
 id: mcp-024
 slug: 24-mcp-apps-and-frontier
-title: "24 · MCP Apps, extensions, and where the protocol goes next"
+title: "24 - MCP Apps, extensions, and where the protocol goes next"
+summary: "Everything new in MCP now arrives as an opt-in extension declared on every request. The post builds a tool whose result renders as a sandboxed view yet answers in text alone, then names what the protocol still leaves open."
 date: 2026-07-26
-tags: [model-context-protocol, mcp, extensions, mcp-apps, frontier, ui]
-hero: diagrams/01-a-tool-result-that-renders.svg
-reading_time: 21
+updated: 2026-10-09
+status: complete
 part: "Part VI - Interoperability and the frontier"
+level: advanced
+reading_time: 32
+tags: [mcp, extensions, mcp-apps, sandbox, sep-process, frontier]
+hero: diagrams/01-a-tool-result-that-renders.svg
+prerequisites: [mcp-023, mcp-009]
+code: included
+outcomes:
+  - id: o1
+    text: "Declare, detect, and gracefully degrade any MCP extension, not just MCP Apps."
+  - id: o2
+    text: "Ship a tool that returns a rendered interface with a text answer that stands on its own."
+  - id: o3
+    text: "Read the postMessage dialect that a view and a host speak, and tell it apart from MCP itself."
+  - id: o4
+    text: "Take a change through the Specification Enhancement Proposal process, from proposal to adoption."

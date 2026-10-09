@@ -1,0 +1,832 @@
+{
+  "standard": "2.1.0",
+  "post": "mcp-024",
+  "next_ordinal": 19,
+  "questions": [
+    {
+      "id": "mcp-024-q01",
+      "type": "mcq",
+      "track": "intuition",
+      "difficulty": 1,
+      "outcomes": [
+        "o1"
+      ],
+      "section": "1",
+      "est_minutes": 2,
+      "tags": [
+        "extensions",
+        "meta"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-09",
+      "prompt": "Under revision 2026-07-28, where does a client declare that it supports the MCP Apps extension?",
+      "select": "single",
+      "options": [
+        {
+          "key": "a",
+          "text": "In the `capabilities` of its `initialize` request, once per connection.",
+          "correct": false,
+          "feedback": "Revision 2026-07-28 removed `initialize`. The Apps and extensions pages still showed this placement when the series read them, which is exactly why they cannot be copied."
+        },
+        {
+          "key": "b",
+          "text": "In the `_meta` of every request, under the `extensions` map of its client capabilities.",
+          "correct": true,
+          "feedback": "There is no handshake, so the declaration travels with each request; the post's frame recorder found it on all three requests the client wrote."
+        },
+        {
+          "key": "c",
+          "text": "In its `server/discover` request only, after which the server remembers the declaration for every later call.",
+          "correct": false,
+          "feedback": "Calling `server/discover` is optional for a client, and a stateless server keeps nothing between requests, so a declaration made once is not one the server can rely on."
+        },
+        {
+          "key": "d",
+          "text": "In an HTTP request header named after the extension, next to `Mcp-Method`.",
+          "correct": false,
+          "feedback": "The routing headers mirror the method and a name for intermediaries; capabilities are part of the JSON-RPC body's `_meta`, and stdio has no headers at all."
+        }
+      ],
+      "explanation": "Section 1 shows the frame: `params._meta` carries `io.modelcontextprotocol/clientCapabilities`, whose `extensions` map holds `io.modelcontextprotocol/ui` with its `mimeTypes`. The server's half is in the `server/discover` result's `capabilities.extensions`.",
+      "hints": [
+        "Ask what replaced the handshake as the carrier of the client's capabilities."
+      ]
+    },
+    {
+      "id": "mcp-024-q02",
+      "type": "mcq",
+      "track": "intuition",
+      "difficulty": 2,
+      "outcomes": [
+        "o1"
+      ],
+      "section": "1",
+      "est_minutes": 2,
+      "tags": [
+        "extensions",
+        "naming"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-09",
+      "prompt": "A company that owns the domain `example.com` wants an identifier for its own extension. Which identifier may it use?",
+      "select": "single",
+      "options": [
+        {
+          "key": "a",
+          "text": "`dev.mcp/widgets`",
+          "correct": false,
+          "feedback": "The second label is `mcp`, and any prefix whose second label is `mcp` or `modelcontextprotocol` is reserved for MCP itself."
+        },
+        {
+          "key": "b",
+          "text": "`com.mcp.tools/widgets`",
+          "correct": false,
+          "feedback": "Reading left to right, the second label is `mcp`, so this prefix is reserved even though it does not start with `io.`."
+        },
+        {
+          "key": "c",
+          "text": "`com.example.mcp/widgets`",
+          "correct": true,
+          "feedback": "The second label is `example`; a later `mcp` label does not trigger the reservation, which looks only at the second label."
+        },
+        {
+          "key": "d",
+          "text": "`io.modelcontextprotocol/widgets`",
+          "correct": false,
+          "feedback": "This is the prefix of the official extensions, such as `io.modelcontextprotocol/ui`, and it is reserved for MCP."
+        }
+      ],
+      "explanation": "Section 1: an identifier is `{vendor-prefix}/{extension-name}` in reverse DNS notation, and a prefix is reserved when its second label is `modelcontextprotocol` or `mcp`. Only `com.example.mcp/` has a second label (`example`) outside the reservation.",
+      "hints": [
+        "Split each prefix on dots and look only at the second label."
+      ]
+    },
+    {
+      "id": "mcp-024-q03",
+      "type": "mcq",
+      "track": "edge",
+      "difficulty": 3,
+      "outcomes": [
+        "o2"
+      ],
+      "section": "2",
+      "est_minutes": 3,
+      "tags": [
+        "degradation",
+        "content"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-09",
+      "prompt": "A UI-bound tool returns `structuredContent` with every reading and a single text block that says \"See the widget above.\" Its view renders correctly in a host that supports MCP Apps. What is wrong with it?",
+      "select": "single",
+      "options": [
+        {
+          "key": "a",
+          "text": "Nothing: the model reads `structuredContent`, so the text block is decoration.",
+          "correct": false,
+          "feedback": "`structuredContent` is for the view and is not added to the model's context, so the model is left with one sentence that answers nothing."
+        },
+        {
+          "key": "b",
+          "text": "It breaks the rule that `content` must be meaningful, leaving the model and text-only hosts without an answer.",
+          "correct": true,
+          "feedback": "The Apps specification requires a meaningful `content` array whether or not the host can render anything; this is the load-bearing interface the post warns about."
+        },
+        {
+          "key": "c",
+          "text": "Nothing, because a host that cannot render the view is expected to fall back to printing `structuredContent` as plain text instead.",
+          "correct": false,
+          "feedback": "No such fallback is specified; a text-only host shows `content`, which here says to look at a widget that is not there."
+        },
+        {
+          "key": "d",
+          "text": "It must set `isError: true`, because a result whose answer lives only in the view is a failed call.",
+          "correct": false,
+          "feedback": "The call succeeded; the defect is in what the result says, and `isError` reports a tool failure, not a missing text answer."
+        }
+      ],
+      "explanation": "Section 2's table assigns `content` to the model and every text-only host, `structuredContent` to the view only. A text block that defers to the widget leaves both of the first two audiences with nothing, which breaks graceful degradation.",
+      "hints": [
+        "List who reads each field of the result.",
+        "Which of those readers never sees the widget?"
+      ]
+    },
+    {
+      "id": "mcp-024-q04",
+      "type": "mcq",
+      "track": "intuition",
+      "difficulty": 2,
+      "outcomes": [
+        "o3"
+      ],
+      "section": "4",
+      "est_minutes": 2,
+      "tags": [
+        "postmessage",
+        "model-context"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-09",
+      "prompt": "A view wants the model to know which row the user has selected, for later turns, without posting anything into the conversation or starting a turn. Which message should it send?",
+      "select": "single",
+      "options": [
+        {
+          "key": "a",
+          "text": "`ui/message`",
+          "correct": false,
+          "feedback": "`ui/message` adds a message to the conversation and triggers a turn, which is exactly what the view wants to avoid."
+        },
+        {
+          "key": "b",
+          "text": "`notifications/message`",
+          "correct": false,
+          "feedback": "That is the logging notification: it reaches the host's log, not the model's context."
+        },
+        {
+          "key": "c",
+          "text": "`ui/update-model-context`",
+          "correct": true,
+          "feedback": "It hands content to the model for future turns without saying anything, and each call overwrites the previous one."
+        },
+        {
+          "key": "d",
+          "text": "`ui/notifications/tool-result`",
+          "correct": false,
+          "feedback": "That notification runs from host to view, carrying a tool's result; a view does not send it."
+        }
+      ],
+      "explanation": "Section 4 separates three look-alikes: `notifications/message` logs to the host, `ui/message` adds a message and triggers a turn, and `ui/update-model-context` changes what the model sees next time, silently, replacing the previous update.",
+      "hints": [
+        "One of the options is logging, one starts a turn, and one runs in the wrong direction."
+      ]
+    },
+    {
+      "id": "mcp-024-q05",
+      "type": "mcq",
+      "track": "edge",
+      "difficulty": 3,
+      "outcomes": [
+        "o3"
+      ],
+      "section": "4",
+      "est_minutes": 3,
+      "tags": [
+        "ui-initialize",
+        "versions"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-09",
+      "prompt": "A reviewer reads a view's source, sees `request(\"ui/initialize\", ...)`, and files a bug: revision 2026-07-28 removed `initialize`, so the view is out of date. Which response is correct?",
+      "select": "single",
+      "options": [
+        {
+          "key": "a",
+          "text": "The bug is valid; the view should call `server/discover` instead.",
+          "correct": false,
+          "feedback": "`server/discover` is a client-to-server method of MCP itself; the view talks to the host over `postMessage` and has no server to discover."
+        },
+        {
+          "key": "b",
+          "text": "The bug is valid only in part: the handshake itself stays, but its `protocolVersion` must now carry the core revision, `2026-07-28`.",
+          "correct": false,
+          "feedback": "The version in `McpUiInitializeResult` is the Apps version, `2026-01-26`; conflating it with the core revision is the confusion the post warns about."
+        },
+        {
+          "key": "c",
+          "text": "The bug is invalid: `ui/initialize` is the view-to-host handshake over `postMessage`, which the core revision does not touch.",
+          "correct": true,
+          "feedback": "Different channel, different handshake, different version number; the Apps extension keeps it, correctly."
+        },
+        {
+          "key": "d",
+          "text": "The bug is invalid because `ui/initialize` is optional, so leaving it in does no harm.",
+          "correct": false,
+          "feedback": "The view must initialize: the host may send nothing to the view until it has the view's `initialized` notification."
+        }
+      ],
+      "explanation": "Section 4: MCP's `initialize` ran between a client and a server and is gone; `ui/initialize` runs between a view and a host over `postMessage`, and its `protocolVersion` is the Apps version, `2026-01-26`. Nothing needs fixing.",
+      "hints": [
+        "Which two parties exchange `ui/initialize`, and over what?",
+        "Which specification versions that handshake?"
+      ]
+    },
+    {
+      "id": "mcp-024-q06",
+      "type": "mcq",
+      "track": "workout",
+      "difficulty": 2,
+      "outcomes": [
+        "o4"
+      ],
+      "section": "7",
+      "est_minutes": 2,
+      "tags": [
+        "sep",
+        "process"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-09",
+      "prompt": "An Extensions Track proposal has a well-argued text and a named working group, but no code yet. At which point does the process demand at least one reference implementation in an official SDK?",
+      "select": "single",
+      "options": [
+        {
+          "key": "a",
+          "text": "Before the proposal can be reviewed by the core maintainers.",
+          "correct": true,
+          "feedback": "The rule reads \"REQUIRED before the SEP can be reviewed\": an idea without code does not enter the queue."
+        },
+        {
+          "key": "b",
+          "text": "Before the proposal can be accepted, after review has begun.",
+          "correct": false,
+          "feedback": "That is the common assumption the post corrects: the requirement comes earlier, before review, not before acceptance."
+        },
+        {
+          "key": "c",
+          "text": "Only after publication, when other clients and servers adopt it.",
+          "correct": false,
+          "feedback": "Adoption is everyone else's decision and comes last; the reference implementation is a precondition of review, not an outcome of adoption."
+        },
+        {
+          "key": "d",
+          "text": "Only if the extension is later promoted into core through a Standards Track proposal.",
+          "correct": false,
+          "feedback": "Promotion is a separate and optional step with its own review; the implementation requirement applies to every Extensions Track proposal."
+        }
+      ],
+      "explanation": "Section 7 lists propose, implement, review, publish, adopt, and quotes the rule that at least one reference implementation in an official SDK is required before the SEP can be reviewed.",
+      "hints": [
+        "Order the five steps and find where implementation sits relative to review."
+      ]
+    },
+    {
+      "id": "mcp-024-q07",
+      "type": "short",
+      "track": "intuition",
+      "difficulty": 1,
+      "outcomes": [
+        "o2"
+      ],
+      "section": "2",
+      "est_minutes": 1,
+      "tags": [
+        "ui-resource",
+        "mime"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-09",
+      "prompt": "What MIME type must a `ui://` resource carry for a host to render it as an MCP App view?",
+      "answer": {
+        "model": "`text/html;profile=mcp-app`",
+        "accept": [
+          "(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|might|not sure|unsure|i think|i guess)\\b)(?![\\s\\S]*\\b(?:not|never|isn't|is not)\\s+(?:the\\s+)?`?text/html\\s*;\\s*profile)(?![\\s\\S]*profile\\s*=\\s*\\\"?mcp-app\\\"?`?\\s*(?:,\\s*)?\\bor\\b)(?![\\s\\S]*\\bor\\b\\s+`?text/html\\s*;\\s*profile)^[\\s\\S]{0,120}\\btext/html\\s*;\\s*profile\\s*=\\s*\\\"?mcp-app\\b[\\s\\S]{0,120}$"
+        ]
+      },
+      "explanation": "Section 2: the URI must use the `ui://` scheme and the MIME type must be `text/html;profile=mcp-app`. The SDK refuses a `ui://` resource declared as plain `text/html`, as `apps_rules.py` prints.",
+      "hints": [
+        "It is ordinary HTML with a profile parameter naming the extension's apps."
+      ]
+    },
+    {
+      "id": "mcp-024-q08",
+      "type": "short",
+      "track": "edge",
+      "difficulty": 2,
+      "outcomes": [
+        "o1"
+      ],
+      "section": "5",
+      "est_minutes": 2,
+      "tags": [
+        "capabilities",
+        "sdk"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-09",
+      "prompt": "A host's request carries `\"extensions\": {\"io.modelcontextprotocol/ui\": {}}` in its client capabilities. Does `client_supports_apps(ctx)` in `mcp==2.3.0` return `True` or `False` for that request, and why?",
+      "answer": {
+        "model": "`False`: it returns `True` only when the client also lists `text/html;profile=mcp-app` in the extension's `mimeTypes`, and this settings object is empty.",
+        "accept": [
+          "^(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|might|not sure|unsure|i think|i guess)\\b)(?![\\s\\S]*(?<!not )(?<!n't )(?<!never )\\btrue\\b(?!\\s+only)(?![\\s\\S]{0,40}\\bonly\\b))(?![\\s\\S]*\\b(?:not|never)\\s+(?:return\\s+|be\\s+)?false\\b)(?![\\s\\S]*n't\\s+(?:return\\s+|be\\s+)?false\\b)(?=[\\s\\S]*\\b(?:false|no)\\b)(?=[\\s\\S]*(?:mime|text/html|profile\\s*=\\s*mcp-app|media\\s+type))(?=\\S+(?:\\s+\\S+){3})[\\s\\S]{3,400}$"
+        ]
+      },
+      "explanation": "Section 5 and section 10: `client_supports_apps` requires the extension and the app MIME type in its `mimeTypes`. In `two_clients.py` the client that named the extension with an empty settings object logged `MCP Apps negotiated on this request: False`.",
+      "hints": [
+        "The settings object is not decorative.",
+        "What does the check look for inside the settings?"
+      ]
+    },
+    {
+      "id": "mcp-024-q09",
+      "type": "numeric",
+      "track": "workout",
+      "difficulty": 2,
+      "outcomes": [
+        "o3"
+      ],
+      "section": "4",
+      "est_minutes": 3,
+      "tags": [
+        "postmessage",
+        "methods"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-09",
+      "prompt": "Sort the thirteen `ui/` methods of MCP Apps (the two reserved sandbox messages excluded) by direction and kind. How many are requests from view to host, notifications from view to host, requests from host to view, and notifications from host to view?",
+      "answer": {
+        "parts": [
+          {
+            "label": "view-to-host requests",
+            "value": 5,
+            "tolerance": 0,
+            "unit": "methods"
+          },
+          {
+            "label": "view-to-host notifications",
+            "value": 2,
+            "tolerance": 0,
+            "unit": "methods"
+          },
+          {
+            "label": "host-to-view requests",
+            "value": 1,
+            "tolerance": 0,
+            "unit": "methods"
+          },
+          {
+            "label": "host-to-view notifications",
+            "value": 5,
+            "tolerance": 0,
+            "unit": "methods"
+          }
+        ]
+      },
+      "precision_note": "Section 4: view requests initialize, open-link, message, request-display-mode, update-model-context (5); view notifications initialized, size-changed (2); host request resource-teardown (1); host notifications tool-input, tool-input-partial, tool-result, tool-cancelled, host-context-changed (5).",
+      "explanation": "`ui/initialize` is a request, and the only request that runs from host to view is `ui/resource-teardown`, which the host should await. The view's two notifications are `initialized` and `size-changed`; the host's five all concern the tool call or the host context. The four counts add up to the thirteen methods.",
+      "hints": [
+        "Start from the lifecycle three, then the four view requests, then the notifications.",
+        "Check the direction of `ui/resource-teardown`, and whether its sender waits for a response."
+      ]
+    },
+    {
+      "id": "mcp-024-q10",
+      "type": "numeric",
+      "track": "run",
+      "difficulty": 3,
+      "outcomes": [
+        "o1"
+      ],
+      "section": "5",
+      "est_minutes": 4,
+      "tags": [
+        "capabilities",
+        "stateless"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-09",
+      "prompt": "Each request below reaches `world_clock` on the project's server, which logs the value of `client_supports_apps(ctx)` for every call. How many of the seven log lines end in `True`?",
+      "stimulus": {
+        "kind": "code",
+        "language": "python",
+        "content": "# The clientCapabilities of seven requests, in arrival order, to one stateless server\nrequests = [\n    {\"extensions\": {\"io.modelcontextprotocol/ui\": {\"mimeTypes\": [\"text/html;profile=mcp-app\"]}}},  # 1, client A\n    {\"extensions\": {\"io.modelcontextprotocol/ui\": {}}},                                            # 2, client B\n    {},                                                                                            # 3, client C\n    {\"extensions\": {\"io.modelcontextprotocol/ui\": {\"mimeTypes\": [\"text/html\"]}}},                  # 4, client B\n    {\"extensions\": {\"io.modelcontextprotocol/ui\": {\"mimeTypes\": [\"text/html\", \"text/html;profile=mcp-app\"]}}},  # 5, client C\n    {},                                                                                            # 6, client A again\n    {\"extensions\": {\"io.modelcontextprotocol/ui-v2\": {\"mimeTypes\": [\"text/html;profile=mcp-app\"]}}},  # 7, client B\n]",
+        "caption": "Seven requests to one server; only each request's own capabilities are shown."
+      },
+      "answer": {
+        "value": 2,
+        "tolerance": 0,
+        "unit": "log lines"
+      },
+      "precision_note": "Requests 1 and 5 are the only ones that name io.modelcontextprotocol/ui with a mimeTypes list containing text/html;profile=mcp-app; checked by evaluating mcp.server.apps' rule on each entry.",
+      "explanation": "The check reads only the current request: the extension `io.modelcontextprotocol/ui` must be present and its `mimeTypes` must list `text/html;profile=mcp-app`. Request 1 and request 5 qualify. Request 6 comes from the client that qualified first, but the server remembers nothing; request 7 uses a different identifier.",
+      "hints": [
+        "Judge each request on its own, with no memory of earlier ones.",
+        "Check the identifier exactly, then the list of MIME types."
+      ]
+    },
+    {
+      "id": "mcp-024-q11",
+      "type": "code",
+      "track": "run",
+      "difficulty": 3,
+      "outcomes": [
+        "o1"
+      ],
+      "section": "5",
+      "est_minutes": 10,
+      "tags": [
+        "capabilities",
+        "degradation"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-09",
+      "prompt": "`supports_apps(params)` receives the `params` of one request and should decide, as the SDK's `client_supports_apps` does, whether this request declares MCP Apps. It answers `True` for clients the server must treat as text-only, and it raises on some requests. Fix it without changing its signature: return `True` only when `_meta`, then `io.modelcontextprotocol/clientCapabilities`, then `extensions`, then `io.modelcontextprotocol/ui` leads to a `mimeTypes` list containing `APP_MIME`, and `False` for anything else, including a missing or malformed declaration. Use only the standard library.",
+      "kind": "fix",
+      "language": "python",
+      "starter": "APPS = \"io.modelcontextprotocol/ui\"\nAPP_MIME = \"text/html;profile=mcp-app\"\n\n\ndef supports_apps(params):\n    \"\"\"True when this request's _meta declares MCP Apps with the app MIME type.\"\"\"\n    caps = params[\"_meta\"][\"io.modelcontextprotocol/clientCapabilities\"]\n    return APPS in caps.get(\"extensions\", {})\n",
+      "solution": "APPS = \"io.modelcontextprotocol/ui\"\nAPP_MIME = \"text/html;profile=mcp-app\"\n\n\ndef supports_apps(params):\n    \"\"\"True when this request's _meta declares MCP Apps with the app MIME type.\"\"\"\n    meta = params.get(\"_meta\")\n    caps = meta.get(\"io.modelcontextprotocol/clientCapabilities\") if isinstance(meta, dict) else None\n    extensions = caps.get(\"extensions\") if isinstance(caps, dict) else None\n    settings = extensions.get(APPS) if isinstance(extensions, dict) else None\n    mime_types = settings.get(\"mimeTypes\") if isinstance(settings, dict) else None\n    return isinstance(mime_types, list) and APP_MIME in mime_types\n",
+      "tests": "\nCAPS = \"io.modelcontextprotocol/clientCapabilities\"\nUI = \"io.modelcontextprotocol/ui\"\nMIME = \"text/html;profile=mcp-app\"\n\n\ndef request(caps):\n    return {\"name\": \"world_clock\", \"arguments\": {}, \"_meta\": {\n        \"io.modelcontextprotocol/protocolVersion\": \"2026-07-28\", CAPS: caps}}\n\n\ncases = [\n    (\"declares Apps with the MIME type\", request({\"extensions\": {UI: {\"mimeTypes\": [MIME]}}}), True),\n    (\"several MIME types, the app one among them\", request({\"extensions\": {UI: {\"mimeTypes\": [\"text/html\", MIME]}}}), True),\n    (\"names the extension with empty settings\", request({\"extensions\": {UI: {}}}), False),\n    (\"no extensions at all\", request({}), False),\n    (\"plain text/html only\", request({\"extensions\": {UI: {\"mimeTypes\": [\"text/html\"]}}}), False),\n    (\"mimeTypes as a string, not a list\", request({\"extensions\": {UI: {\"mimeTypes\": MIME}}}), False),\n    (\"another extension only\", request({\"extensions\": {\"io.modelcontextprotocol/tasks\": {}}}), False),\n    (\"extensions is null\", request({\"extensions\": None}), False),\n    (\"settings that are not an object\", request({\"extensions\": {UI: True}}), False),\n    (\"declared outside clientCapabilities\", {\"_meta\": {CAPS: {}, UI: {\"mimeTypes\": [MIME]}}}, False),\n    (\"no clientCapabilities key\", {\"_meta\": {\"io.modelcontextprotocol/protocolVersion\": \"2026-07-28\"}}, False),\n    (\"no _meta at all\", {\"name\": \"world_clock\"}, False),\n    (\"mimeTypes as an object keyed by the type\", request({\"extensions\": {UI: {\"mimeTypes\": {MIME: True}}}}), False),\n]\nfor label, params, want in cases:\n    try:\n        got = supports_apps(params)\n    except Exception as error:  # the function must never raise\n        raise AssertionError(f\"{label}: raised {type(error).__name__}: {error}\")\n    assert got is want, f\"{label}: expected {want}, got {got!r}\"\nprint(\"all\", len(cases), \"cases pass\")\n",
+      "expected_output": "all 13 cases pass",
+      "explanation": "The starter tests only that the identifier is present, so an empty settings object counts as support, and it indexes keys that a request may lack. The SDK's rule, read in section 5 and printed by `two_clients.py`, needs the MIME type inside a list, and a degrading server must treat anything less as a text-only client rather than fail the request.",
+      "hints": [
+        "Walk the path one level at a time and stop at the first level that is missing or not an object.",
+        "`in` on a string tests for a substring, so check that `mimeTypes` is a list before testing membership."
+      ]
+    },
+    {
+      "id": "mcp-024-q12",
+      "type": "order",
+      "track": "workout",
+      "difficulty": 2,
+      "outcomes": [
+        "o3"
+      ],
+      "section": "3",
+      "est_minutes": 3,
+      "tags": [
+        "sandbox",
+        "lifecycle"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-09",
+      "prompt": "A web host renders a view through the double-iframe sandbox and then shows the result of the tool call that produced it. Put these messages and steps in the order they occur.",
+      "answer": [
+        "a",
+        "b",
+        "c",
+        "d",
+        "e",
+        "f",
+        "g"
+      ],
+      "items": [
+        {
+          "key": "a",
+          "text": "The sandbox proxy sends `ui/notifications/sandbox-proxy-ready` to the host."
+        },
+        {
+          "key": "b",
+          "text": "The host sends `ui/notifications/sandbox-resource-ready`, carrying the raw HTML."
+        },
+        {
+          "key": "c",
+          "text": "The sandbox loads the HTML into the inner frame under a CSP built from the resource's metadata."
+        },
+        {
+          "key": "d",
+          "text": "The view sends the `ui/initialize` request."
+        },
+        {
+          "key": "e",
+          "text": "The view sends `ui/notifications/initialized`."
+        },
+        {
+          "key": "f",
+          "text": "The host sends `ui/notifications/tool-input` with the call's arguments."
+        },
+        {
+          "key": "g",
+          "text": "The host sends `ui/notifications/tool-result`."
+        }
+      ],
+      "explanation": "Sections 3 and 4: the proxy announces itself, the host hands over the HTML, the proxy loads it under the CSP, and only then can the view start its handshake. The host may send nothing to the view before `initialized`, then sends `tool-input` once, which must precede `tool-result`.",
+      "hints": [
+        "The view cannot speak before its document is loaded.",
+        "Which notification must the host wait for before sending anything to the view?"
+      ]
+    },
+    {
+      "id": "mcp-024-q13",
+      "type": "match",
+      "track": "intuition",
+      "difficulty": 2,
+      "outcomes": [
+        "o2"
+      ],
+      "section": "3",
+      "est_minutes": 3,
+      "tags": [
+        "csp",
+        "permissions"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-09",
+      "prompt": "Match each field of a `ui://` resource's `_meta.ui` to what the host builds from it for the inner frame.",
+      "answer": {
+        "a": "a",
+        "b": "b",
+        "c": "c",
+        "d": "d",
+        "e": "e"
+      },
+      "left": [
+        {
+          "key": "a",
+          "text": "`csp.connectDomains`"
+        },
+        {
+          "key": "b",
+          "text": "`csp.resourceDomains`"
+        },
+        {
+          "key": "c",
+          "text": "`csp.frameDomains`"
+        },
+        {
+          "key": "d",
+          "text": "`csp.baseUriDomains`"
+        },
+        {
+          "key": "e",
+          "text": "`permissions.clipboardWrite`"
+        }
+      ],
+      "right": [
+        {
+          "key": "a",
+          "text": "The `connect-src` directive."
+        },
+        {
+          "key": "b",
+          "text": "The `img-src`, `script-src`, `style-src`, `font-src` and `media-src` directives."
+        },
+        {
+          "key": "c",
+          "text": "The `frame-src` directive, `'none'` when the field is omitted."
+        },
+        {
+          "key": "d",
+          "text": "The `base-uri` directive, `'self'` when the field is omitted."
+        },
+        {
+          "key": "e",
+          "text": "A Permissions Policy feature the view requests, which it must not assume was granted."
+        },
+        {
+          "key": "f",
+          "text": "The `default-src` directive, widened to the listed origins."
+        },
+        {
+          "key": "g",
+          "text": "A permission the host must grant once the resource declares it."
+        }
+      ],
+      "explanation": "Section 3 maps each CSP field to its directives and gives the defaults for frames and base URIs. `default-src` stays `'none'` in the restrictive default and is not widened by any field, and a declared permission is a request, not a grant, so the view feature-detects.",
+      "hints": [
+        "One field feeds five directives at once.",
+        "Two right-hand items describe things the specification does not do."
+      ]
+    },
+    {
+      "id": "mcp-024-q14",
+      "type": "long",
+      "track": "connect",
+      "difficulty": 4,
+      "outcomes": [
+        "o1",
+        "o2"
+      ],
+      "section": "5",
+      "est_minutes": 15,
+      "tags": [
+        "degradation",
+        "design"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-09",
+      "prompt": "The knowledge base of post 23 keeps every capability in a tool and asserts it with a test. Its team now wants `search_docs` to render its hits as an MCP Apps view. Design the change: what goes on the tool and on the new resource, what the result must carry, where in the server the Apps decision is made and what it may change, and which test extends post 23's guarantee to the new view. Then say what post 09's tasks extension shows about the same per-request rule.",
+      "kind": "design",
+      "solution": "**The tool and the resource.** `search_docs` is registered through an `Apps` instance with `resource_uri=\"ui://knowledge-base/search.html\"`, which stamps `_meta.ui.resourceUri` on the tool; the HTML goes in with `add_html_resource`, served as `text/html;profile=mcp-app`, with an explicit empty CSP if the view fetches nothing. The server is constructed with `extensions=[apps]`, so `server/discover` advertises `io.modelcontextprotocol/ui`, and a missing resource fails at construction rather than at render time.\n\n**The result.** The hits stay in `content` as a complete answer that the model and a text-only host can use (post 23's rule: lose presentation, never capability), and the same hits go in `structuredContent` for the view, which is not added to the model's context.\n\n**Where the decision is made.** If the server branches at all, it calls `client_supports_apps(ctx)` inside the handler, on every request, because the declaration rides in that request's `_meta` and there is no connection to remember it against. The branch may change logging or presentation only, never what the answer contains.\n\n**The test.** Extend post 23's suite with a test that calls `search_docs` from a plain `Client` and from one declaring the extension with the MIME type (`advertise(EXTENSION_ID, {\"mimeTypes\": [APP_MIME_TYPE]})`) and asserts that the two results carry the same hits and that `content` is non-empty and meaningful in both; add an assertion that the tool's `_meta.ui.resourceUri` names a resource that `resources/read` returns with the app MIME type.\n\n**Post 09.** The tasks extension states the stateless rule outright: a server must not return a `CreateTaskResult` to a client that did not include the extension on that request, regardless of prior declarations. The Apps decision follows the same rule.",
+      "rubric": [
+        {
+          "criterion": "Binds the tool to a ui:// resource through the SDK's Apps extension, served with the app MIME type and advertised in server/discover.",
+          "points": 2
+        },
+        {
+          "criterion": "Keeps a complete answer in content for the model and text-only hosts, with structuredContent for the view only.",
+          "points": 3
+        },
+        {
+          "criterion": "Makes the decision per request inside the handler and lets it change presentation only.",
+          "points": 2
+        },
+        {
+          "criterion": "Specifies a test comparing a plain client and a UI-declaring client on the same call, plus a check that the resourceUri resolves.",
+          "points": 2
+        },
+        {
+          "criterion": "States post 09's rule that a task result needs the extension on that request regardless of earlier declarations.",
+          "points": 1
+        }
+      ],
+      "answer_length": "half a page",
+      "explanation": "This combines post 23's degradation rule and test with section 5's per-request check and section 2's split of audiences, and reads post 09's tasks rule as the same stateless principle stated normatively.",
+      "hints": [
+        "Start from what a host that supports only tools must still get.",
+        "Ask where in the server the client's declaration is visible, and for how long."
+      ],
+      "connects": [
+        "mcp-023",
+        "mcp-009"
+      ]
+    },
+    {
+      "id": "mcp-024-q15",
+      "type": "long",
+      "track": "edge",
+      "difficulty": 5,
+      "outcomes": [
+        "o4",
+        "o1"
+      ],
+      "section": "7",
+      "est_minutes": 25,
+      "tags": [
+        "sep",
+        "pinning",
+        "design"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-09",
+      "prompt": "Nothing in revision 2026-07-28 lets a client pin a tool definition, and the one proposal for it found no sponsor. Sketch how a tool-definition pinning feature could be taken through the Extensions Track as an extension: its identifier, what each side declares and where, the behavior when only one side supports it, what must exist before anyone reviews it, the fields it adds that a receiver must distrust, and whether it should ever be promoted into core.",
+      "kind": "design",
+      "solution": "**Identifier.** An official extension would use the reserved prefix, for example `io.modelcontextprotocol/tool-pinning`; a third party would use its own reverse-DNS prefix, such as `com.example/tool-pinning`, never one whose second label is `mcp` or `modelcontextprotocol`. A later breaking change takes a new identifier; a compatible addition goes in the settings object.\n\n**Declarations.** The client puts the identifier in the `extensions` map of `io.modelcontextprotocol/clientCapabilities` in the `_meta` of every request, with settings such as the digest algorithms it accepts; the server lists it under `capabilities.extensions` in its `server/discover` result. A server that supports it might add a digest of each definition to the tool's `_meta` in `tools/list`.\n\n**One-sided support.** Off by default on both sides. If the client does not declare it, the server reverts to core behavior and sends ordinary definitions; if the server does not advertise it, the client falls back to whatever local hashing its host does. A deployment that requires pinning may reject the request with an appropriate error instead, as the graceful-degradation rule allows for a mandatory extension. The extension documents both fallbacks.\n\n**Before review.** A SEP typed Extensions Track in the main repository, naming a working group and the extension maintainers, and at least one reference implementation in an official SDK; without the code it is not reviewed at all. Core maintainers review; publication is a pull request to an extension repository; adoption is up to everyone else.\n\n**Untrusted fields.** The digests and any version fields arrive from the server, which is the party a pin guards against, so the client recomputes the digest over the definition it received rather than trusting the one supplied, and validates every field the extension introduces.\n\n**Promotion.** Promotion is a separate, optional Standards Track SEP. Because a pin protects every host and every server, there is a case for core once implementations agree; but it needs its own review, and the extension can live indefinitely without it.",
+      "rubric": [
+        {
+          "criterion": "Chooses a valid identifier under the reverse-DNS and reservation rules and handles breaking changes with a new identifier.",
+          "points": 2
+        },
+        {
+          "criterion": "Places the client declaration in per-request _meta capabilities and the server's in the server/discover result.",
+          "points": 2
+        },
+        {
+          "criterion": "Specifies default-off behavior and both fallbacks, including rejecting when the extension is mandatory.",
+          "points": 2
+        },
+        {
+          "criterion": "States the Extensions Track steps and that a reference implementation in an official SDK is required before review.",
+          "points": 2
+        },
+        {
+          "criterion": "Treats every server-supplied field as untrusted and recomputes rather than trusts the digest.",
+          "points": 2
+        },
+        {
+          "criterion": "Treats promotion into core as a separate, optional Standards Track SEP with a reasoned recommendation.",
+          "points": 1
+        }
+      ],
+      "answer_length": "a page",
+      "explanation": "This applies every rule of sections 1 and 7 to a feature section 6 says does not exist: naming, per-request declaration, default-off with documented fallbacks, the implementation-before-review rule, untrusted extension fields, and promotion as a separate decision.",
+      "hints": [
+        "Work through the four rules of section 1 first, then the five steps of section 7.",
+        "Ask which party the pin protects against, and what that means for a digest the server supplies."
+      ]
+    },
+    {
+      "id": "mcp-024-q16",
+      "type": "short",
+      "track": "workout",
+      "difficulty": 1,
+      "outcomes": [
+        "o4"
+      ],
+      "section": "7",
+      "est_minutes": 1,
+      "tags": [
+        "sep",
+        "promotion"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-09",
+      "prompt": "An official extension has been published and adopted, and its maintainers now want it to become part of the core protocol. What type of SEP does that take?",
+      "answer": {
+        "model": "A separate Standards Track SEP, with its own core-maintainer review.",
+        "accept": [
+          "^(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|might|not sure|unsure|i think|i guess)\\b)(?![\\s\\S]*\\b(?:not|no|never|isn't|doesn't|don't)\\s+(?:\\w+\\s+){0,2}?(?:a\\s+|an\\s+|the\\s+)?(?:separate\\s+|new\\s+|its\\s+own\\s+|second\\s+)?`?standards?[\\s-]*track)(?![\\s\\S]*standards?[\\s-]*track[\\s\\S]*\\bor\\b[\\s\\S]*extensions?[\\s-]*track)(?![\\s\\S]*extensions?[\\s-]*track[\\s\\S]*\\bor\\b[\\s\\S]*standards?[\\s-]*track)[\\s\\S]{0,200}\\bstandards?[\\s-]*track\\b[\\s\\S]{0,200}$"
+        ]
+      },
+      "explanation": "Section 7: promotion into core is optional and separate, and requires its own Standards Track SEP. Acceptance on the Extensions Track does not make an extension part of core.",
+      "hints": [
+        "It is not the track the extension itself went through."
+      ]
+    },
+    {
+      "id": "mcp-024-q17",
+      "type": "mcq",
+      "track": "edge",
+      "difficulty": 4,
+      "outcomes": [
+        "o2"
+      ],
+      "section": "10",
+      "est_minutes": 3,
+      "tags": [
+        "visibility",
+        "host"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-09",
+      "prompt": "A server registers `refresh_dashboard` through `Apps.tool` with `visibility=[\"app\"]`. In one host, the model calls `refresh_dashboard` on its own. Where is the defect, given what `mcp==2.3.0` does?",
+      "select": "single",
+      "options": [
+        {
+          "key": "a",
+          "text": "In the server: the SDK should have dropped the tool from `tools/list` once it was marked app-only.",
+          "correct": false,
+          "feedback": "The SDK publishes the tool with `_meta.ui.visibility` and keeps listing it, as `apps_rules.py` prints; omitting it would also hide it from the view."
+        },
+        {
+          "key": "b",
+          "text": "In the host: it must not put a tool whose visibility lacks `\"model\"` in the model's tool list.",
+          "correct": true,
+          "feedback": "The Apps specification puts this rule on the host; the server can only mark the tool, so a host that ignores the field shows it to the model."
+        },
+        {
+          "key": "c",
+          "text": "In the model: `_meta` tells it which tools to ignore, and it disregarded that.",
+          "correct": false,
+          "feedback": "The model does not enforce anything here; `_meta` is metadata for the host, and the rule binds the host."
+        },
+        {
+          "key": "d",
+          "text": "In the view: it should have called the tool first, which would have hidden it from the model.",
+          "correct": false,
+          "feedback": "Visibility is a static property of the tool, not something the view's calls change."
+        }
+      ],
+      "explanation": "Sections 2 and 10: drop `\"model\"` and the host must not list the tool for the model; the server's tools/list still returns it, marked. A tool that would be unsafe for the model to call should therefore be safe in its own right, because the host is the only party that can hide it.",
+      "hints": [
+        "Which party builds the model's tool list?",
+        "What did the server's own `tools/list` return for the app-only tool?"
+      ]
+    },
+    {
+      "id": "mcp-024-q18",
+      "type": "numeric",
+      "track": "workout",
+      "difficulty": 2,
+      "outcomes": [
+        "o2"
+      ],
+      "section": "3",
+      "est_minutes": 2,
+      "tags": [
+        "csp"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-09",
+      "prompt": "A `ui://` resource declares `\"csp\": {\"connectDomains\": [], \"resourceDomains\": [\"https://cdn.example.com\"]}` and omits the other fields. In how many directives of the host's Content Security Policy does `https://cdn.example.com` appear?",
+      "answer": {
+        "value": 5,
+        "tolerance": 0,
+        "unit": "directives"
+      },
+      "precision_note": "Section 3: resourceDomains becomes img-src, script-src, style-src, font-src and media-src, so the origin appears in 5 directives; connectDomains is empty and the omitted frameDomains and baseUriDomains default to 'none' and 'self'.",
+      "explanation": "`resourceDomains` feeds five directives at once: `img-src`, `script-src`, `style-src`, `font-src` and `media-src`. The origin is not added to `connect-src`, which `connectDomains` controls, nor to `frame-src` or `base-uri`, which keep their defaults.",
+      "hints": [
+        "One field feeds several directives; list them."
+      ]
+    }
+  ]
+}

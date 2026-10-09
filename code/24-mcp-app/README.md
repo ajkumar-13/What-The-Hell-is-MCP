@@ -22,7 +22,7 @@ uv run pytest
 uv run python -m mcp_app_demo --http     # 127.0.0.1:8000/mcp
 ```
 
-`uv run pytest` reports `11 passed, 1 warning`.
+`uv run pytest` reports `11 passed`.
 
 The `mcp` dependency is pinned exactly to `2.3.0`. That is a release of the 2.x line, which
 implements protocol revision 2026-07-28 and ships
@@ -33,7 +33,7 @@ images often drop it, and without it every zone `world_clock` is handed --
 
 ## What the SDK covers, and what it does not
 
-`mcp` 2.0.0b2 ships the **server** half of MCP Apps:
+`mcp` 2.3.0 ships the **server** half of MCP Apps:
 
 ```python
 from mcp.server.apps import Apps, APP_MIME_TYPE, EXTENSION_ID, client_supports_apps
@@ -66,8 +66,9 @@ this and calls the JavaScript class a convenience.
 2. The host reads that resource with `resources/read` and gets an HTML5
    document with MIME type `text/html;profile=mcp-app`. It may prefetch it at
    connection time.
-3. The model calls `world_clock`. The result carries both `content` (prose, for
-   the model) and `structuredContent` (data, for the widget).
+3. The model calls `world_clock`. The result carries both `content` (the readings as JSON
+   text, for the model and for text-only hosts) and `structuredContent` (data,
+   for the widget).
 4. The host renders the widget in a sandboxed iframe, sends
    `ui/notifications/tool-input` and then `ui/notifications/tool-result` over
    `postMessage`, and the widget draws the table.
@@ -93,7 +94,8 @@ run locally against the same URL.
 
 ## Two things that are not in the specification yet
 
-- **MCP Apps has not been updated for the stateless revision.** Neither the
+- **MCP Apps has not been updated for the stateless revision.** When read on
+  2026-07-26, neither the
   `2026-01-26` text nor the draft mentions `server/discover`, `2026-07-28`, or
   multi round-trip requests, and their negotiation examples still show an
   `initialize` handshake. The mechanism is unchanged; only the placement of the

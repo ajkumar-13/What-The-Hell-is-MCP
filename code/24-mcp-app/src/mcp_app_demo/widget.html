@@ -59,8 +59,8 @@
       //
       // There is a convenience wrapper for this in the JavaScript package
       // @modelcontextprotocol/ext-apps (the `App` class). It is not a
-      // requirement, and the whole client side fits in the forty lines below,
-      // which is worth seeing once before you hide it behind a library.
+      // requirement, and the whole client side fits in the lines below,
+      // which are worth seeing once before a library hides them.
       // ----------------------------------------------------------------
       let nextId = 1;
       const pending = new Map();
@@ -95,8 +95,17 @@
           return;
         }
 
+        // A frame with an id is a request from the host and must be answered;
+        // one without is a notification.
         const handler = handlers.get(message.method);
-        if (handler) handler(message.params ?? {});
+        if (!handler) {
+          if (message.id !== undefined) {
+            post({ id: message.id, error: { code: -32601, message: "Method not found" } });
+          }
+          return;
+        }
+        const result = handler(message.params ?? {});
+        if (message.id !== undefined) post({ id: message.id, result: result ?? {} });
       });
 
       // ----------------------------------------------------------------
@@ -107,7 +116,7 @@
 
       function render(result) {
         // structuredContent is the field to read. `content` carries the same
-        // facts as prose for the model and for text-only hosts; parsing that
+        // facts as JSON text for the model and for text-only hosts; parsing that
         // back out would be working against the design.
         const data = result && result.structuredContent;
         if (!data || !data.readings) {
@@ -147,6 +156,12 @@
         status.textContent = "Cancelled: " + (params.reason || "no reason given");
       });
       handlers.set("ui/notifications/host-context-changed", () => reportSize());
+      // ui/resource-teardown is a request the host awaits before it removes the
+      // view; answering it is what lets the host finish cleanly.
+      handlers.set("ui/resource-teardown", () => {
+        pending.clear();
+        return {};
+      });
 
       // ui/initialize is the View-to-Host handshake. It is not MCP's
       // initialize, which revision 2026-07-28 removed; this one lives on the
