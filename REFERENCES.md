@@ -86,7 +86,7 @@ The Specification Enhancement Proposals (SEPs) this series leans on. Each explai
 | SEP-991 | OAuth Client ID Metadata Documents (CIMD) |
 | SEP-2468 | RFC 9207 issuer validation |
 | SEP-1024 | Client security requirements for local servers |
-| SEP-1766 | Digest-pinned tool versioning (opened 2025-11-05, closed 2026-06-24, no sponsor) |
+| SEP-1766 | Digest-pinned tool versioning (opened 2025-11-05, closed 2026-06-24, no sponsor). https://github.com/modelcontextprotocol/modelcontextprotocol/issues/1766 |
 
 Index: https://modelcontextprotocol.io/seps. The rendered SEP pages do not use predictable slugs: only `/seps/2322-MRTR` was found to resolve, and the rest of the SEP text cited here was read from the raw markdown in the `modelcontextprotocol` repository, which is authoritative. A `/seps/NNNN-slug` URL constructed by guessing usually returns 404.
 
@@ -150,7 +150,9 @@ National Vulnerability Database entries: https://nvd.nist.gov/vuln/detail/CVE-20
 - MCP Inspector. https://github.com/modelcontextprotocol/inspector
 - Registry. https://github.com/modelcontextprotocol/registry and https://registry.modelcontextprotocol.io/docs
 - `server.json` schema, version `2025-12-11`. https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json
-- MCPB bundles. https://github.com/modelcontextprotocol/mcpb, with Anthropic's *"MCP Bundles"* installation documentation for how a desktop host installs a `.mcpb`.
+- MCPB bundles. https://github.com/modelcontextprotocol/mcpb, with Anthropic's *"MCP Bundles"* installation documentation for how a desktop host installs a `.mcpb`: https://claude.com/docs/connectors/building/mcpb
+- Model Context Protocol, MCP Registry documentation: About, Quickstart, Authentication, Package Types, Remote Servers, GitHub Actions, Versioning, FAQ, Terms of Service. https://modelcontextprotocol.io/registry/about (siblings at /registry/quickstart, /authentication, /package-types, /remote-servers, /github-actions, /versioning, /faq, /terms-of-service)
+- MCP Registry, OpenAPI document. https://registry.modelcontextprotocol.io/openapi.yaml
 - OpenAI Apps SDK. https://developers.openai.com/apps-sdk
 - Anthropic API documentation (model identifiers, `output_config.effort`). https://platform.claude.com/docs
 - Extensions index. https://modelcontextprotocol.io/extensions/overview

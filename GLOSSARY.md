@@ -90,7 +90,7 @@ Two terms are deliberately listed twice, because MCP and OAuth 2.1 use the same 
 
 **MCP Apps**: The `io.modelcontextprotocol/ui` extension, the first official extension, stable since its 2026-01-26 revision, which lets a tool point at a `ui://` resource the host renders in a double-sandboxed frame. It versions on its own cadence, and the tool's text `content` must still stand on its own.
 
-**MCPB**: A bundle format packaging a server for one-click desktop installation, as a `.mcpb` file carrying a `manifest.json`. Formerly `.dxt`, and the old `dxt_version` manifest key is still accepted, so a new manifest sets `manifest_version` explicitly.
+**MCPB**: A bundle format packaging a server for one-click desktop installation, as a `.mcpb` file carrying a `manifest.json`. Formerly `.dxt`: the old `dxt_version` manifest key is still accepted as an alias, the `.dxt` extension is not. A new manifest sets `manifest_version` explicitly, because the tool's default has varied between releases.
 
 **`Mcp-Method` and `Mcp-Name`**: HTTP headers mirroring `method` and `params.name` or `params.uri` (and `params.taskId` on the tasks extension's methods), so a proxy can route, log, or rate limit without parsing the body. Required where they apply, and a server that reads the body **must** reject a request whose header and body disagree, with `-32020`.
 

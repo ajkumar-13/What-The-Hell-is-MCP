@@ -1,7 +1,7 @@
 [project]
 name = "mcp-series"
 version = "1.0.0"
-description = "The environment the posts' snippets of What The Hell is MCP? run in: the pinned SDK and the two libraries the snippets import"
+description = "The environment the posts' snippets of What The Hell is MCP? run in: the pinned SDK and the libraries the snippets import"
 requires-python = ">=3.12"
 dependencies = [
     "mcp[cli]==2.3.0",

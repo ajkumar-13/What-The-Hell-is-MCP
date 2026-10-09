@@ -27,7 +27,8 @@ name: Publish system-info
 on:
   push:
     tags: ["v*"]          # v0.2.0, v0.2.1, ...
-  workflow_dispatch: {}   # so you can rehearse the whole thing by hand
+# No workflow_dispatch: a manual run would skip the tag check and the stamp
+# and still publish for real. A release is a tag, nothing else.
 
 jobs:
   publish:
@@ -54,26 +55,21 @@ jobs:
       - name: Run the tests
         run: uv run pytest
 
-      # ---- Step 1: the package the registry entry points at ----------------
-
-      - name: Build the wheel and the sdist
-        run: uv build
-
-      - name: Publish to PyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
-        with:
-          packages-dir: code/05-first-server/dist
-
-      # ---- Step 2: the registry entry --------------------------------------
+      # ---- Step 1: the remaining checks, before anything irreversible ----
 
       - name: Install mcp-publisher
         run: |
           curl -L "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_$(uname -s | tr '[:upper:]' '[:lower:]')_$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz" | tar xz mcp-publisher
 
-      # The tag is the single source of truth for the version. Both the
-      # top-level `version` and the package `version` have to move together, or
-      # the registry will advertise a release of the package that does not
-      # exist on PyPI yet.
+      # The tag and pyproject.toml must name the same version, because `uv build`
+      # takes the package version from pyproject.toml; otherwise the registry
+      # would advertise a release that PyPI never received.
+      - name: Check that the tag matches pyproject.toml
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          test "${GITHUB_REF#refs/tags/v}" = "$(python3 -c 'import tomllib;print(tomllib.load(open("pyproject.toml","rb"))["project"]["version"])')"
+
+      # Both the top-level `version` and the package `version` move together.
       - name: Stamp the version from the tag
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
@@ -83,9 +79,21 @@ jobs:
 
       # Catches a malformed server.json before the publish attempt, so a bad
       # field fails in five seconds rather than after PyPI has already accepted
-      # a release you cannot take back.
+      # a release that cannot be taken back.
       - name: Validate server.json
         run: ./mcp-publisher validate server.json
+
+      # ---- Step 2: the package the registry entry points at ----------------
+
+      - name: Build the wheel and the sdist
+        run: uv build
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: code/05-first-server/dist
+
+      # ---- Step 3: the registry entry --------------------------------------
 
       - name: Authenticate to the MCP Registry
         run: ./mcp-publisher login github-oidc

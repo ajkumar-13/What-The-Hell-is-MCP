@@ -1,8 +1,26 @@
 id: mcp-022
 slug: 22-publishing
-title: "22 · Publishing: the registry, server.json, and MCPB bundles"
+title: "22 - Publishing: the registry, server.json, and MCPB bundles"
+summary: "What it takes to make an MCP server installable by strangers: a registry entry and its two ownership proofs, publishing from CI with no stored secret, MCPB bundles, and what a preview registry with minimal moderation does not promise."
 date: 2026-07-26
-tags: [model-context-protocol, mcp, production, registry, distribution, mcpb]
-hero: diagrams/01-distribution-paths.svg
-reading_time: 17
+updated: 2026-10-08
+status: complete
 part: "Part V - Production"
+level: intermediate
+reading_time: 26
+tags: [mcp, registry, publishing, server-json, mcpb, github-actions]
+hero: diagrams/01-distribution-paths.svg
+prerequisites: [mcp-021]
+code: included
+outcomes:
+  - id: o1
+    text: "Write a `server.json` that validates against the current schema and matches the package metadata it points at."
+  - id: o2
+    text: "Prove ownership of a namespace by GitHub identity, a DNS record, or a file on the publisher's own domain."
+  - id: o3
+    text: "Automate publishing from continuous integration with GitHub OpenID Connect and no stored secret."
+  - id: o4
+    text: "Say precisely what the registry promises a consumer, and what a listing does not prove."
+  - id: o5
+    text: "Lay out an MCPB bundle and give a registry entry the `fileSha256` of the exact file users download."
+recommended: [mcp-019]

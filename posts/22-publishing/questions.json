@@ -1,0 +1,828 @@
+{
+  "standard": "2.1.0",
+  "post": "mcp-022",
+  "next_ordinal": 19,
+  "questions": [
+    {
+      "id": "mcp-022-q01",
+      "type": "mcq",
+      "track": "intuition",
+      "difficulty": 1,
+      "outcomes": [
+        "o4"
+      ],
+      "section": "2",
+      "est_minutes": 2,
+      "tags": [
+        "moderation",
+        "registry"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-08",
+      "prompt": "A server in the MCP Registry is reported for each of the problems below. Under the registry's moderation policy, which one is grounds for removal?",
+      "select": "single",
+      "options": [
+        {
+          "key": "a",
+          "text": "It has a known security vulnerability that its author has not fixed.",
+          "correct": false,
+          "feedback": "Servers with security vulnerabilities are the second bullet of the policy's list of things it does not remove."
+        },
+        {
+          "key": "b",
+          "text": "It does the same thing as three other servers already listed.",
+          "correct": false,
+          "feedback": "Duplicates of other servers' functionality are explicitly kept; only duplicate submissions count as spam."
+        },
+        {
+          "key": "c",
+          "text": "Its package installs malware on the machine that runs it.",
+          "correct": true,
+          "feedback": "Malware is one of the four things the policy removes, regardless of intent."
+        },
+        {
+          "key": "d",
+          "text": "It is buggy and returns wrong answers for some inputs.",
+          "correct": false,
+          "feedback": "Low-quality or buggy servers are on the list of what the registry does not remove."
+        }
+      ],
+      "explanation": "The moderation policy removes illegal content, malware, spam, and non-functioning servers, and lists low-quality or buggy servers, servers with security vulnerabilities, duplicates, and adult content as things it does not remove. Consumers are told to assume minimal-to-no moderation.",
+      "hints": [
+        "The policy has a list of what it removes and a separate list of what it does not."
+      ]
+    },
+    {
+      "id": "mcp-022-q02",
+      "type": "mcq",
+      "track": "intuition",
+      "difficulty": 2,
+      "outcomes": [
+        "o1"
+      ],
+      "section": "3",
+      "est_minutes": 2,
+      "tags": [
+        "server-json",
+        "identifier"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-08",
+      "prompt": "A host configuration needs the string that `uvx` should run to start the first server of this series. Which field of its `server.json` holds that string?",
+      "select": "single",
+      "options": [
+        {
+          "key": "a",
+          "text": "`name`, which is `io.github.ajkumar-13/system-info`",
+          "correct": false,
+          "feedback": "That is the registry's server name, a namespace plus a name; `uvx` cannot resolve it as a package."
+        },
+        {
+          "key": "b",
+          "text": "`packages[0].identifier`, which is `mcp-system-info`",
+          "correct": true,
+          "feedback": "The identifier is the package's name on PyPI, the string a launcher installs and runs."
+        },
+        {
+          "key": "c",
+          "text": "`title`, which is `System Info`",
+          "correct": false,
+          "feedback": "The title is a display name for listings and is not unique or resolvable."
+        },
+        {
+          "key": "d",
+          "text": "`repository.subfolder`, which is `code/05-first-server`",
+          "correct": false,
+          "feedback": "The subfolder locates the source inside the repository; it is not something a launcher installs."
+        }
+      ],
+      "explanation": "`packages[0].identifier` is the package name on the package registry, here `mcp-system-info` on PyPI, and it is what `uvx` resolves. The top-level `name` is the registry's namespaced server name, which no package index knows.",
+      "hints": [
+        "One field names the server in the registry, another names the artifact on PyPI."
+      ]
+    },
+    {
+      "id": "mcp-022-q03",
+      "type": "mcq",
+      "track": "edge",
+      "difficulty": 3,
+      "outcomes": [
+        "o3"
+      ],
+      "section": "6",
+      "est_minutes": 3,
+      "tags": [
+        "oidc",
+        "namespace",
+        "github-actions"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-08",
+      "prompt": "The repository `acme-tools/weather` is owned by the GitHub organization `acme-tools`. A contributor whose account is `dana` pushes a version tag, and the publish workflow runs `mcp-publisher login github-oidc`. Which registry namespace does that login grant?",
+      "select": "single",
+      "options": [
+        {
+          "key": "a",
+          "text": "`io.github.dana/*`, because dana pushed the tag",
+          "correct": false,
+          "feedback": "OIDC grants the repository owner's namespace, not the pusher's; dana's own namespace needs an interactive login."
+        },
+        {
+          "key": "b",
+          "text": "`io.github.acme-tools/*`, the namespace of the repository's owner",
+          "correct": true,
+          "feedback": "The OIDC token identifies the repository the job runs in, and the registry grants its owner's namespace."
+        },
+        {
+          "key": "c",
+          "text": "Both `io.github.dana/*` and `io.github.acme-tools/*`",
+          "correct": false,
+          "feedback": "Granting both is what an interactive GitHub login does for a user and their organizations, not what a job token does."
+        },
+        {
+          "key": "d",
+          "text": "None until a registry API token is stored in the repository's secrets for this job",
+          "correct": false,
+          "feedback": "That is the point of OIDC: the registry validates the job's token directly and no secret is stored."
+        }
+      ],
+      "explanation": "GitHub OIDC grants the namespace of the repository's owner, because the token GitHub mints describes the job's repository rather than the person who pushed. Here that is `io.github.acme-tools/*`, which is why the series' own workflow needs no configuration to publish under `io.github.ajkumar-13/*`.",
+      "hints": [
+        "The token is minted for the job, not for a person.",
+        "Ask who owns the repository the job runs in."
+      ]
+    },
+    {
+      "id": "mcp-022-q04",
+      "type": "mcq",
+      "track": "intuition",
+      "difficulty": 2,
+      "outcomes": [
+        "o2"
+      ],
+      "section": "4",
+      "est_minutes": 2,
+      "tags": [
+        "namespace",
+        "dns"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-08",
+      "prompt": "A company owns the domain `example.com` and wants to publish under the name `com.example/weather`. Which of these proves to the registry that it controls that namespace?",
+      "select": "single",
+      "options": [
+        {
+          "key": "a",
+          "text": "A `TXT` record on `example.com` of the form `v=MCPv1; k=ed25519; p=<public key>`",
+          "correct": true,
+          "feedback": "That is the DNS form of the domain proof; `login dns` then signs with the matching private key."
+        },
+        {
+          "key": "b",
+          "text": "A line `<!-- mcp-name: com.example/weather -->` in the package's README",
+          "correct": false,
+          "feedback": "That marker proves ownership of the package the entry points at, not of the namespace."
+        },
+        {
+          "key": "c",
+          "text": "A GitHub login by an account named `example`",
+          "correct": false,
+          "feedback": "A GitHub login proves only `io.github.<user>/*` and `io.github.<org>/*` namespaces."
+        },
+        {
+          "key": "d",
+          "text": "A `CNAME` record on `example.com` that points the domain at `registry.modelcontextprotocol.io`",
+          "correct": false,
+          "feedback": "The registry asks for a published key it can verify a signature against, not for a domain alias."
+        }
+      ],
+      "explanation": "Domain namespaces are proved with a public key: a DNS `TXT` record of the form `v=MCPv1; k=ed25519; p=...`, or the same text in a file at `/.well-known/mcp-registry-auth` on the domain. The README comment proves package ownership, a separate check.",
+      "hints": [
+        "Two proofs exist at publish time; this question asks about the one for the name, not the package."
+      ]
+    },
+    {
+      "id": "mcp-022-q05",
+      "type": "mcq",
+      "track": "edge",
+      "difficulty": 3,
+      "outcomes": [
+        "o5"
+      ],
+      "section": "7",
+      "est_minutes": 3,
+      "tags": [
+        "mcpb",
+        "file-sha256",
+        "signing"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-08",
+      "prompt": "A publisher runs `mcpb pack`, hashes the result for `fileSha256`, then runs `mcpb sign` and attaches the signed bundle to the GitHub release named in the registry entry. What follows?",
+      "select": "single",
+      "options": [
+        {
+          "key": "a",
+          "text": "Nothing: the signature is detached and appended, so the hash of the archive is still the same",
+          "correct": false,
+          "feedback": "The archive's bytes are unchanged, but the file now has bytes appended, and the hash covers the whole file."
+        },
+        {
+          "key": "b",
+          "text": "The registry rejects the publish because the hash does not match the asset",
+          "correct": false,
+          "feedback": "The Package Types page says the registry does not validate this hash."
+        },
+        {
+          "key": "c",
+          "text": "The entry is published, and a client that checks the hash refuses the downloaded file",
+          "correct": true,
+          "feedback": "The hash is of the unsigned file, the asset is the signed one, and clients validate the hash before installation."
+        },
+        {
+          "key": "d",
+          "text": "The client re-signs the bundle and recomputes the hash itself",
+          "correct": false,
+          "feedback": "A client verifies what the entry declares; it does not rewrite the publisher's artifact or its hash."
+        }
+      ],
+      "explanation": "Signing appends a block after the ZIP content, so the signed file has different bytes and a different SHA-256 than the packed one; `bundle_layout.py` prints two different hashes for the same bundle. The registry does not check the hash, so the mismatch surfaces at the client, which checks it before installing.",
+      "hints": [
+        "Ask whether signing changes the bytes of the file.",
+        "Then ask which party checks the hash, and when."
+      ]
+    },
+    {
+      "id": "mcp-022-q06",
+      "type": "mcq",
+      "track": "edge",
+      "difficulty": 4,
+      "outcomes": [
+        "o1",
+        "o3"
+      ],
+      "section": "6",
+      "est_minutes": 4,
+      "tags": [
+        "versions",
+        "workflow",
+        "dry-run"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-08",
+      "prompt": "The first server's `pyproject.toml` says version `0.2.0`, and that version is not yet on PyPI. Its maintainer forgets to bump it and pushes the tag `v0.2.1`, and the publish workflow runs as committed. What does the job leave behind on PyPI and in the registry?",
+      "select": "single",
+      "options": [
+        {
+          "key": "a",
+          "text": "A registry entry for server 0.2.1 that installs package 0.2.0",
+          "correct": false,
+          "feedback": "That is what the registry docs' optional top-level filter would publish with no check step; this job never reaches the stamp."
+        },
+        {
+          "key": "b",
+          "text": "A registry entry for 0.2.1 naming package 0.2.1, a version the build never made",
+          "correct": false,
+          "feedback": "That is what stamping both fields would publish if the check step were missing; the check fails first."
+        },
+        {
+          "key": "c",
+          "text": "Nothing on either: the tag check fails before anything is built or uploaded",
+          "correct": true,
+          "feedback": "Step 6 fails its `test` comparison, and the build, the PyPI upload and the registry publish all come after it."
+        },
+        {
+          "key": "d",
+          "text": "Package 0.2.0 on PyPI and no registry entry, because validation fails afterwards",
+          "correct": false,
+          "feedback": "That was the risk of validating after the upload; here every check runs before the build, and validation would not see the version mismatch anyway."
+        }
+      ],
+      "explanation": "The workflow's sixth step compares the tag's version with the one in `pyproject.toml` before anything is stamped, built, or uploaded. `v0.2.1` against 0.2.0 fails that `test`, so the job stops with nothing public; the dry run prints `test fails, the job stops here`. The stamping outcomes are what the job would publish if that step were missing.",
+      "hints": [
+        "Read the workflow's steps in order and find the first one this tag cannot pass.",
+        "Ask what has already happened, publicly, by the time that step runs."
+      ]
+    },
+    {
+      "id": "mcp-022-q07",
+      "type": "numeric",
+      "track": "workout",
+      "difficulty": 2,
+      "outcomes": [
+        "o1"
+      ],
+      "section": "3",
+      "est_minutes": 2,
+      "tags": [
+        "server-json",
+        "description"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-08",
+      "prompt": "The first server's `description` is 73 characters long. How many more characters could it take before the schema rejects it, and by how many characters does the 106-character broken copy exceed the limit?",
+      "answer": {
+        "parts": [
+          {
+            "label": "characters to spare",
+            "value": 27,
+            "tolerance": 0,
+            "unit": "characters"
+          },
+          {
+            "label": "characters over the limit",
+            "value": 6,
+            "tolerance": 0,
+            "unit": "characters"
+          }
+        ]
+      },
+      "precision_note": "Closed form 100 - 73 and 106 - 100; the 73 and the 106 are printed by snippets/check_server_json.py. Taking the limit as 200 (the name's maximum) gives 127 and no failure, the nearest wrong method.",
+      "explanation": "The schema allows 1 to 100 characters for `description`, so a 73-character description has 27 to spare, and a 106-character one is 6 over. The checker prints both the 73 and the `maxLength 100` failure.",
+      "hints": [
+        "Find the schema's maximum length for the field.",
+        "Subtract in each direction."
+      ]
+    },
+    {
+      "id": "mcp-022-q08",
+      "type": "numeric",
+      "track": "workout",
+      "difficulty": 3,
+      "outcomes": [
+        "o5"
+      ],
+      "section": "7",
+      "est_minutes": 4,
+      "tags": [
+        "mcpb",
+        "signature",
+        "bytes"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-08",
+      "prompt": "An unsigned bundle is 889 bytes. It is signed with a DER-encoded PKCS #7 signature of 1,500 bytes, stored in the documented layout: the marker `MCPB_SIG_V1`, a four-byte little-endian length, the signature, and the marker `MCPB_SIG_END`, all appended after the archive. How many bytes does the signed file have, and how many of the appended bytes are not the signature itself?",
+      "answer": {
+        "parts": [
+          {
+            "label": "signed file",
+            "value": 2416,
+            "tolerance": 0,
+            "unit": "bytes"
+          },
+          {
+            "label": "framing bytes",
+            "value": 27,
+            "tolerance": 0,
+            "unit": "bytes"
+          }
+        ]
+      },
+      "precision_note": "Closed form len('MCPB_SIG_V1') + 4 + len('MCPB_SIG_END') = 11 + 4 + 12 = 27, and 889 + 27 + 1500; snippets/bundle_layout.py prints 889 and 980 for a 64-byte placeholder (889 + 27 + 64). Forgetting the length prefix gives 2,412 and 23.",
+      "explanation": "The block adds 11 bytes for `MCPB_SIG_V1`, 4 for the length, the 1,500-byte signature, and 12 for `MCPB_SIG_END`: 27 bytes of framing. The file is 889 + 27 + 1,500 = 2,416 bytes. `bundle_layout.py` checks the same arithmetic with a 64-byte placeholder: 889 grows to 980.",
+      "hints": [
+        "Count the characters of each marker.",
+        "The framing is the two markers plus the length prefix; add it and the signature to the archive."
+      ]
+    },
+    {
+      "id": "mcp-022-q09",
+      "type": "numeric",
+      "track": "workout",
+      "difficulty": 1,
+      "outcomes": [
+        "o2"
+      ],
+      "section": "4",
+      "est_minutes": 2,
+      "tags": [
+        "namespace",
+        "keys"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-08",
+      "prompt": "Domain login takes the private key as hexadecimal text. An Ed25519 private key is 32 bytes and an ECDSA P-384 private key is 48 bytes. How many hexadecimal characters does each take on the command line?",
+      "answer": {
+        "parts": [
+          {
+            "label": "Ed25519",
+            "value": 64,
+            "tolerance": 0,
+            "unit": "characters"
+          },
+          {
+            "label": "P-384",
+            "value": 96,
+            "tolerance": 0,
+            "unit": "characters"
+          }
+        ]
+      },
+      "precision_note": "Closed form 2 x 32 and 2 x 48, matching the 64 and 96 the post quotes. Base64 would give 44 and 64, the nearest wrong encoding.",
+      "explanation": "Each byte is two hexadecimal digits, so 32 bytes take 64 characters and 48 bytes take 96, the two lengths the registry's documentation gives for the two key types.",
+      "hints": [
+        "One byte is written as how many hexadecimal digits?"
+      ]
+    },
+    {
+      "id": "mcp-022-q10",
+      "type": "short",
+      "track": "intuition",
+      "difficulty": 1,
+      "outcomes": [
+        "o4"
+      ],
+      "section": "2",
+      "est_minutes": 2,
+      "tags": [
+        "unpublish",
+        "registry"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-08",
+      "prompt": "Once a version of a server is in the registry, its metadata cannot be edited and the version cannot be removed. What can its publisher still change about that version?",
+      "answer": {
+        "model": "Only its status: active, deprecated, or deleted, set with mcp-publisher status.",
+        "accept": [
+          "^(?![\\s\\S]*\\b(maybe|perhaps|possibly|probably|i think|i guess|not sure|no idea)\\b)(?!\\W*[\\w./'-]+(\\W*[,;|]\\W*[\\w./'-]+)+\\W*$)(?![\\s\\S]*\\b(not|never|can ?not|can't|isn't|no)\\b[\\s\\S]{0,20}\\b(status|deprecat\\w*)\\b)(?![\\s\\S]*(?<!not )(?<!n't )(?<!cannot )(?<!never )\\b(edit|change|update|modify|rewrite)\\w*\\s+(the\\s+|its\\s+)?(description|title|packages?|identifier|repository|metadata|readme)\\b)(?![\\s\\S]*\\b(description|title|packages?|identifier|repository|metadata|readme)\\s*(,|and|&|\\+)\\s*(its\\s+|the\\s+)?status)(?![\\s\\S]*\\bstatus\\s*(,|and|&|\\+)\\s*(its\\s+|the\\s+)?(description|title|packages?|identifier|repository|metadata|readme)\\b)(?=[\\s\\S]*(\\bstatus(es)?\\b|\\bdeprecat\\w*|\\bmark\\w*[\\s\\S]{0,20}\\bdeleted\\b|\\bset[\\s\\S]{0,20}\\b(deleted|deprecated|active)\\b))"
+        ]
+      },
+      "explanation": "Publishing is append-only: the registry's FAQ answers whether a server can be removed with \"Currently, no.\" The `mcp-publisher status` command sets a version to `active`, `deprecated` or `deleted`, and even a removed server's metadata normally stays readable through the API.",
+      "hints": [
+        "Think of the one command that acts on a version after it is published."
+      ]
+    },
+    {
+      "id": "mcp-022-q11",
+      "type": "short",
+      "track": "edge",
+      "difficulty": 3,
+      "outcomes": [
+        "o3"
+      ],
+      "section": "6",
+      "est_minutes": 3,
+      "tags": [
+        "oidc",
+        "audience",
+        "troubleshooting"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-08",
+      "prompt": "A publish workflow that worked last year now fails at `mcp-publisher login github-oidc` with `invalid audience`. Its `permissions` block still grants `id-token: write`. What fixes it?",
+      "answer": {
+        "model": "Upgrade mcp-publisher to a current release; the audience is derived by the publisher, so the workflow itself needs no change.",
+        "accept": [
+          "^(?![\\s\\S]*\\b(maybe|perhaps|possibly|probably|i think|i guess|not sure|no idea)\\b)(?!\\W*[\\w./'-]+(\\W*[,;|]\\W*[\\w./'-]+)+\\W*$)(?![\\s\\S]*\\b(downgrade|don't (upgrade|update)|do not (upgrade|update)|no need to (upgrade|update)|without (upgrading|updating))\\b)(?=[\\s\\S]*(\\b(upgrad\\w*|updat\\w*|reinstall\\w*)\\b(?:(?!workflow|permission)[^;.\\n]){0,40}\\b(mcp-publisher|publisher|cli|binary|tool)\\b|\\b(newer|latest|current|recent|new)\\b(?:(?!workflow|permission)[^;.\\n]){0,30}\\b(mcp-publisher|publisher|cli|binary|tool)\\b|\\b(mcp-publisher|publisher|cli|binary|tool)\\b[^;.\\n]{0,30}\\b(upgrad\\w*|updat\\w*|(to|at)\\s+(the\\s+|a\\s+)?(latest|newer|current))))"
+        ]
+      },
+      "explanation": "The publisher derives the OIDC `aud` claim from `--registry`, so the token is bound to the registry deployment; the registry's command reference says publishers on an older `mcp-publisher` fail with `invalid audience` and need to upgrade. Nothing in the workflow's permissions needs to change.",
+      "hints": [
+        "The audience claim is not something the workflow configures.",
+        "Ask which program computes it."
+      ]
+    },
+    {
+      "id": "mcp-022-q12",
+      "type": "short",
+      "track": "run",
+      "difficulty": 2,
+      "outcomes": [
+        "o1"
+      ],
+      "section": "9",
+      "est_minutes": 3,
+      "tags": [
+        "serverinfo",
+        "version",
+        "sdk"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-08",
+      "prompt": "The first server is created as shown and run under `mcp==2.3.0`, while its `server.json` declares version `0.2.0`. Predict the `version` the server reports about itself in `io.modelcontextprotocol/serverInfo`.",
+      "stimulus": {
+        "kind": "code",
+        "language": "python",
+        "content": "from mcp.server.mcpserver import MCPServer\n\nmcp = MCPServer(\"system-info\")"
+      },
+      "answer": {
+        "model": "An empty string: the SDK reports no version unless MCPServer is given one, whatever server.json says.",
+        "accept": [
+          "^(?![\\s\\S]*\\b(maybe|perhaps|possibly|probably|i think|i guess|not sure|no idea)\\b)(?!\\W*[\\w./'-]+(\\W*[,;|]\\W*[\\w./'-]+)+\\W*$)(?![\\s\\S]*\\b(not|isn't|is not|never|won't be)\\s+(an?\\s+)?(empty|blank)\\b)(?=[\\s\\S]*(\\b(empty|blank|nothing|no version|none)\\b|''|\\\"\\\"))(?![\\s\\S]*\\b(it|serverinfo|the version)\\s+(is|reports|says|shows|will be)\\s+(version\\s+)?'?\\\"?(0\\.2\\.0|2\\.3\\.0)\\b)"
+        ]
+      },
+      "explanation": "Under 2.3.0 the SDK reports the server's own version string, which is empty unless `MCPServer(..., version=...)` sets one; `stamp_version.py` prints `serverInfo: name='system-info' version=''`. Nothing connects that value to the `version` field of `server.json`, which the schema calls the equivalent of `Implementation.version`.",
+      "hints": [
+        "The constructor call names the server and nothing else.",
+        "The SDK does not read `server.json` or `pyproject.toml`."
+      ]
+    },
+    {
+      "id": "mcp-022-q13",
+      "type": "order",
+      "track": "workout",
+      "difficulty": 2,
+      "outcomes": [
+        "o3"
+      ],
+      "section": "6",
+      "est_minutes": 3,
+      "tags": [
+        "workflow",
+        "release",
+        "versions"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-08",
+      "prompt": "Put the steps of releasing version 0.2.1 of the first server in the order they happen, from the maintainer's commit through the last step of its publish workflow.",
+      "items": [
+        {
+          "key": "a",
+          "text": "Bump the version in `pyproject.toml` to 0.2.1 and commit it"
+        },
+        {
+          "key": "b",
+          "text": "Push the tag `v0.2.1`"
+        },
+        {
+          "key": "c",
+          "text": "Check that the tag matches `pyproject.toml`"
+        },
+        {
+          "key": "d",
+          "text": "Stamp both version fields of `server.json` from the tag"
+        },
+        {
+          "key": "e",
+          "text": "Run `mcp-publisher validate server.json`"
+        },
+        {
+          "key": "f",
+          "text": "Build the package and upload it to PyPI"
+        },
+        {
+          "key": "g",
+          "text": "Run `mcp-publisher publish`"
+        }
+      ],
+      "answer": [
+        "a",
+        "b",
+        "c",
+        "d",
+        "e",
+        "f",
+        "g"
+      ],
+      "explanation": "The version is bumped in `pyproject.toml` by hand first, because nothing in the workflow changes that file, and the tag then triggers the job. The job checks the tag against `pyproject.toml`, stamps `server.json` from the tag and validates it, all before the irreversible PyPI upload, and publishes the registry entry last because the registry checks the published package for its ownership marker.",
+      "hints": [
+        "One file has to be changed by hand before anything is triggered.",
+        "Everything that can fail comes before anything public; the registry needs the package to exist."
+      ]
+    },
+    {
+      "id": "mcp-022-q14",
+      "type": "match",
+      "track": "intuition",
+      "difficulty": 2,
+      "outcomes": [
+        "o2"
+      ],
+      "section": "4",
+      "est_minutes": 3,
+      "tags": [
+        "package-ownership",
+        "registry"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-08",
+      "prompt": "Owning a namespace does not prove ownership of the package an entry points at. Match each package type to the proof the registry looks for.",
+      "left": [
+        {
+          "key": "a",
+          "text": "npm"
+        },
+        {
+          "key": "b",
+          "text": "PyPI"
+        },
+        {
+          "key": "c",
+          "text": "OCI image"
+        },
+        {
+          "key": "d",
+          "text": "MCPB"
+        }
+      ],
+      "right": [
+        {
+          "key": "p",
+          "text": "`\"mcpName\": \"io.github.user/x\"` in `package.json`"
+        },
+        {
+          "key": "q",
+          "text": "`<!-- mcp-name: io.github.user/x -->` in the README"
+        },
+        {
+          "key": "r",
+          "text": "`LABEL io.modelcontextprotocol.server.name=\"...\"`"
+        },
+        {
+          "key": "s",
+          "text": "A release URL containing `mcp`, plus a required `fileSha256`"
+        },
+        {
+          "key": "t",
+          "text": "A `TXT` record `v=MCPv1; k=ed25519; p=...` on the domain"
+        }
+      ],
+      "answer": {
+        "a": "p",
+        "b": "q",
+        "c": "r",
+        "d": "s"
+      },
+      "explanation": "Each package type carries its own marker: `mcpName` in `package.json` for npm, an `mcp-name` HTML comment in the README for PyPI, a `LABEL` for an OCI image, and for MCPB a release URL containing `mcp` plus a required `fileSha256`. A `TXT` record proves a domain namespace, not a package.",
+      "hints": [
+        "The proof lives inside, or right beside, the artifact itself."
+      ]
+    },
+    {
+      "id": "mcp-022-q15",
+      "type": "long",
+      "track": "workout",
+      "difficulty": 3,
+      "outcomes": [
+        "o4"
+      ],
+      "section": "2",
+      "est_minutes": 10,
+      "tags": [
+        "registry",
+        "trust",
+        "moderation"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-08",
+      "prompt": "A team lead proposes letting engineers install any server they find in the MCP Registry without review, on the grounds that \"it is the official registry\". Write the reply: what a listing does guarantee, what it does not, and what the team should do instead.",
+      "kind": "critique",
+      "answer_length": "one or two paragraphs",
+      "solution": "A listing guarantees much less than \"official\" suggests. At publish time the registry checks two things: that the publisher controls the namespace (a GitHub identity, a DNS record, or a file on the domain) and that the package the entry points at carries a matching ownership marker. It hosts metadata only; the code lives on PyPI, npm or a release page, and security scanning is left to those registries and to downstream aggregators.\n\nWhat it does not do is stated in its own documents. It is in preview, with possible breaking changes or data resets. Its moderation policy says consumers should assume minimal-to-no moderation, and lists servers with security vulnerabilities, low-quality or buggy servers and duplicates among the things it does not remove. Its terms provide it \"as is\" and recommend evaluating each server before use. A version cannot be unpublished, only marked deprecated or deleted. So the team should treat a registry server like any other dependency: read the source the entry links (or note its absence), pin the package version, review what its tools can do, and keep an allowlist of approved servers.",
+      "rubric": [
+        {
+          "criterion": "States that the registry proves namespace and package ownership and hosts only metadata",
+          "points": 2
+        },
+        {
+          "criterion": "Cites the moderation policy: minimal-to-no moderation, vulnerable and buggy servers not removed",
+          "points": 2
+        },
+        {
+          "criterion": "Mentions preview status or the as-is terms, and that versions cannot be unpublished",
+          "points": 1
+        },
+        {
+          "criterion": "Recommends a concrete review practice instead (read the source, pin versions, allowlist)",
+          "points": 2
+        }
+      ],
+      "explanation": "The registry hosts metadata and proves namespace and package ownership; it is in preview, does not remove vulnerable or buggy servers, assumes minimal moderation, disclaims warranties, and cannot unpublish. A listing is therefore an identity claim, not a review, and the team still has to evaluate each server.",
+      "hints": [
+        "List what the registry checks at publish time.",
+        "Then list what its moderation policy and terms say it does not do."
+      ]
+    },
+    {
+      "id": "mcp-022-q16",
+      "type": "long",
+      "track": "connect",
+      "difficulty": 4,
+      "outcomes": [
+        "o4",
+        "o1"
+      ],
+      "section": "9",
+      "est_minutes": 12,
+      "tags": [
+        "pinning",
+        "rug-pull",
+        "registry"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-08",
+      "prompt": "Post 19 says that nothing in the protocol pins the tool definitions a host approved, so a server can change a tool's description after approval. A colleague argues that the registry fixes this, because registry metadata is immutable per version. Assess the argument.",
+      "kind": "connect",
+      "answer_length": "one or two paragraphs",
+      "solution": "The argument confuses two different things being pinned. Registry metadata is immutable per version, but a `server.json` describes installation: a namespaced name, a version, and where the package lives (`registryType`, `identifier`, `version`, `transport`). It carries no tool names, descriptions, or schemas; the static descriptor answers what to run and where to connect, never what the server will say. The tool definitions a host approves arrive at run time in a `tools/list` result, and post 19 shows that a later `tools/list` can return a changed description with nothing else in the result marking the change.\n\nThe registry also does not stand behind the package it points at. It hosts no code, does not scan it, and assumes minimal moderation, so even a fixed package version is only as trustworthy as its publisher; for an MCPB package the `fileSha256` pins the file's bytes, and the clients, not the registry, check it. Even a byte-identical package can serve different descriptions if its behavior depends on configuration or a remote backend. So the registry narrows which artifact is installed, at best, and leaves the approved definitions unpinned: the host-side digest of the definition as approved, compared on every refresh, is still the only check.",
+      "rubric": [
+        {
+          "criterion": "Notes that server.json carries installation metadata, not tool definitions",
+          "points": 2
+        },
+        {
+          "criterion": "Explains that tool definitions arrive at run time through tools/list and can change independently",
+          "points": 2
+        },
+        {
+          "criterion": "Notes that the registry hosts no code and does not vet it, so a pinned version is not a reviewed one",
+          "points": 1
+        },
+        {
+          "criterion": "Concludes that a host-side digest of the approved definition is still needed",
+          "points": 2
+        }
+      ],
+      "explanation": "The registry pins metadata, not behavior: a `server.json` names a package and a version, and never carries the tools the server will list. Tool descriptions arrive at run time through `tools/list` and can change without any registry entry changing, so the gap post 19 describes remains, and only a host-side digest closes it.",
+      "hints": [
+        "Ask what a `server.json` contains and what it never contains.",
+        "Then ask where the tool definitions the host approved come from."
+      ],
+      "connects": [
+        "mcp-019"
+      ]
+    },
+    {
+      "id": "mcp-022-q17",
+      "type": "code",
+      "track": "run",
+      "difficulty": 3,
+      "outcomes": [
+        "o1",
+        "o3"
+      ],
+      "section": "6",
+      "est_minutes": 12,
+      "tags": [
+        "workflow",
+        "versions",
+        "python"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-08",
+      "prompt": "A release job stamps `server.json` from the Git tag before publishing. The starter version stamps only the top-level `version`, which is the filter the registry's GitHub Actions page shows as optional. Fix `stamp` so that it moves the version of every package with it, never modifies its input, and raises `ValueError` for a ref that is not `refs/tags/v<version>` or whose version differs from `pyproject_version`.",
+      "kind": "fix",
+      "language": "python",
+      "starter": "import copy\n\n\ndef stamp(entry, ref, pyproject_version):\n    \"\"\"Return a copy of server.json stamped with the version of a tag ref such as\n    'refs/tags/v0.2.1'. Refuse anything that is not a version tag, and a tag whose\n    version differs from the version in pyproject.toml.\"\"\"\n    version = ref.removeprefix(\"refs/tags/v\")\n    out = copy.deepcopy(entry)\n    out[\"version\"] = version\n    return out\n",
+      "solution": "import copy\n\nPREFIX = \"refs/tags/v\"\n\n\ndef stamp(entry, ref, pyproject_version):\n    \"\"\"Return a copy of server.json stamped with the version of a tag ref such as\n    'refs/tags/v0.2.1'. Refuse anything that is not a version tag, and a tag whose\n    version differs from the version in pyproject.toml.\"\"\"\n    if not ref.startswith(PREFIX):\n        raise ValueError(f\"not a version tag: {ref}\")\n    version = ref[len(PREFIX):]\n    if version != pyproject_version:\n        raise ValueError(f\"tag {version} does not match pyproject.toml {pyproject_version}\")\n    out = copy.deepcopy(entry)\n    out[\"version\"] = version\n    for package in out.get(\"packages\", []):\n        package[\"version\"] = version\n    return out\n",
+      "tests": "import copy as _copy\n\nentry = {\n    \"name\": \"io.github.ajkumar-13/system-info\",\n    \"version\": \"0.2.0\",\n    \"packages\": [{\"registryType\": \"pypi\", \"identifier\": \"mcp-system-info\", \"version\": \"0.2.0\", \"transport\": {\"type\": \"stdio\"}}],\n}\noriginal = _copy.deepcopy(entry)\nout = stamp(entry, \"refs/tags/v0.2.1\", \"0.2.1\")\nassert out[\"version\"] == \"0.2.1\", \"the top-level version must come from the tag\"\nassert out[\"packages\"][0][\"version\"] == \"0.2.1\", \"the package version must move with it\"\nassert entry == original, \"the input must not be modified\"\n\ntwo = {\"name\": \"x/y\", \"version\": \"1.0.0\", \"packages\": [{\"version\": \"1.0.0\"}, {\"version\": \"1.0.0\"}]}\nassert [p[\"version\"] for p in stamp(two, \"refs/tags/v1.1.0\", \"1.1.0\")[\"packages\"]] == [\"1.1.0\", \"1.1.0\"], \"every package moves\"\n\nremote = {\"name\": \"x/y\", \"version\": \"1.0.0\", \"remotes\": [{\"type\": \"streamable-http\", \"url\": \"https://e.example/mcp\"}]}\nassert stamp(remote, \"refs/tags/v1.0.1\", \"1.0.1\")[\"version\"] == \"1.0.1\", \"an entry without packages is stamped too\"\n\nfor ref, py in ((\"refs/tags/v0.2.1\", \"0.2.0\"), (\"refs/heads/main\", \"0.2.1\"), (\"0.2.1\", \"0.2.1\"), (\"refs/tags/0.2.1\", \"0.2.1\"), (\"refs/tags/v10.2.1\", \"0.2.1\")):\n    try:\n        stamp(entry, ref, py)\n    except ValueError:\n        pass\n    else:\n        raise AssertionError(f\"{ref!r} with pyproject {py!r} must be refused\")\nprint(\"all stamp tests passed\")\n",
+      "expected_output": "all stamp tests passed\n",
+      "explanation": "Stamping only the top-level field makes registry version 0.2.1 install package 0.2.0; stamping both but ignoring `pyproject.toml` names a package version the build never made. The fix moves every package's version with the top-level one and refuses a tag that disagrees with `pyproject.toml`, so the tag, the package, and both fields of `server.json` agree or the job stops.",
+      "hints": [
+        "Three requirements are missing from the starter: the package versions, the tag check, and the comparison with `pyproject_version`.",
+        "Check the prefix with `startswith` before slicing it off; `removeprefix` silently returns a ref that has no prefix."
+      ]
+    },
+    {
+      "id": "mcp-022-q18",
+      "type": "mcq",
+      "track": "edge",
+      "difficulty": 3,
+      "outcomes": [
+        "o5"
+      ],
+      "section": "7",
+      "est_minutes": 3,
+      "tags": [
+        "mcpb",
+        "dxt",
+        "compatibility"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-08",
+      "prompt": "A desktop extension was built in mid-2025 under the old DXT name. Which of these files does the current `mcpb` tool still handle?",
+      "select": "single",
+      "options": [
+        {
+          "key": "a",
+          "text": "`weather.dxt` whose manifest was updated to use the new `manifest_version` key",
+          "correct": false,
+          "feedback": "The `.dxt` extension is not honored anywhere in the tool, whatever the manifest says."
+        },
+        {
+          "key": "b",
+          "text": "`weather.mcpb` whose manifest still says `dxt_version`, not `manifest_version`",
+          "correct": true,
+          "feedback": "`dxt_version` survives as a deprecated alias, so the old manifest works inside a file with the new extension."
+        },
+        {
+          "key": "c",
+          "text": "`weather.dxt` whose manifest uses `dxt_version`",
+          "correct": false,
+          "feedback": "The old key would be accepted, but the old extension is not, so the file is not handled."
+        },
+        {
+          "key": "d",
+          "text": "`weather.zip`, the same ZIP archive holding the same `manifest.json`",
+          "correct": false,
+          "feedback": "A bundle is a ZIP inside, but the tool works with `.mcpb` files; renaming to `.zip` does not make it a bundle."
+        }
+      ],
+      "explanation": "The tool accepts `dxt_version` as a deprecated alias for `manifest_version` in every schema version from 0.1 to 0.4, but it honors only the `.mcpb` file extension. So an old manifest keeps working inside a correctly named file, and an old filename does not.",
+      "hints": [
+        "The rename touched two things: a manifest key and a file extension.",
+        "Only one of the two kept a compatibility path."
+      ]
+    }
+  ]
+}
