@@ -13,6 +13,13 @@ dependencies = [
     "python-dotenv>=1.0.0",
     # imported by the snippets of the DevOps responder posts (15 and 16)
     "kubernetes==36.0.3",
+    # imported by the snippets of the research browser posts (17 and 18), the authorization post (20) and the apps post (24)
+    "playwright==1.61.0",
+    "trafilatura==2.1.0",
+    "markdownify==1.2.3",
+    "beautifulsoup4==4.15.0",
+    "pyjwt==2.13.0",
+    "tzdata==2026.3",
 ]
 
 [project.optional-dependencies]
