@@ -630,7 +630,7 @@ The project is the post's code. From inside `code/05-first-server/`:
 uv sync --extra dev                         # once: the environment, with the test tools
 uv run python -m system_info                # stdio, what a desktop host spawns; Ctrl+C stops it
 uv run python -m system_info --http         # Streamable HTTP on 127.0.0.1:8000
-uv run --extra dev pytest                   # 19 passed, seven of them on terminate_process
+uv run --extra dev pytest                   # 22 passed, seven of them on terminate_process
 ```
 
 Seven scripts under `snippets/` produce every schema, frame, error and outcome quoted above. Each runs from the series root with no arguments, in a few seconds, through the root environment that pins `mcp[cli]==2.3.0`, `psutil` and `httpx<1`. Two import the project under `code/05-first-server/` in memory, one starts it as a subprocess, and every one stops whatever it started before it exits; none needs a host or any network beyond 127.0.0.1, and none terminates a real process.

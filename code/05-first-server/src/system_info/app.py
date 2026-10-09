@@ -12,6 +12,8 @@ import sys
 
 from mcp.server.mcpserver import MCPServer
 
+from .request_state import request_state_security
+
 # Under the stdio transport, stdout IS the protocol channel. Anything printed
 # there before the server starts is parsed as a JSON-RPC frame, and a stray
 # print() at import time breaks the connection in a way that is hard to
@@ -26,4 +28,4 @@ logging.basicConfig(
 
 log = logging.getLogger("system-info")
 
-mcp = MCPServer("system-info")
+mcp = MCPServer("system-info", request_state_security=request_state_security())

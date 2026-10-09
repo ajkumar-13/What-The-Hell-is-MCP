@@ -9,7 +9,7 @@ rearranged to be deployed.
 | File | What it is |
 |---|---|
 | `Dockerfile` | Two-stage build. uv and the toolchain live in stage one; a virtual environment and a non-root user are all that reach stage two. |
-| `compose.yaml` | One service, published on loopback, with the container hardening flags spelled out. |
+| `compose.yaml` | One service, published on loopback, with the container hardening flags spelled out and the shared `requestState` key mounted as a compose secret. |
 
 ## Build and run
 
@@ -20,9 +20,11 @@ docker build -f code/21-deploy/Dockerfile -t mcp-system-info:0.2.0 code/05-first
 docker run --rm -p 127.0.0.1:8000:8000 mcp-system-info:0.2.0
 ```
 
-Or, from this directory, let Compose sort the paths out:
+Or, from this directory, let Compose sort the paths out. Compose mounts one
+secret, so write it first, once, and keep it out of version control:
 
 ```bash
+python -c "import secrets; print(secrets.token_hex(32))" > request_state.key
 docker compose up --build
 ```
 
@@ -32,16 +34,29 @@ Scale it, which is the interesting part:
 docker compose up --build --scale system-info=3
 ```
 
-Three containers, one published port range, no shared store, no sticky
-sessions, no session affinity configured anywhere. Under revision 2026-07-28
-every request carries its own protocol version and its own capabilities, so
-there is nothing for a load balancer to pin to.
+Three containers, each on its own port of the published range. Compose
+publishes the ports and provides no balancer; whatever sits in front picks a
+port per request. No shared store, no sticky sessions, no session affinity
+configured anywhere: under revision 2026-07-28 every request carries its own
+protocol version and its own capabilities, so there is nothing for a load
+balancer to pin to.
+
+The one thing the replicas share is the key that seals `requestState`, the
+state of the confirmation round of `terminate_process`. Compose mounts
+`request_state.key` into every replica as the secret `request_state_key`, and
+the server reads it from the file `SYSTEM_INFO_REQUEST_STATE_KEY_FILE` names,
+so a confirmation retry that lands on another replica opens there. Without it
+each replica generates its own key, and that retry fails with
+`-32602 Invalid or expired requestState`.
+`posts/21-deploying/snippets/round_robin.py` runs two replicas both ways.
 
 ## Talking to it
 
 The endpoint is `POST http://127.0.0.1:8000/mcp`. Every request needs the
 `MCP-Protocol-Version` and `Mcp-Method` headers, and a `_meta` block carrying
-the reserved envelope keys:
+`io.modelcontextprotocol/protocolVersion` and
+`io.modelcontextprotocol/clientCapabilities` (`clientInfo` is optional under
+2.3.0):
 
 ```bash
 curl -i -X POST http://127.0.0.1:8000/mcp \
@@ -53,17 +68,18 @@ curl -i -X POST http://127.0.0.1:8000/mcp \
     "jsonrpc": "2.0", "id": 1, "method": "tools/list",
     "params": { "_meta": {
       "io.modelcontextprotocol/protocolVersion": "2026-07-28",
-      "io.modelcontextprotocol/clientInfo": { "name": "curl", "version": "0" },
       "io.modelcontextprotocol/clientCapabilities": {}
     } }
   }'
 ```
 
 **Do not add a trailing slash.** `POST /mcp` answers `200`. `POST /mcp/`
-answers `307 Temporary Redirect` with a `Location` of `/mcp`, which costs a
-round trip for clients that follow redirects and fails outright for clients
-that do not. Both were measured against this project's server on
-`mcp==2.0.0b2`.
+answers `307 Temporary Redirect` with an absolute `Location`,
+`http://<host>/mcp`, which costs a round trip for clients that follow
+redirects and fails outright for clients that do not. Behind a proxy that ends
+TLS, the scheme is `http`, and the SDK client refuses that downgrade. Both
+were measured against this project's server on `mcp==2.3.0`
+(`posts/21-deploying/snippets/edge_cases.py`).
 
 ## Three things this Dockerfile decides for you
 
@@ -75,7 +91,7 @@ digest, and you do not have to invent one:
 docker image inspect python:3.12-slim-bookworm --format '{{index .RepoDigests 0}}'
 ```
 
-Paste the result after `FROM` and the build becomes byte-reproducible.
+Paste the result after `FROM` and the base image can no longer change under the same tag.
 
 **A non-root user with a fixed uid.** `USER 10001` rather than `USER mcp`, so
 a Kubernetes `runAsNonRoot` admission check can verify it without resolving
@@ -104,8 +120,8 @@ otherwise the middleware is constructed with protection disabled "for
 backwards compatibility". The specification says servers **MUST** validate the
 `Origin` header, so the default in a container does not meet it.
 
-Measured on `mcp==2.0.0b2`, same request, same header
-`Origin: https://evil.example`:
+Measured on `mcp==2.3.0` (`posts/21-deploying/snippets/edge_cases.py`), same
+request, same header `Origin: https://evil.example`:
 
 | Bind address | Response |
 |---|---|
@@ -145,4 +161,4 @@ if that bothers you; BuildKit reads a per-Dockerfile ignore file.
 **No TLS, no cloud provider.** Terminating TLS, choosing a registry, and
 picking a host are all outside the protocol and change every year. What does
 not change is the shape above: one stateless process, any number of copies, no
-affinity.
+affinity, one shared key.

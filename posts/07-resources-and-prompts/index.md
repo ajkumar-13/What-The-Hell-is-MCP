@@ -38,7 +38,7 @@ The protocol backs the answer with four concrete differences, none of which are 
 
 That last point is also where the honest caveat lives, and it is why the mistake is easy to make: application-driven also means the specification leaves the resource interface to the host, so a server author cannot count on a picker existing, while a tool reaches the model in any host that runs a tool loop. Section 10 has the bridge for when a server needs both.
 
-Everything in this post is built in [code/05-first-server/src/system_info/resources.py](../../code/05-first-server/src/system_info/resources.py), the system-information server that [post 05](../05-first-server/index.md) started and [post 06](../06-tools-in-depth/index.md) filled with tools. The project pins `mcp==2.3.0`, which implements protocol revision 2026-07-28, and `uv run --extra dev pytest` inside it reports `19 passed`. Every transcript below is printed by one of the six scripts under `snippets/` that section 11 lists.
+Everything in this post is built in [code/05-first-server/src/system_info/resources.py](../../code/05-first-server/src/system_info/resources.py), the system-information server that [post 05](../05-first-server/index.md) started and [post 06](../06-tools-in-depth/index.md) filled with tools. The project pins `mcp==2.3.0`, which implements protocol revision 2026-07-28, and `uv run --extra dev pytest` inside it reports `22 passed`. Every transcript below is printed by one of the six scripts under `snippets/` that section 11 lists.
 
 ## 2. Resources, and who decides to read one
 
@@ -704,7 +704,7 @@ The project is the post's code. From inside `code/05-first-server/`:
 
 ```bash
 uv sync --extra dev                         # once: the environment, with the test tools
-uv run --extra dev pytest                   # 19 passed, the resource, prompt and completion tests among them
+uv run --extra dev pytest                   # 22 passed, the resource, prompt and completion tests among them
 uv run python -m system_info                # stdio, what a desktop host spawns; Ctrl+C stops it
 ```
 

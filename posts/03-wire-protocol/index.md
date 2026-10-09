@@ -236,7 +236,7 @@ The client sets every key in the table that lives on a request; the server sets 
 
 **`progressToken` opts a request into progress notifications** bearing that token, on that request's response stream only.
 
-**`traceparent`, `tracestate`, and `baggage` are the one exception to the prefix rule.** They are unprefixed on purpose, so that MCP trace context matches World Wide Web Consortium (W3C) Trace Context and existing OpenTelemetry conventions. [Post 21](../21-deploying/index.md) wires them into a real trace.
+**`traceparent`, `tracestate`, and `baggage` are the specification's named exception to the prefix rule.** With `progressToken`, they are the only reserved keys without one, and they are unprefixed on purpose, so that MCP trace context matches World Wide Web Consortium (W3C) Trace Context and existing OpenTelemetry conventions. [Post 21](../21-deploying/index.md) wires them into a real trace.
 
 Here is a `tools/call` with every request-side key present at once. The specification never prints them together, so this message is composed from the individual field definitions, but every name, every casing, and every value shape follows the schema.
 

@@ -11,8 +11,11 @@ env/
 # Test caches
 .pytest_cache/
 
-# uv: lockfiles ARE committed. This series pins a pre-release SDK, so a
-# lockfile is what makes a clone reproducible months later.
+# uv: lockfiles ARE committed. This series pins the SDK, so a lockfile is
+# what makes a clone reproducible months later.
+
+# The shared requestState key the deployment post's compose file mounts; generated locally, never committed.
+code/21-deploy/request_state.key
 
 # IDE
 .vscode/

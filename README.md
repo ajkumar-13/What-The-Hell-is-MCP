@@ -94,7 +94,7 @@ Each post opens with a short summary, the prerequisites, and what the reader wil
 ## What is measured
 
 - Every transcript in a post was produced against `mcp==2.3.0`, and every claim about the protocol cites the specification page that supports it.
-- Every project ships a test suite that runs in memory, with no subprocess, socket, database, cluster, or browser. Run with `uv run --extra dev pytest` in each project directory: `code/05-first-server/` passes 19 tests, `code/10-mcp-client/` 68, `code/13-postgres-analyst/` 85 (with 12 more that run only against a live PostgreSQL), `code/15-devops-responder/` 78, `code/17-research-browser/` 75 (with one more that needs the optional model-provider extra), `code/20-auth/` 21, `code/23-knowledge-base/` 51, and `code/24-mcp-app/` 11.
+- Every project ships a test suite that runs in memory, with no subprocess, socket, database, cluster, or browser. Run with `uv run --extra dev pytest` in each project directory: `code/05-first-server/` passes 22 tests, `code/10-mcp-client/` 68, `code/13-postgres-analyst/` 85 (with 12 more that run only against a live PostgreSQL), `code/15-devops-responder/` 78, `code/17-research-browser/` 75 (with one more that needs the optional model-provider extra), `code/20-auth/` 21, `code/23-knowledge-base/` 51, and `code/24-mcp-app/` 11.
 - Where a post quotes a number, it names the script or the test suite that produces it. Wall-clock durations vary by machine and are given as examples, not as results.
 
 ## The code

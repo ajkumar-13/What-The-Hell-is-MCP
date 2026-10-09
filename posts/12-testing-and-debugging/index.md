@@ -142,8 +142,8 @@ It asserts on three things a unit test could not have reached: that the call com
 cd code/05-first-server && uv run --extra dev pytest -q
 ```
 ```
-...................                                                      [100%]
-19 passed in 5.37s
+......................                                                   [100%]
+22 passed in 5.38s
 ```
 
 ```bash
@@ -156,7 +156,7 @@ cd code/10-mcp-client && uv run --extra dev pytest -q
 
 The sixty-eight are the client and host project in [code/10-mcp-client/](../../code/10-mcp-client/), and the tests among them that open a connection do it in memory, with the real system-information server on the other end. That project depends on `code/05-first-server` as a path dependency and imports its server package directly, because the honest way to test a client is against a server that was not written for the occasion.
 
-The nineteen take about five seconds, which looks slow next to the knowledge-base numbers until the time is broken down. `uv run --extra dev pytest --durations=3` lists `test_watch_cpu_returns_one_sample_per_second` first, at about two seconds: `watch_cpu` samples the processor once a second, and `get_system_info` samples it for half a second. That is the tools' own work, not the protocol's. Time in an in-memory suite is the server's own code.
+The twenty-two take about five seconds, which looks slow next to the knowledge-base numbers until the time is broken down. `uv run --extra dev pytest --durations=3` lists `test_watch_cpu_returns_one_sample_per_second` first, at about two seconds: `watch_cpu` samples the processor once a second, and `get_system_info` samples it for half a second. That is the tools' own work, not the protocol's. Time in an in-memory suite is the server's own code.
 
 ## 4. Two rules that make async tests work
 
@@ -666,7 +666,7 @@ If a change makes an output schema disappear, the word `**null**` shows up in a 
 The suites are the post's subject. From inside each project directory:
 
 ```bash
-cd code/05-first-server && uv run --extra dev pytest     # 19 passed
+cd code/05-first-server && uv run --extra dev pytest     # 22 passed
 cd code/10-mcp-client && uv run --extra dev pytest       # 68 passed
 cd code/23-knowledge-base && uv run --extra dev pytest   # 51 passed: 23 in test_index.py, 28 in test_server.py
 ```

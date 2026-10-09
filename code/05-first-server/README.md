@@ -11,6 +11,7 @@ server-side primitive the series teaches appears here once:
 | File | Primitive | Post |
 |---|---|---|
 | `src/system_info/app.py` | the server instance, stderr logging | [05](../../posts/05-first-server/index.md) |
+| `src/system_info/request_state.py` | the shared `requestState` key, read from a file when one is named | [21](../../posts/21-deploying/index.md) |
 | `src/system_info/tools.py` | tools, structured output, annotations | [05](../../posts/05-first-server/index.md), [06](../../posts/06-tools-in-depth/index.md) |
 | `src/system_info/resources.py` | static and templated resources, a prompt, completions | [07](../../posts/07-resources-and-prompts/index.md) |
 | `src/system_info/interactive.py` | elicitation through `Resolve`, over MRTR | [08](../../posts/08-elicitation-and-mrtr/index.md) |
@@ -42,13 +43,27 @@ Under stdio, **stdout is the protocol channel**. A stray `print()` anywhere in
 this package would be parsed as a JSON-RPC frame and break the connection. All
 logging goes to stderr, which is set up in `app.py`.
 
+## Configuration
+
+`SYSTEM_INFO_REQUEST_STATE_KEY_FILE`, if set, names a file holding the key
+that seals `requestState`, the state of the confirmation round
+`terminate_process` asks for. Unset, the SDK generates a key inside each
+process, which suits stdio and a single process; replicas behind a load
+balancer must all name the same file, or a retry that reaches another replica
+fails with `-32602 Invalid or expired requestState`. Generate the file once
+with `python -c "import secrets; print(secrets.token_hex(32))" >
+request_state.key` (the SDK wants at least 32 bytes); a trailing newline is
+ignored, and an empty or unreadable file stops the server at startup.
+[`../21-deploy/compose.yaml`](../21-deploy/compose.yaml) mounts it as a
+compose secret.
+
 ## Test
 
 ```bash
 uv run pytest
 ```
 
-`19 passed`, in a few seconds.
+`22 passed`, in a few seconds.
 
 The tests connect a client directly to the server object with no subprocess and
 no socket, so the whole suite finishes in a few seconds while still exercising

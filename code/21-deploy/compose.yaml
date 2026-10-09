@@ -1,6 +1,11 @@
 # Bring the containerized system-information server up on this machine.
 #
-#   cd code/21-deploy && docker compose up --build
+#   cd code/21-deploy
+#   python -c "import secrets; print(secrets.token_hex(32))" > request_state.key
+#   docker compose up --build
+#
+# The second line writes the one secret every replica shares (see `secrets:`
+# below). Generate it once and keep it out of version control.
 #
 # The build context is ../05-first-server, so this file and the Dockerfile next
 # to it are the only two artifacts post 21 adds to that project.
@@ -17,23 +22,30 @@ services:
     # Published on loopback only. The server inside the container binds
     # 0.0.0.0 because it has to, but nothing outside this machine can reach it
     # until you put a reverse proxy in front that terminates TLS and validates
-    # the Origin header.
+    # the Origin header. Loopback is not the whole story: a 0.0.0.0 bind checks
+    # neither Host nor Origin, so a page in the user's browser can still reach
+    # these ports through DNS rebinding (a hostname made to resolve to
+    # 127.0.0.1).
     #
     # A range rather than a single port, so `docker compose up --scale
-    # system-info=3` works unchanged. That it works is the point of the post:
-    # there is no session to pin, so any replica can answer any request.
+    # system-info=3` works unchanged: each replica gets its own published port.
+    # Compose provides no load balancer; whatever sits in front picks a port
+    # per request. There is no session to pin, so any replica can answer any
+    # request, including a confirmation retry, because every replica reads the
+    # same requestState key.
     ports:
       - "127.0.0.1:8000-8002:8000"
 
-    # This particular server needs no configuration. A real one reads it here,
-    # and reads secrets from a mounted file rather than from an environment
-    # variable, because `docker inspect` prints the environment and anything
-    # that inherits it can read it too:
-    #
-    # environment:
-    #   DATABASE_URL_FILE: /run/secrets/database_url
-    # secrets:
-    #   - database_url
+    # The one secret: the key that seals the requestState of the confirmation
+    # round of terminate_process. Without it each replica generates its own key
+    # and a retry that lands on another replica fails with -32602. The secret
+    # is a mounted file, not an environment variable, because `docker inspect`
+    # prints the environment and anything that inherits it can read it too; the
+    # environment carries only the path. The file must be readable by uid 10001.
+    environment:
+      SYSTEM_INFO_REQUEST_STATE_KEY_FILE: /run/secrets/request_state_key
+    secrets:
+      - request_state_key
 
     read_only: true
     tmpfs:
@@ -51,6 +63,6 @@ services:
 
     restart: unless-stopped
 
-# secrets:
-#   database_url:
-#     file: ./secrets/database_url
+secrets:
+  request_state_key:
+    file: ./request_state.key

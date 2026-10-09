@@ -451,7 +451,7 @@ serverInfo: name='system-info' version=''
 server.json: name='io.github.ajkumar-13/system-info' version='0.2.0'
 ```
 
-The Python software development kit (SDK) reports an empty version unless the server passes one, and `code/05-first-server/src/system_info/app.py` creates `MCPServer("system-info")` with none. The names differ by design (the registry name carries the namespace); the versions should not, and nothing checks that they agree.
+The Python software development kit (SDK) reports an empty version unless the server passes one, and `code/05-first-server/src/system_info/app.py` creates `MCPServer("system-info", ...)` with none. The names differ by design (the registry name carries the namespace); the versions should not, and nothing checks that they agree.
 
 A server migrating from the 2025-11-25 handshake to the stateless model therefore publishes the same `server.json`, apart from a version bump. The change is on the wire, after the host has resolved what to run or where to connect: every request carries the revision in `_meta`, and `server/discover` takes the place of `initialize`.
 

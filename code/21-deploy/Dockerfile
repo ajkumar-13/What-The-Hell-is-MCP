@@ -67,7 +67,7 @@ HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
 
 # 0.0.0.0 is required inside a container, and it has a consequence: the SDK
 # only auto-arms DNS-rebinding protection when the bind address is loopback, so
-# Origin validation is OFF here. Terminate TLS and validate Origin in front of
+# Host and Origin validation are OFF here. Terminate TLS and validate Origin in front of
 # this container, or pass TransportSecuritySettings in the server. See
 # README.md and post 21.
 CMD ["python", "-m", "system_info", "--http", "--host", "0.0.0.0", "--port", "8000"]

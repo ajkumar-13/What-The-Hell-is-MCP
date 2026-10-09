@@ -650,7 +650,7 @@ uv run python posts\06-tools-in-depth\snippets\naming.py
 | 4, 7, 10 | `wire_by_hand.py` | the first server over standard input and output: ordering, caching, one result, four failures |
 | 12 | `naming.py` | the warnings for `files/search` and the name the server publishes |
 
-The project's suite, run inside `code/05-first-server/` with `uv run --extra dev pytest`, passes its 19 tests, including the two quoted in sections 5 and 8.
+The project's suite, run inside `code/05-first-server/` with `uv run --extra dev pytest`, passes its 22 tests, including the two quoted in sections 5 and 8.
 
 ## 12. What can go wrong?
 

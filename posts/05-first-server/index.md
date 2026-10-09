@@ -82,7 +82,7 @@ A package rather than a single `server.py`, because a server that grows past one
 
 ## 3. The smallest server that runs
 
-Here is `src/system_info/app.py` in full. Two imports, a logging call, and one object.
+Here is `src/system_info/app.py` in full. Three imports, a logging call, one helper imported from a sibling module, and one object. The helper, `request_state_security`, is for post 21, where replicas share a key; with nothing configured it returns `None` and the server behaves as if the argument were absent.
 
 ```python
 """The server instance itself.
@@ -99,6 +99,8 @@ import sys
 
 from mcp.server.mcpserver import MCPServer
 
+from .request_state import request_state_security
+
 # Under the stdio transport, stdout IS the protocol channel. Anything printed
 # there before the server starts is parsed as a JSON-RPC frame, and a stray
 # print() at import time breaks the connection in a way that is hard to
@@ -113,7 +115,7 @@ logging.basicConfig(
 
 log = logging.getLogger("system-info")
 
-mcp = MCPServer("system-info")
+mcp = MCPServer("system-info", request_state_security=request_state_security())
 ```
 
 Three things are happening, and one of them is the most important line in the file.
@@ -422,7 +424,7 @@ A host that speaks stdio starts the server as a child process. All it needs is a
 }
 ```
 
-Which file that JSON goes in, and which top-level key it sits under, differs from host to host. Claude Desktop reads `claude_desktop_config.json` and nests servers under `mcpServers`; other hosts use a file called `mcp.json` with a similar but not identical shape. [Post 23](../23-multi-client/index.md) has the full matrix. For Claude Desktop the file is at `%APPDATA%\Claude\claude_desktop_config.json` on Windows and `~/Library/Application Support/Claude/claude_desktop_config.json` on macOS, the same directories the SDK's own `mcp install` command looks in, and if the file does not exist it is created by hand.
+Which file that JSON goes in, and which top-level key it sits under, differs from host to host. Claude Desktop reads `claude_desktop_config.json` and nests servers under `mcpServers`; several other hosts use an `mcp.json` or `.mcp.json` file with a similar but not identical shape, and Gemini CLI and Zed keep servers in their settings file. [Post 23](../23-multi-client/index.md) has the full matrix. For Claude Desktop the file is at `%APPDATA%\Claude\claude_desktop_config.json` on Windows and `~/Library/Application Support/Claude/claude_desktop_config.json` on macOS, the same directories the SDK's own `mcp install` command looks in, and if the file does not exist, Settings, then Developer, then Edit Config creates it.
 
 A complete Windows example, with the two things beginners get wrong already fixed:
 
@@ -552,12 +554,13 @@ uv run --extra dev pytest
 ```
 
 ```
+tests\test_request_state_key.py ...                                      [ 13%]
 tests\test_server.py ...................                                 [100%]
 
-============================= 19 passed in 5.59s ==============================
+============================= 22 passed in 5.38s ==============================
 ```
 
-Nineteen tests covering the whole server across posts 05 to 09, going through the real protocol path. The count is the result; the seconds vary by machine. [Post 12](../12-testing-and-debugging/index.md) is about that pattern in full.
+Twenty-two tests, nineteen covering the whole server across posts 05 to 09 and three on the shared key post 21 adds, going through the real protocol path. The count is the result; the seconds vary by machine. [Post 12](../12-testing-and-debugging/index.md) is about that pattern in full.
 
 ## 8. Troubleshooting, honestly
 
@@ -700,7 +703,7 @@ The project is the post's code. From inside `code/05-first-server/`:
 uv sync --extra dev                         # once: the environment, with the test tools
 uv run python -m system_info                # stdio, what a desktop host spawns; Ctrl+C stops it
 uv run python -m system_info --http         # Streamable HTTP on 127.0.0.1:8000
-uv run --extra dev pytest                   # 19 passed
+uv run --extra dev pytest                   # 22 passed
 ```
 
 Seven scripts under `snippets/` produce every schema, transcript and error message quoted above. Each runs from the series root with no arguments, in a few seconds, through the root environment that pins `mcp[cli]==2.3.0`, `psutil` and `httpx<1`. Four of them import or start the project under `code/05-first-server/` themselves; every one stops whatever it started before it exits, and none needs a host or any network beyond 127.0.0.1.
