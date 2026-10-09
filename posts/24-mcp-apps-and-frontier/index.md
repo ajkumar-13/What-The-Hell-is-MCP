@@ -418,7 +418,7 @@ The one thing the project cannot test is the rendering, because that needs a bro
 
 The extensions client support matrix, as this series read it on 2026-07-26, listed these hosts as supporting MCP Apps: Claude on the web, Claude Desktop, VS Code with GitHub Copilot, Microsoft 365 Copilot, Goose, Postman, MCPJam, ChatGPT, Cursor, Archestra.AI, and PostHog Code. The launch announcement six months earlier had named a much shorter list.
 
-Two caveats on that list. The matrix is community-maintained through pull requests, so it lags. And it tracks only MCP Apps and the two authorization extensions; tasks is absent from it entirely, which is why [post 09](../09-tasks/index.md) could not say who implements tasks.
+Two caveats on that list. The matrix is community-maintained through pull requests, so it lags. And on that date it tracked only MCP Apps and the two authorization extensions; re-read on 2026-10-09 it had added Skills over MCP, and tasks was still absent from it entirely, which is why [post 09](../09-tasks/index.md) could not say who implements tasks.
 
 ## 6. What is still open
 
