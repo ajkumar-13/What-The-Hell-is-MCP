@@ -170,7 +170,7 @@ Two terms are deliberately listed twice, because MCP and OAuth 2.1 use the same 
 
 **State handle hijacking**: Revision 2026-07-28's replacement for the session-hijacking section of Security Best Practices. A handle for state that spans requests (a task id, an application-level handle) is an identifier, not a credential: a server that implements authorization **must** verify every inbound request, no server may treat possession of a handle as authentication (**must not**), and servers **should** bind each handle to the authenticated user, for example by keying stored state by user and handle. Post 19 section 3 reads the page.
 
-**Stateless**: The property, new in 2026-07-28, that every request carries everything the server needs to handle it, so any replica can serve any request.
+**Stateless**: The property, new in 2026-07-28, that every request carries everything the server needs to handle it, so any replica can serve any request, given a shared `requestState` key for the sealed state of a confirmation round.
 
 **stdio**: The transport where the host spawns the server as a subprocess and speaks over its standard input and standard output. Writing anything else to standard output corrupts the channel.
 

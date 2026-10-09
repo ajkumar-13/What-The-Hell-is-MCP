@@ -104,7 +104,7 @@ client  tools/call  { name, arguments, _meta,
 server  result      { resultType: "complete", content: [...] }
 ```
 
-The retry is a new request with a new id and may land on a different replica, so state travels in the message, never in memory.
+The retry is a new request with a new id and may land on a different replica (every replica must share the `requestState` key), so state travels in the message, never in memory.
 
 **The trap (Python SDK):** an answer is matched against a SHA-256 digest of the exact rendered question. Build the question from the tool's arguments only. A timestamp or a live reading in the text means the recorded answer never matches and the call never converges.
 
