@@ -17,11 +17,12 @@ minutes wondering why a desktop app shows a red dot and no error message.
 multi-round-trip retry loop.
 
 **2. `streamable_http_client(url)` is a transport, not a pair of streams.** The
-v1 helper `streamablehttp_client()` yielded three values and was routinely
-unpacked as two. Its v2 replacement yields a `TransportStreams` 2-tuple, and the
-right thing to do with it is not to unpack it at all: hand the context manager
-straight to `Client(...)` and let the client drive it. Every unpacking bug in
-this area disappears if you never unpack.
+v1 helper `streamablehttp_client()` yielded three values, the third a
+`get_session_id` callback, and the third value was easy to drop when unpacking.
+Its v2 replacement yields a `TransportStreams` 2-tuple, and the right thing to do
+with it is not to unpack it at all: hand the context manager straight to
+`Client(...)` and let the client drive it. Code that never unpacks has no
+unpacking bug.
 
 **3. The endpoint path is `/mcp`, with no trailing slash.** That is the SDK's
 `streamable_http_path` default. `/mcp/` is a different path and this server does
@@ -130,9 +131,10 @@ async def probe(client: Client) -> None:
     try:
         resources = (await client.list_resources()).resources
     except MCPError as error:
-        # A client that does not support resources never gets here, but a
-        # *server* that does not publish them answers with an error, and a
-        # well-behaved client keeps going. Everything above still worked.
+        # An MCPServer with no resources answers an empty list; a server that
+        # does not implement the method, or did not advertise the capability,
+        # answers -32601 (Method not found), and a well-behaved client keeps
+        # going. Everything above still worked.
         print(f"resources: unavailable ({error.message})")
     else:
         print(f"resources ({len(resources)}):")

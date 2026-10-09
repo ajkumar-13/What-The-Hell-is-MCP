@@ -114,7 +114,7 @@ Finding the file is the step that catches people, because it is rarely where one
 }
 ```
 
-Claude Desktop, Claude Code, and Cursor all use that `mcpServers` key, in `claude_desktop_config.json`, `.mcp.json`, and `.cursor/mcp.json` respectively. Others disagree. VS Code reads `.vscode/mcp.json`, its top-level key is `servers`, and a `type` field is required on every entry. Zed uses `context_servers`, and Gemini CLI, a command-line interface (CLI), uses `mcpServers` with no `type` field at all. [Post 23](../23-multi-client/index.md) has the full matrix, including where each file lives on macOS, Windows, and Linux.
+Claude Desktop, Claude Code, and Cursor all use that `mcpServers` key, in `claude_desktop_config.json`, `.mcp.json`, and `.cursor/mcp.json` respectively. Others disagree. VS Code reads `.vscode/mcp.json`, its top-level key is `servers`, and a `type` field is required on every entry. Zed uses `context_servers`, and Gemini CLI, a command-line interface (CLI), uses `mcpServers` with no `type` field at all. [Post 23](../23-multi-client/index.md) has the full matrix, including where each file lives, or the command that opens it.
 
 The key, `orders` above, is the configuring person's to choose. It is the label the host shows for the server, and it is the prefix a host puts in front of a tool name when it qualifies names, for example when two servers offer the same one, so it should be short and recognizable.
 
@@ -270,7 +270,7 @@ These are the mistakes the ten minutes of section 3 actually produce. Each host 
 
 - **The registry `name` goes on the command line.** `uvx io.github.someone/postgres` is not a package name the launcher can resolve, so the server never starts and the host shows it as failed or shows no tools from it. The string to copy is the package's `identifier`.
 - **A file that no longer parses.** Pasting a whole example, outer braces included, into an existing file, or dropping a comma or a brace while merging, breaks the JSON. The usual symptom is no servers at all, including the ones that worked yesterday, rather than a complaint about the entry just added.
-- **The wrong top-level key for the host.** An `mcpServers` block pasted into VS Code's `.vscode/mcp.json` is not an error to VS Code: it finds no `servers` key and reports no servers configured. The key belongs to the host, not to MCP, and section 3 lists the ones that differ.
+- **The wrong top-level key for the host.** An `mcpServers` block pasted into VS Code's `.vscode/mcp.json` leaves that file with no `servers` key, so VS Code finds no server in it to start. The key belongs to the host, not to MCP, and section 3 lists the ones that differ.
 - **No launcher installed.** If `uv` is not installed, the host cannot run `uvx` and the server fails to start before any MCP message is sent. The fix is to install `uv`, not to change the entry.
 - **A half restart.** On some hosts closing the window leaves the application running, and a host that reads its file only at launch shows nothing new. Quit the host fully and start it again.
 - **A hosted entry configured as a local one.** An entry with `remotes` and no `packages` has nothing to launch; it is a Uniform Resource Locator (URL) to connect to, and the `command` form does not apply.

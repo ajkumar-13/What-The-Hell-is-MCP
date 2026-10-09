@@ -1,6 +1,7 @@
 {
   "mcpServers": {
     "knowledge-base": {
+      "type": "stdio",
       "command": "uv",
       "args": [
         "--directory",

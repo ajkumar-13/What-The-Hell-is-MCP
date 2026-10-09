@@ -168,6 +168,8 @@ Each host documents its own configuration file, and they disagree with each othe
 | Host | Documentation |
 |---|---|
 | Claude Desktop | https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers-on-claude-desktop |
+| Claude Desktop, MCP documentation *"Connect to local MCP servers"* | https://modelcontextprotocol.io/docs/2026-07-28/develop/connect-local-servers |
+| Claude Desktop, MCP documentation *"Connect to remote MCP Servers"* | https://modelcontextprotocol.io/docs/2026-07-28/develop/connect-remote-servers |
 | Claude Code | https://code.claude.com/docs/en/mcp |
 | Cursor | https://cursor.com/docs/context/mcp |
 | VS Code | https://code.visualstudio.com/docs/agents/reference/mcp-configuration |

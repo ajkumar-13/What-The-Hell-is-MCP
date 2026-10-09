@@ -1,8 +1,24 @@
 id: mcp-023
 slug: 23-multi-client
-title: "23 · Project 4 · One server, every client"
+title: "23 - Project 4: One server, every client"
+summary: "Builds one team knowledge base server, configures it for six hosts and connects a Python client without changing its code: what differs between hosts is configuration and capability support, never the wire format."
 date: 2026-07-26
-tags: [model-context-protocol, mcp, project, interoperability, configuration, clients]
-hero: diagrams/01-one-server-five-hosts.svg
-reading_time: 21
+updated: 2026-10-09
+status: complete
 part: "Part VI - Interoperability and the frontier"
+level: intermediate
+reading_time: 29
+tags: [mcp, project, interoperability, configuration, clients, streamable-http]
+hero: diagrams/01-one-server-five-hosts.svg
+prerequisites: [mcp-022]
+code: required
+outcomes:
+  - id: o1
+    text: "Write a correct server entry for Claude Desktop, Claude Code, Cursor, VS Code, Gemini CLI, and Zed, and say where each host keeps its file."
+  - id: o2
+    text: "Design a server that loses presentation but never capability on a host that supports only tools, and assert that with a test."
+  - id: o3
+    text: "Serve the same server locally over stdio and remotely over Streamable HTTP from one code base, at the path `/mcp`."
+  - id: o4
+    text: "Diagnose an \"it will not connect\" report by separating configuration faults from transport faults, using the symptom each one prints."
+recommended: [mcp-004, mcp-007, mcp-020]

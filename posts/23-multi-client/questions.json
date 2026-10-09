@@ -1,0 +1,741 @@
+{
+  "standard": "2.1.0",
+  "post": "mcp-023",
+  "next_ordinal": 17,
+  "questions": [
+    {
+      "id": "mcp-023-q01",
+      "type": "mcq",
+      "track": "intuition",
+      "difficulty": 1,
+      "outcomes": [
+        "o1"
+      ],
+      "section": "3",
+      "est_minutes": 1,
+      "tags": [
+        "configuration",
+        "vs-code"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-09",
+      "prompt": "A server entry is going into a workspace's `.vscode/mcp.json`. Under which top-level key does VS Code read its servers in that file?",
+      "select": "single",
+      "options": [
+        {
+          "key": "a",
+          "text": "`mcpServers`",
+          "correct": false,
+          "feedback": "That is the key of Claude Desktop, Claude Code, Cursor and Gemini CLI, and of VS Code's portable `.mcp.json`, but not of `.vscode/mcp.json`."
+        },
+        {
+          "key": "b",
+          "text": "`servers`",
+          "correct": true,
+          "feedback": "Right: `.vscode/mcp.json` defines servers in a top-level `servers` object, with a `type` on every entry."
+        },
+        {
+          "key": "c",
+          "text": "`context_servers`",
+          "correct": false,
+          "feedback": "That is Zed's key in its settings file, not VS Code's."
+        },
+        {
+          "key": "d",
+          "text": "`mcp`",
+          "correct": false,
+          "feedback": "No host in this post uses `mcp` as the top-level key; it is the conventional endpoint path, not a configuration key."
+        }
+      ],
+      "explanation": "VS Code's MCP configuration reference says its own format, in `.vscode/mcp.json` or the user profile, defines servers in a top-level `servers` object. Its separate portable format, `.mcp.json` at the workspace root, uses `mcpServers`.",
+      "hints": [
+        "The VS Code row of the section 3 table differs from four of the six hosts."
+      ]
+    },
+    {
+      "id": "mcp-023-q02",
+      "type": "mcq",
+      "track": "intuition",
+      "difficulty": 2,
+      "outcomes": [
+        "o1"
+      ],
+      "section": "3",
+      "est_minutes": 2,
+      "tags": [
+        "configuration",
+        "gemini-cli"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-09",
+      "prompt": "A Gemini CLI entry reads `{\"url\": \"http://127.0.0.1:8000/mcp\"}` and points at the knowledge base running with `--http`. What does Gemini CLI do with it?",
+      "select": "single",
+      "options": [
+        {
+          "key": "a",
+          "text": "It speaks Streamable HTTP, because the URL ends in `/mcp`.",
+          "correct": false,
+          "feedback": "Gemini CLI does not look at the path; the key name chooses the transport, and `url` means SSE."
+        },
+        {
+          "key": "b",
+          "text": "It rejects the entry because `type` is missing.",
+          "correct": false,
+          "feedback": "Gemini CLI has no `type` field at all, so nothing can be missing; that is the VS Code and Claude Code rule."
+        },
+        {
+          "key": "c",
+          "text": "It tries to speak the deprecated HTTP+SSE transport to the endpoint.",
+          "correct": true,
+          "feedback": "Right: `url` selects SSE in Gemini CLI, and only `httpUrl` selects Streamable HTTP."
+        },
+        {
+          "key": "d",
+          "text": "It launches the URL as a command over stdio.",
+          "correct": false,
+          "feedback": "stdio is selected by `command`, and this entry has none."
+        }
+      ],
+      "explanation": "Gemini CLI has no `type` field and infers the transport from the key that carries the address: `command` for stdio, `url` for Server-Sent Events (SSE), `httpUrl` for Streamable HTTP. A Streamable HTTP endpoint under `url` is spoken to as an SSE endpoint, and nothing in the file looks wrong.",
+      "hints": [
+        "Gemini CLI chooses a transport from which key is present."
+      ]
+    },
+    {
+      "id": "mcp-023-q03",
+      "type": "mcq",
+      "track": "edge",
+      "difficulty": 3,
+      "outcomes": [
+        "o3"
+      ],
+      "section": "4",
+      "est_minutes": 3,
+      "tags": [
+        "streamable-http",
+        "trailing-slash"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-09",
+      "prompt": "A host is configured with `http://127.0.0.1:8000/mcp/`, with a trailing slash, for the knowledge base served by the SDK's `streamable_http_app()`. Which statement matches what `snippets/http_paths.py` measures?",
+      "select": "single",
+      "options": [
+        {
+          "key": "a",
+          "text": "The server answers `404`, so the connection fails at once.",
+          "correct": false,
+          "feedback": "It is not a 404: Starlette answers the trailing-slash path with a `307` redirect to `/mcp`."
+        },
+        {
+          "key": "b",
+          "text": "The server treats `/mcp/` and `/mcp` as the same path and answers `200` directly.",
+          "correct": false,
+          "feedback": "Only `/mcp` is served; `/mcp/` gets a redirect, and the snippet counts the extra request."
+        },
+        {
+          "key": "c",
+          "text": "The server answers `307`; the SDK client follows it and works, sending every message twice.",
+          "correct": true,
+          "feedback": "Right: four requests (`POST /mcp/`, `POST /mcp`, twice) for `server/discover` and `tools/list`, against two at the right path."
+        },
+        {
+          "key": "d",
+          "text": "The server answers `307`, and the SDK client refuses every redirect, so it fails.",
+          "correct": false,
+          "feedback": "The SDK client follows a same-origin redirect that keeps the method, which a `307` to `/mcp` is; a client configured not to follow redirects would stop there."
+        }
+      ],
+      "explanation": "The server answers `POST /mcp/` with `307` and `Location: http://127.0.0.1:8000/mcp`. The SDK client follows a redirect that stays within the endpoint's origin and keeps the method, so it connects, but its two messages cost four requests: every message is sent twice.",
+      "hints": [
+        "Look at the status code for `/mcp/` first, then at how many requests the SDK client sent.",
+        "A redirect that is followed still costs the request that received it."
+      ]
+    },
+    {
+      "id": "mcp-023-q04",
+      "type": "mcq",
+      "track": "edge",
+      "difficulty": 4,
+      "outcomes": [
+        "o3",
+        "o4"
+      ],
+      "section": "4",
+      "est_minutes": 4,
+      "tags": [
+        "dns-rebinding",
+        "transport-security"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-09",
+      "prompt": "The knowledge base runs with `--http` on its default bind address, behind a reverse proxy that forwards `Host: kb.example.com`. Every request comes back `421` with `Invalid Host header`. Which change fixes it without weakening the server?",
+      "select": "single",
+      "options": [
+        {
+          "key": "a",
+          "text": "Bind to `0.0.0.0` with `--host 0.0.0.0`, so the server answers on every interface.",
+          "correct": false,
+          "feedback": "That does stop the `421`, by switching off both the `Host` and the `Origin` checks; the snippet then serves a request from `Origin: https://evil.example`."
+        },
+        {
+          "key": "b",
+          "text": "List `kb.example.com` and loopback in `transport_security`'s `allowed_hosts`.",
+          "correct": true,
+          "feedback": "Right: the checks stay on and now admit the forwarded host; the snippet prints `200` for it and `421` for a loopback host the list leaves out."
+        },
+        {
+          "key": "c",
+          "text": "Change the endpoint to `/mcp/` so that the path matches what the proxy forwards.",
+          "correct": false,
+          "feedback": "The path has nothing to do with the `Host` check, and `/mcp/` adds a `307` redirect on every message."
+        },
+        {
+          "key": "d",
+          "text": "Have the proxy strip the `Origin` header before it forwards each request.",
+          "correct": false,
+          "feedback": "The refusal here is of the `Host` header, which the proxy still forwards; removing `Origin` changes nothing about the `421`."
+        }
+      ],
+      "explanation": "Bound to loopback, the SDK checks `Host` and `Origin` on every request, so the public hostname is refused with `421`. Naming it in `transport_security=TransportSecuritySettings(allowed_hosts=[...], allowed_origins=[...])` keeps the checks and admits the proxy; the explicit list replaces the loopback defaults, so local clients need `127.0.0.1:8000` listed too.",
+      "hints": [
+        "Ask what the `421` is protecting against, and whether the fix keeps that protection.",
+        "One option makes the `421` disappear by switching the check off."
+      ]
+    },
+    {
+      "id": "mcp-023-q05",
+      "type": "mcq",
+      "track": "intuition",
+      "difficulty": 2,
+      "outcomes": [
+        "o2"
+      ],
+      "section": "6",
+      "est_minutes": 2,
+      "tags": [
+        "graceful-degradation",
+        "resources"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-09",
+      "prompt": "A server exposes a team's runbooks only as resources, `knowledge://doc/{slug}`, with no tool that returns them. It is connected to a host whose documentation lists support for tools and prompts only. What happens?",
+      "select": "single",
+      "options": [
+        {
+          "key": "a",
+          "text": "The host reports a protocol error, because the server declared a capability it does not use.",
+          "correct": false,
+          "feedback": "Declaring resources is legal, and the host is not required to read them; nothing errors."
+        },
+        {
+          "key": "b",
+          "text": "The runbooks are unreachable on that host, and neither side reports a problem.",
+          "correct": true,
+          "feedback": "Right: the host correctly ignores a primitive it never claimed, the server correctly published one, and the content is lost to that host."
+        },
+        {
+          "key": "c",
+          "text": "The host turns the resources into tools automatically.",
+          "correct": false,
+          "feedback": "No host in this post converts primitives; a tools-only path has to be written as a tool."
+        },
+        {
+          "key": "d",
+          "text": "The model reads the resources through `prompts/get` instead.",
+          "correct": false,
+          "feedback": "Prompts are a separate primitive with their own method; they do not expose resources."
+        }
+      ],
+      "explanation": "Section 6's rule: a host that does not read resources never lists or reads them, so content reachable only as a resource is invisible there. Neither side is broken, which is why the failure is silent; the fix is a tool, such as `get_doc(slug)`, that returns the same text.",
+      "hints": [
+        "Which primitive does that host never ask for?"
+      ]
+    },
+    {
+      "id": "mcp-023-q06",
+      "type": "mcq",
+      "track": "workout",
+      "difficulty": 2,
+      "outcomes": [
+        "o1"
+      ],
+      "section": "3",
+      "est_minutes": 2,
+      "tags": [
+        "configuration"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-09",
+      "prompt": "Which of the six hosts read their server list from a top-level `mcpServers` object in the file this post commits for them? Select all that apply.",
+      "select": "multiple",
+      "options": [
+        {
+          "key": "a",
+          "text": "Claude Desktop",
+          "correct": true,
+          "feedback": "Its `claude_desktop_config.json` nests servers under `mcpServers`."
+        },
+        {
+          "key": "b",
+          "text": "Claude Code",
+          "correct": true,
+          "feedback": "Its `.mcp.json` uses `mcpServers`, with `type` required for remote entries."
+        },
+        {
+          "key": "c",
+          "text": "VS Code",
+          "correct": false,
+          "feedback": "The committed `vscode.mcp.json` uses `servers`, with an `inputs` list beside it."
+        },
+        {
+          "key": "d",
+          "text": "Gemini CLI",
+          "correct": true,
+          "feedback": "Its `settings.json` uses `mcpServers`, with no `type` field."
+        },
+        {
+          "key": "e",
+          "text": "Zed",
+          "correct": false,
+          "feedback": "Zed reads `context_servers` in its settings file."
+        },
+        {
+          "key": "f",
+          "text": "Cursor",
+          "correct": true,
+          "feedback": "Its `mcp.json` uses `mcpServers`."
+        }
+      ],
+      "explanation": "`mcpServers` is the key for Claude Desktop, Claude Code, Cursor and Gemini CLI. VS Code's `.vscode/mcp.json` uses `servers` and Zed's settings file uses `context_servers`; `snippets/config_files.py` prints the key of each committed file.",
+      "hints": [
+        "Two hosts differ from the other four."
+      ]
+    },
+    {
+      "id": "mcp-023-q07",
+      "type": "short",
+      "track": "intuition",
+      "difficulty": 1,
+      "outcomes": [
+        "o1"
+      ],
+      "section": "3",
+      "est_minutes": 1,
+      "tags": [
+        "gemini-cli"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-09",
+      "prompt": "In a Gemini CLI server entry, which key carries the address of a Streamable HTTP server? Give the key name.",
+      "answer": {
+        "model": "`httpUrl`",
+        "accept": [
+          "^(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|might be|not sure|unsure|i think|i guess)\\b)(?![\\s\\S]*\\b(?:not|never|no|isn't|avoid)\\s+(?:the\\s+)?(?:key\\s+)?[`\\\"']?httpurl)(?![\\s\\S]*\\bhttpurl\\b[`\\\"']?\\s+is\\s+(?:not\\s+(?:right|correct|the\\b|it\\b|for\\s+streamable)|wrong|incorrect|the\\s+sse|for\\s+sse))(?![\\s\\S]*\\bhttpurl\\b[`\\\"']?\\s+(?:means|selects|is\\s+for)\\s+(?:the\\s+)?(?:sse|server-sent))(?![\\s\\S]*(?<!not )(?<!than )(?<!of )(?<!not `)(?<!than `)(?<!of `)(?<!not \\\")(?<!than \\\")(?<!of \\\")\\burl\\b(?![`\\\"']?\\s*\\(?(?:(?:key|field)\\s+)?(?:would\\s+)?(?:means?|is|selects|for|=|carries)\\s+(?:an?\\s+|the\\s+)?(?:sse|server-sent)))[\\s\\S]*\\bhttpurl\\b[\\s\\S]*$"
+        ]
+      },
+      "explanation": "Gemini CLI picks the transport from the key: `command` for stdio, `url` for SSE, and `httpUrl` for Streamable HTTP, as the committed `gemini-settings.json` uses for `knowledge-base-remote`.",
+      "hints": [
+        "It is not the key every other host uses for a URL."
+      ]
+    },
+    {
+      "id": "mcp-023-q08",
+      "type": "short",
+      "track": "workout",
+      "difficulty": 2,
+      "outcomes": [
+        "o1",
+        "o4"
+      ],
+      "section": "3",
+      "est_minutes": 2,
+      "tags": [
+        "claude-code"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-09",
+      "prompt": "Claude Code skips a server and reports `MCP server \"kb\" has a \"url\" but no \"type\"`. The server speaks Streamable HTTP. What must be added to the entry? Give the field and its value.",
+      "answer": {
+        "model": "`\"type\": \"http\"`",
+        "accept": [
+          "^(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|might be|not sure|unsure|i think|i guess)\\b)(?![\\s\\S]*\\b(?:remove|delete|drop|without)\\s+(?:a\\s+|the\\s+|its\\s+)?[`\\\"']?type)(?![\\s\\S]*\\bno\\s+[`\\\"']?type[`\\\"']?\\s+(?:field\\s+)?(?:is\\s+)?(?:needed|required|necessary))(?![\\s\\S]*\\b(?:not|never)\\s+(?:a\\s+|the\\s+)?[`\\\"']?(?:type|http)\\b)(?![\\s\\S]*\\bhttp\\b[`\\\"']?\\s+(?:is\\s+)?(?:wrong|incorrect))(?![\\s\\S]*\\buse\\s+[`\\\"']?(?:sse|ws|stdio)\\b)(?![\\s\\S]*\\bhttp\\b[`\\\"']?\\s*(?:,|\\bor\\b|/|&)\\s*[`\\\"']?(?:stdio|sse|ws|streamable)\\b)(?![\\s\\S]*\\b(?:stdio|sse|ws)\\b[`\\\"']?\\s*(?:,|\\bor\\b|/|&)\\s*[`\\\"']?http\\b)(?![\\s\\S]*(?<!no )(?<!no `)(?<!no \\\")\\btype\\b(?:(?!\\bhttp\\b)[^.;\\n]){0,40}\\b(?:stdio|sse|ws)\\b)[\\s\\S]*\\btype\\b[\\s\\S]{0,50}\\bhttp\\b(?!s)[\\s\\S]*$"
+        ]
+      },
+      "explanation": "Claude Code reads an entry with no `type` as stdio, so a remote entry needs `\"type\": \"http\"` (or its alias `\"streamable-http\"`); the documented message names exactly that fix.",
+      "hints": [
+        "The message names the missing field.",
+        "Streamable HTTP's value in Claude Code is a single short word."
+      ]
+    },
+    {
+      "id": "mcp-023-q09",
+      "type": "numeric",
+      "track": "run",
+      "difficulty": 3,
+      "outcomes": [
+        "o3"
+      ],
+      "section": "4",
+      "est_minutes": 3,
+      "tags": [
+        "trailing-slash",
+        "sdk-client"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-09",
+      "prompt": "The SDK's `Client` connects through `streamable_http_client(...)` and calls `list_tools()` once, which sends `server/discover` and `tools/list`. How many HTTP requests reach the server when the configured URL ends in `/mcp`, and how many when it ends in `/mcp/`?",
+      "answer": {
+        "parts": [
+          {
+            "label": "/mcp",
+            "value": 2,
+            "tolerance": 0,
+            "unit": "requests"
+          },
+          {
+            "label": "/mcp/",
+            "value": 4,
+            "tolerance": 0,
+            "unit": "requests"
+          }
+        ]
+      },
+      "precision_note": "Printed by snippets/http_paths.py: '2 requests: POST /mcp, POST /mcp' and '4 requests: POST /mcp/, POST /mcp, POST /mcp/, POST /mcp'. Counting the redirect once per connection rather than once per message gives 3.",
+      "explanation": "At `/mcp` each message is one POST, so two. At `/mcp/` each message is first answered `307` and then re-sent to `/mcp`, so four: `POST /mcp/, POST /mcp, POST /mcp/, POST /mcp`, as `snippets/http_paths.py` lists them.",
+      "hints": [
+        "Count the messages first.",
+        "Each message at the wrong path is answered with a redirect and then sent again."
+      ]
+    },
+    {
+      "id": "mcp-023-q10",
+      "type": "numeric",
+      "track": "workout",
+      "difficulty": 3,
+      "outcomes": [
+        "o2"
+      ],
+      "section": "6",
+      "est_minutes": 3,
+      "tags": [
+        "resources",
+        "graceful-degradation"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-09",
+      "prompt": "The section resource returns `'# ' + heading + '\\n\\n' + body + '\\n'`, where `body` is exactly what `get_doc(slug, section)` returns as `text`. For the section headed `Database failover`, how many characters longer is the resource's text than `get_doc`'s `text`?",
+      "answer": {
+        "value": 22,
+        "tolerance": 0,
+        "unit": "characters"
+      },
+      "precision_note": "Closed form 2 + len('Database failover') + 2 + 1 = 2 + 17 + 3 = 22; snippets/server_surface.py prints that the resource equals '# ' + heading + blank line + get_doc text + newline. Forgetting the trailing newline gives 21.",
+      "explanation": "The prefix `# ` is 2 characters, the heading `Database failover` is 17, the blank line is 2 newlines, and the trailing newline is 1: 22 in all. `snippets/server_surface.py` confirms the resource equals that construction, which is why its row of the mapping table says the same body rather than identical text.",
+      "hints": [
+        "Count the heading, including its space.",
+        "Add the `# `, the two newlines after the heading and the one at the end."
+      ]
+    },
+    {
+      "id": "mcp-023-q11",
+      "type": "order",
+      "track": "workout",
+      "difficulty": 2,
+      "outcomes": [
+        "o4"
+      ],
+      "section": "7",
+      "est_minutes": 2,
+      "tags": [
+        "verification"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-09",
+      "prompt": "Put the verification steps for a new host connection in the order that lets each one rule out a class of problem before the next.",
+      "items": [
+        {
+          "key": "a",
+          "text": "Run the project's test suite."
+        },
+        {
+          "key": "b",
+          "text": "Run the programmatic client over stdio."
+        },
+        {
+          "key": "c",
+          "text": "Run the programmatic client over Streamable HTTP against `--http`."
+        },
+        {
+          "key": "d",
+          "text": "Edit one host's configuration file and restart that host completely."
+        },
+        {
+          "key": "e",
+          "text": "Ask the host a question whose answer is known."
+        }
+      ],
+      "answer": [
+        "a",
+        "b",
+        "c",
+        "d",
+        "e"
+      ],
+      "explanation": "Section 7: the suite proves the server; the programmatic client over stdio proves the server runs as a host would spawn it; the same client over HTTP separates transport from configuration; only then is a host's file edited and the host restarted; a question with a known answer checks the whole path.",
+      "hints": [
+        "The first step needs no client at all.",
+        "Editing a host's file comes after everything that can be checked without a host."
+      ]
+    },
+    {
+      "id": "mcp-023-q12",
+      "type": "match",
+      "track": "intuition",
+      "difficulty": 2,
+      "outcomes": [
+        "o4"
+      ],
+      "section": "10",
+      "est_minutes": 3,
+      "tags": [
+        "troubleshooting"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-09",
+      "prompt": "Match each symptom to its cause.",
+      "left": [
+        {
+          "key": "a",
+          "text": "`421` with `Invalid Host header`"
+        },
+        {
+          "key": "b",
+          "text": "`307` with `Location: http://127.0.0.1:8000/mcp`"
+        },
+        {
+          "key": "c",
+          "text": "The host starts none of the servers in its file"
+        },
+        {
+          "key": "d",
+          "text": "Gemini CLI cannot reach a Streamable HTTP server that works from other hosts"
+        },
+        {
+          "key": "e",
+          "text": "The log says `no documents found; searches will return nothing.`"
+        }
+      ],
+      "right": [
+        {
+          "key": "p",
+          "text": "A proxy forwards a public hostname to a server bound to loopback"
+        },
+        {
+          "key": "q",
+          "text": "The configured URL ends in `/mcp/`"
+        },
+        {
+          "key": "r",
+          "text": "The wrong top-level key for that host"
+        },
+        {
+          "key": "s",
+          "text": "The address is under `url`, which Gemini CLI reads as SSE"
+        },
+        {
+          "key": "t",
+          "text": "`KNOWLEDGE_DIR` names a directory with no Markdown"
+        },
+        {
+          "key": "u",
+          "text": "A `print()` inside a tool handler"
+        }
+      ],
+      "answer": {
+        "a": "p",
+        "b": "q",
+        "c": "r",
+        "d": "s",
+        "e": "t"
+      },
+      "explanation": "Each pairing is a row of section 10's table, and three of the five symptoms are printed by this post's scripts: the `421` and the `307` by `http_paths.py`, the empty corpus warning by `both_transports.py`. The Gemini CLI pairing follows from its documented rule that `url` selects SSE and `httpUrl` Streamable HTTP, and the wrong key from each host's documented key. A flushed `print()` inside a handler lands on standard error at 2.3.0 and an unflushed one reaches the pipe only at exit, so it causes none of them.",
+      "hints": [
+        "Two of the symptoms are HTTP status codes; place those first."
+      ]
+    },
+    {
+      "id": "mcp-023-q13",
+      "type": "code",
+      "track": "run",
+      "difficulty": 3,
+      "outcomes": [
+        "o1"
+      ],
+      "section": "3",
+      "est_minutes": 10,
+      "tags": [
+        "configuration",
+        "python"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-09",
+      "prompt": "`server_entry(host, name, command, args)` should return the content of a host's configuration file, as a dict, holding one stdio server. `host` is one of `claude-desktop`, `claude-code`, `cursor`, `vscode`, `gemini`, `zed`. The starter writes the same shape for every host. Fix it so each host gets its documented top-level key, `\"type\": \"stdio\"` where the host's field table marks it required (VS Code and Cursor), and no `type` where the host has no such field (Gemini CLI) or documents none (Claude Desktop, Zed). Claude Code may carry `\"type\": \"stdio\"` or omit it.",
+      "kind": "fix",
+      "language": "python",
+      "starter": "def server_entry(host, name, command, args):\n    \"\"\"Return the whole configuration file content, as a dict, for one stdio server.\"\"\"\n    entry = {\"command\": command, \"args\": list(args)}\n    return {\"mcpServers\": {name: entry}}\n",
+      "solution": "def server_entry(host, name, command, args):\n    \"\"\"Return the whole configuration file content, as a dict, for one stdio server.\"\"\"\n    entry = {\"command\": command, \"args\": list(args)}\n    if host in (\"vscode\", \"cursor\"):\n        entry = {\"type\": \"stdio\", **entry}\n    key = {\"vscode\": \"servers\", \"zed\": \"context_servers\"}.get(host, \"mcpServers\")\n    return {key: {name: entry}}\n",
+      "tests": "import json\n\nARGS = [\"--directory\", \"/abs/kb\", \"run\", \"python\", \"-m\", \"knowledge_base\"]\nHOSTS = [\"claude-desktop\", \"claude-code\", \"cursor\", \"vscode\", \"gemini\", \"zed\"]\nfiles = {h: server_entry(h, \"kb\", \"uv\", ARGS) for h in HOSTS}\nfor h, f in files.items():\n    assert isinstance(f, dict) and len(f) == 1, (h, f)\n    json.dumps(f)\nexpected_key = {\"claude-desktop\": \"mcpServers\", \"claude-code\": \"mcpServers\", \"cursor\": \"mcpServers\",\n                \"vscode\": \"servers\", \"gemini\": \"mcpServers\", \"zed\": \"context_servers\"}\nfor h in HOSTS:\n    key = next(iter(files[h]))\n    assert key == expected_key[h], (h, key)\n    entry = files[h][key][\"kb\"]\n    assert entry[\"command\"] == \"uv\" and entry[\"args\"] == ARGS, (h, entry)\n    assert not any(k in entry for k in (\"url\", \"httpUrl\")), (h, entry)\nfor h in (\"vscode\", \"cursor\"):\n    assert files[h][expected_key[h]][\"kb\"].get(\"type\") == \"stdio\", h\nfor h in (\"gemini\", \"claude-desktop\", \"zed\"):\n    assert \"type\" not in files[h][expected_key[h]][\"kb\"], h\nassert files[\"claude-code\"][\"mcpServers\"][\"kb\"].get(\"type\", \"stdio\") == \"stdio\"\nprint(\"ok\")\n",
+      "explanation": "Section 3's tables: `servers` for VS Code's `.vscode/mcp.json`, `context_servers` for Zed, `mcpServers` for the other four; `type` required on every VS Code entry and marked required for a Cursor stdio entry, absent from Gemini CLI, optional for a Claude Code stdio entry. The six committed files in `clients/` follow the same rules, which `snippets/config_files.py` prints.",
+      "hints": [
+        "Two hosts need a different top-level key, and two need a `type` field.",
+        "Build the entry first, add `type` for the two hosts that need it, then choose the key with a small mapping that defaults to `mcpServers`."
+      ]
+    },
+    {
+      "id": "mcp-023-q14",
+      "type": "long",
+      "track": "connect",
+      "difficulty": 4,
+      "outcomes": [
+        "o2"
+      ],
+      "section": "6",
+      "est_minutes": 12,
+      "tags": [
+        "graceful-degradation",
+        "primitives"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-09",
+      "prompt": "Post 07 introduces resources and prompts as primitives chosen by the application and by the user, and post 24 introduces an extension that renders an interface. Using the knowledge base's three layers, explain what \"lose presentation, never capability\" requires of a server, how the knowledge base proves it, where its proof stops, and why a server whose whole value is an interface cannot meet the rule.",
+      "kind": "connect",
+      "solution": "The rule says that every capability must be reachable through `tools/list` and `tools/call`, because tools are the one primitive every host in the post reads; resources (post 07: application-chosen context) and prompts (user-chosen templates) may only make the same content easier to reach. The knowledge base meets it by mapping every resource to a tool: `knowledge://doc/{slug}` to `get_doc(slug)` with identical text, `knowledge://index` to `list_topics()` with the same facts as data, and the section template to `get_doc(slug, section)` with the same body under a heading line. Every prompt is a sequence of `search_docs` and `get_doc` calls, and says so.\n\nThe proof is `test_every_resource_is_reachable_through_a_tool`, which walks `resources/list` and asserts identical text for each document, plus `test_a_tools_only_client_can_still_answer_a_real_question`, which answers a handbook question with tools alone. The proof stops at what `resources/list` returns: the section template is not walked, and `snippets/server_surface.py` is what checks that row (same body, 22 extra characters of heading for 'Database failover').\n\nA server whose value is a rendered interface (post 24's MCP Apps) has nothing equivalent to put in a tool: the interface is the capability, so a tools-only host loses capability, not presentation. Such a server can still return a text answer that stands on its own, but it should not claim the rule holds.",
+      "rubric": [
+        {
+          "criterion": "States the rule as: every capability reachable through tools; resources and prompts additive only",
+          "points": 2
+        },
+        {
+          "criterion": "Gives the knowledge base's mapping, including the section template's heading difference",
+          "points": 2
+        },
+        {
+          "criterion": "Names the two tests and the limit of the first (only resources/list, templates not walked)",
+          "points": 2
+        },
+        {
+          "criterion": "Connects to post 24: an interface-only server loses capability on a tools-only host",
+          "points": 2
+        }
+      ],
+      "answer_length": "half a page",
+      "explanation": "A strong answer states the rule as a design constraint on tools, cites the two tests and the snippet's template check, names the test's boundary (only `resources/list`), and connects to post 24, where the interface is the capability.",
+      "hints": [
+        "Start from what a host that reads only tools can ever call.",
+        "Then ask which resources the degradation test actually walks, and what an interface-only server would have left for such a host."
+      ],
+      "connects": [
+        "mcp-007",
+        "mcp-024"
+      ]
+    },
+    {
+      "id": "mcp-023-q15",
+      "type": "long",
+      "track": "edge",
+      "difficulty": 4,
+      "outcomes": [
+        "o3",
+        "o4"
+      ],
+      "section": "4",
+      "est_minutes": 12,
+      "tags": [
+        "dns-rebinding",
+        "deployment"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-09",
+      "prompt": "A team puts the knowledge base behind a reverse proxy, sees `421 Invalid Host header` on every request, and fixes it by starting the server with `--host 0.0.0.0`. Requests now succeed. Critique the fix: what the `421` was, what the change actually did according to the measurements, what risk it opens, and what the configuration should be instead.",
+      "kind": "critique",
+      "solution": "The `421` came from the SDK's DNS rebinding protection, which checks `Host` and `Origin` on every request when the server binds a loopback address. The proxy forwarded `Host: kb.example.com`, which is not a loopback host, so every request was refused; the server was working as designed.\n\nBinding to `0.0.0.0` with no `transport_security` makes the SDK switch both checks off. `snippets/http_paths.py` shows the result: `Host: kb.example.com` gets `200`, and so does `Origin: https://evil.example`. The server is now reachable from the whole network and serves requests from any web origin, while the Streamable HTTP page says servers must validate `Origin` on all incoming connections and, running locally, should bind only to `127.0.0.1`. The data is read-only, but read-only is not the same as safe to publish.\n\nThe right fix keeps the loopback bind behind the proxy and passes `transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=[\"kb.example.com\", \"127.0.0.1:8000\"], allowed_origins=[...])`. The explicit list replaces the loopback defaults, which is why `127.0.0.1:8000` must be listed if local clients still connect; the snippet prints `421` for it when it is left out.",
+      "rubric": [
+        {
+          "criterion": "Explains the 421 as the loopback-only Host check refusing the forwarded hostname",
+          "points": 2
+        },
+        {
+          "criterion": "States that a 0.0.0.0 bind turns off both Host and Origin checks, with the measured evidence",
+          "points": 2
+        },
+        {
+          "criterion": "Names the risk: network exposure and a violated Origin MUST",
+          "points": 2
+        },
+        {
+          "criterion": "Proposes transport_security with the public host and the loopback host listed",
+          "points": 2
+        }
+      ],
+      "answer_length": "half a page",
+      "explanation": "A strong answer identifies the loopback-only `Host` and `Origin` checks, reports that a 0.0.0.0 bind turns both off (the foreign `Origin` is served), ties that to the Streamable HTTP page's `Origin` MUST, and proposes a loopback bind with `transport_security` naming the public host and any local ones.",
+      "hints": [
+        "Read the three blocks of `snippets/http_paths.py` output side by side.",
+        "Ask whether the fix kept the `Origin` check that the Streamable HTTP page requires."
+      ]
+    },
+    {
+      "id": "mcp-023-q16",
+      "type": "mcq",
+      "track": "connect",
+      "difficulty": 3,
+      "outcomes": [
+        "o3"
+      ],
+      "section": "2",
+      "est_minutes": 3,
+      "tags": [
+        "stdio",
+        "stdout"
+      ],
+      "status": "reviewed",
+      "updated": "2026-10-09",
+      "prompt": "The knowledge base loads its corpus at import time in `app.py`, before `mcp.run()` serves stdio. Post 04 measured how the SDK at 2.3.0 treats standard output. If a `print(\"loaded\", flush=True)` were added at import time, what would a host see?",
+      "select": "single",
+      "options": [
+        {
+          "key": "a",
+          "text": "Nothing: the SDK diverts every print in the process to standard error.",
+          "correct": false,
+          "feedback": "The diversion is in place only while the server serves; an import-time print runs before it."
+        },
+        {
+          "key": "b",
+          "text": "A corrupted stream: the text reaches the pipe before the first frame.",
+          "correct": true,
+          "feedback": "Right: import-time output goes to the real standard output, which under stdio is the protocol channel."
+        },
+        {
+          "key": "c",
+          "text": "The text appears as a `notifications/message` log notification.",
+          "correct": false,
+          "feedback": "A bare print is not a protocol message; the SDK does not wrap it in a notification."
+        },
+        {
+          "key": "d",
+          "text": "The server refuses to start with an error naming the print.",
+          "correct": false,
+          "feedback": "Nothing checks for prints; the failure appears at the host as a parse error that names neither the file nor the function."
+        }
+      ],
+      "explanation": "While it serves, the SDK points file descriptor 1 at standard error, so a flushed `print()` inside a handler lands in the log. A flushed import-time print runs before serving begins and reaches the pipe the host reads frames from, ahead of the first frame; without `flush=True` it would wait in Python's buffer and reach the pipe at exit instead. Logging to standard error, as `app.py` does, avoids both.",
+      "hints": [
+        "The question is when the print runs, relative to the SDK taking over file descriptor 1.",
+        "Post 04 separates a print inside a handler from one made before serving."
+      ],
+      "connects": [
+        "mcp-004"
+      ]
+    }
+  ]
+}

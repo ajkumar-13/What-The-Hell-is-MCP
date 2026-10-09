@@ -105,10 +105,11 @@ def test_search_finds_the_right_section_not_just_the_right_file(index):
 def test_the_heading_boost_beats_a_short_passing_mention(index):
     """The regression that motivated `_HEADING_WEIGHT`.
 
-    `architecture.md` mentions "managed failover" in a two-sentence aside about
-    Postgres. Without the boost that aside out-scores the runbook section
-    literally titled "Database failover", because it is short and BM25 rewards
-    short matches. A section's heading is its most deliberate summary and has to
+    `architecture.md` mentions "managed failover" in passing, in the Postgres
+    paragraph of its short "Data stores" section (three paragraphs, on
+    Postgres, the stream and Redis, about 100 words). Without the boost that
+    section out-scores the runbook section literally titled "Database
+    failover", because it is short and BM25 rewards short matches. A section's heading is its most deliberate summary and has to
     count for more than a mention in passing.
     """
     hits = index.search("database failover", limit=5)

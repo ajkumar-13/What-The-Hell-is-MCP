@@ -16,7 +16,12 @@ signature is:
     run_streamable_http_async(*, host="127.0.0.1", port=8000,
                               streamable_http_path="/mcp", json_response=False,
                               stateless_http=False, event_store=None,
-                              retry_interval=None, transport_security=None)
+                              retry_interval=None,
+                              max_request_body_size=4194304,
+                              session_idle_timeout=1800, max_sessions=10000,
+                              transport_security=None)
+
+(as `inspect.signature` prints it under mcp 2.3.0, annotations elided).
 
 `host` and `port` therefore live on `run()`, never on the `MCPServer(...)`
 constructor. `MCPServer("knowledge-base", port=9000)` is a `TypeError`.
@@ -68,10 +73,11 @@ def main() -> None:
         # and "safe to expose to your whole network" are different claims, and
         # only one of them is true by default.
         #
-        # Note also that the SDK arms DNS-rebinding protection automatically for
-        # 127.0.0.1, localhost, and ::1. Behind a real hostname you must pass
-        # transport_security=TransportSecuritySettings(...) or every request
-        # comes back 421 Misdirected Request.
+        # Note also that the SDK arms DNS-rebinding protection only when the
+        # server binds 127.0.0.1, localhost, or ::1. Behind a proxy that
+        # forwards another Host, every request then comes back 421 (Invalid
+        # Host header) until transport_security=TransportSecuritySettings(...)
+        # names that host; bound to 0.0.0.0 the check is off.
         log.info(
             "serving Streamable HTTP on http://%s:%d%s",
             args.host,

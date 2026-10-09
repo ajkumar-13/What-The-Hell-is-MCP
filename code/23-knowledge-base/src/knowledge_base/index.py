@@ -50,9 +50,9 @@ _B = 0.75
 #
 # This is field boosting, and on a handbook it earns its keep immediately.
 # Searching "database failover" against the raw text ranks the architecture
-# document's two-sentence aside about managed failover above the runbook section
-# actually titled "Database failover", because the aside is short and BM25's
-# length normalization rewards that. A heading is the most deliberate summary a
+# document's short "Data stores" section, which mentions managed failover in
+# passing, above the runbook section actually titled "Database failover",
+# because the short section is favored by BM25's length normalization. A heading is the most deliberate summary a
 # section has; counting it three times says so. Raise it much further and a
 # section starts matching its title regardless of whether the body is relevant.
 _HEADING_WEIGHT = 3

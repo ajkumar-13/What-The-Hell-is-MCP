@@ -5,17 +5,19 @@
 A client that supports tools and nothing else must lose no capability. That is
 not a slogan, it is a constraint this file is written against, and it is
 checkable: for every resource in `resources.py` and every prompt in
-`prompts.py`, there is a tool here that reaches the same text.
+`prompts.py`, there is a tool here that reaches the same content.
 
 | Also exposed as | Tool that covers it |
 |---|---|
-| `knowledge://index` (resource) | `list_topics()` |
-| `knowledge://doc/{slug}` (resource) | `get_doc(slug)` |
-| `knowledge://section/{slug}/{anchor}` (resource) | `get_doc(slug, section)` |
+| `knowledge://index` (resource) | `list_topics()`, the same facts as data rather than Markdown |
+| `knowledge://doc/{slug}` (resource) | `get_doc(slug)`, identical text |
+| `knowledge://section/{slug}/{anchor}` (resource) | `get_doc(slug, section)`, the same body; the resource puts it under a `# heading` line |
 | every prompt in `prompts.py` | `search_docs()` plus `get_doc()` |
 
 `tests/test_server.py::test_every_resource_is_reachable_through_a_tool` asserts
-the first three rows, so the table cannot quietly rot.
+the mapping for the concrete resources that `resources/list` returns: the index
+on content, each document on identical text. The section template is not in
+that list, so the test does not reach it.
 
 The rule that makes this work is worth stating plainly, because it is easy to
 get backwards: **resources and prompts are additive, never load-bearing.** Put
