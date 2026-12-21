@@ -1,10 +1,7 @@
 """Post 24, section 1: where an extension declaration travels, read off the frames.
 
-Run from the series root:
-    uv run python posts/24-mcp-apps-and-frontier/snippets/wire_meta.py
-
 Connects the SDK's Client, declaring MCP Apps with the app MIME type, to the
-world-clock server under code/24-mcp-app/ in memory, through a wrapper that
+world-clock server under posts/24-mcp-apps-and-frontier/snippets/project/mcp-app/ in memory, through a wrapper that
 keeps every frame the client writes. Prints the method of each frame, the
 `_meta` of the tools/call frame, whether every request carried the extension,
 and the capabilities object of the server/discover result. No subprocess and no
@@ -20,9 +17,9 @@ import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "code" / "24-mcp-app" / "src"))
+sys.path.insert(0, str(ROOT / "posts" / "24-mcp-apps-and-frontier" / "snippets" / "project" / "mcp-app" / "src"))
 
 from mcp import Client  # noqa: E402
 from mcp.client import advertise  # noqa: E402

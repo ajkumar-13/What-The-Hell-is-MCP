@@ -1,9 +1,6 @@
 """Post 24, sections 2 and 5: what the world-clock server publishes for MCP Apps.
 
-Run from the series root:
-    uv run python posts/24-mcp-apps-and-frontier/snippets/apps_surface.py
-
-Imports the project under code/24-mcp-app/ and connects an in-memory client to
+Imports the project under posts/24-mcp-apps-and-frontier/snippets/project/mcp-app/ and connects an in-memory client to
 it, as that project's tests/test_app.py does: no subprocess, no socket, the real
 protocol path. Prints the versions it ran against, the two constants of
 `mcp.server.apps`, what `Apps` and `client_supports_apps` are, the extension the server advertises, the world_clock entry of
@@ -24,9 +21,9 @@ from pathlib import Path
 from mcp.server.apps import Apps, APP_MIME_TYPE, EXTENSION_ID, client_supports_apps
 from mcp.server import extension
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-PROJECT = ROOT / "code" / "24-mcp-app"
+PROJECT = ROOT / "posts" / "24-mcp-apps-and-frontier" / "snippets" / "project" / "mcp-app"
 sys.path.insert(0, str(PROJECT / "src"))
 
 from mcp import Client  # noqa: E402

@@ -1,8 +1,5 @@
 """Post 24, sections 3 and 10: the rules `mcp.server.apps` enforces, and the ones it leaves to the host.
 
-Run from the series root:
-    uv run python posts/24-mcp-apps-and-frontier/snippets/apps_rules.py
-
 Builds a small dashboard server of its own with the SDK's Apps extension (no
 project code): a ui:// resource that declares two external domains, a clipboard
 permission and a border preference, one tool the model may call and one tool

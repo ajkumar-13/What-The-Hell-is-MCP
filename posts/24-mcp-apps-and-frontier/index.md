@@ -2,7 +2,7 @@
 
 > **TL;DR.** The core of the Model Context Protocol (MCP) is deliberately finished, so everything new now arrives as an **extension**: a reverse Domain Name System (DNS) identifier, an entry in the capabilities that the client repeats on every request, off until both sides opt in, and a documented fallback when the other side says no. MCP Apps (`io.modelcontextprotocol/ui`) is the first official extension, and it lets a tool point at an interface that the host renders in a double-sandboxed frame while the same result still answers in text. This post builds the smallest working example against `mcp==2.3.0`, says plainly which parts of the Apps specification predate the stateless revision, names what the protocol still leaves open, and closes the series.
 >
-> **Prerequisites:** [Post 23](../23-multi-client/index.md), [Post 09](../09-tasks/index.md).
+> **Prerequisites:** [Post 23 - Project 4: One server, every client](mcp-023), [Post 09 - Tasks: work that outlives a single request](mcp-009).
 > **Safe to skip?** Skip it if the reader can already declare an extension in per-request capabilities and degrade without it, ship a `ui://` resource whose tool answers completely in text, tell the view-to-host `postMessage` channel apart from MCP's own, and say what an Extensions Track proposal needs before anyone will review it.
 >
 > **After reading, you will be able to:**
@@ -24,7 +24,7 @@ The 2026-07-28 changelog is striking for how much of it is subtraction. No `init
 
 That is not a protocol running out of ideas. It is a protocol deciding what it is. The core now covers three server primitives, two transports, one discovery method, and a small set of patterns, and the bet behind the revision is that this is close to the right surface for something every host and every server must implement.
 
-Everything else goes in an **extension**. [Post 09](../09-tasks/index.md) met the mechanism from the inside, through tasks. This post looks at it as the growth model for the whole ecosystem, because that is what it now is.
+Everything else goes in an **extension**. [Post 09](mcp-009) met the mechanism from the inside, through tasks. This post looks at it as the growth model for the whole ecosystem, because that is what it now is.
 
 ### What an extension is
 
@@ -36,7 +36,7 @@ Four rules govern all of them.
 
 **They are identified by reverse DNS notation.** The format is `{vendor-prefix}/{extension-name}`, following the same grammar as `_meta` keys except that the prefix is mandatory. Any prefix whose *second label* is `modelcontextprotocol` or `mcp` is reserved: `io.modelcontextprotocol/`, `dev.mcp/`, and `com.mcp.tools/` are all off limits, while `com.example.mcp/` is fine because its second label is `example`. A breaking change must take a new identifier, such as `io.modelcontextprotocol/oauth-client-credentials-v2`; a compatible change is better expressed as a flag or a version inside the settings object.
 
-**They are declared in an `extensions` map on capabilities**, from identifier to a settings object, where `{}` means "supported, no settings". Since there is no handshake in this revision, the client's declaration rides in `_meta` on **every request**, and the server's appears in the `server/discover` result. [snippets/wire_meta.py](snippets/wire_meta.py) connects the client of the Python software development kit (SDK), declaring MCP Apps, to this post's server in memory and keeps every frame the client writes. The `_meta` of its `tools/call`:
+**They are declared in an `extensions` map on capabilities**, from identifier to a settings object, where `{}` means "supported, no settings". Since there is no handshake in this revision, the client's declaration rides in `_meta` on **every request**, and the server's appears in the `server/discover` result. [`wire_meta.py`](codebox) connects the client of the Python software development kit (SDK), declaring MCP Apps, to this post's server in memory and keeps every frame the client writes. The `_meta` of its `tools/call`:
 
 ```json
 {
@@ -97,7 +97,7 @@ The idea is small. A tool that returns a list of flights returns text, and the h
 
 ### The linkage: one field on the tool
 
-[snippets/apps_surface.py](snippets/apps_surface.py) lists the tools of this post's server. The `world_clock` entry carries the keys `['name', 'title', 'description', 'inputSchema', 'outputSchema', 'annotations', '_meta']`, and the script prints the three that matter here:
+[`apps_surface.py`](codebox) lists the tools of this post's server. The `world_clock` entry carries the keys `['name', 'title', 'description', 'inputSchema', 'outputSchema', 'annotations', '_meta']`, and the script prints the three that matter here:
 
 ```json
 {
@@ -177,7 +177,7 @@ One ordering rule catches implementers: **the host must not send any request or 
 
 ### Content security and permissions
 
-The resource carries its own policy in `_meta.ui`. [snippets/apps_rules.py](snippets/apps_rules.py) builds a small dashboard server whose resource declares one application programming interface (API) origin, one content delivery origin, a clipboard permission and a border preference through the SDK's `ResourceCsp` and `ResourcePermissions`, and prints what `resources/list` carries:
+The resource carries its own policy in `_meta.ui`. [`apps_rules.py`](codebox) builds a small dashboard server whose resource declares one application programming interface (API) origin, one content delivery origin, a clipboard permission and a border preference through the SDK's `ResourceCsp` and `ResourcePermissions`, and prints what `resources/list` carries:
 
 ```json
 {
@@ -217,7 +217,7 @@ A host **may** restrict further but **must not** allow an undeclared domain, **m
 
 ## 4. The `postMessage` dialect
 
-Between the view and the host there is a second JavaScript Object Notation Remote Procedure Call (JSON-RPC) channel that has nothing to do with the transports of [post 04](../04-transports/index.md). Its transport is `window.postMessage`. On it, the view behaves as a client and the host behaves as a server, often proxying to the real server behind it.
+Between the view and the host there is a second JavaScript Object Notation Remote Procedure Call (JSON-RPC) channel that has nothing to do with the transports of [post 04](mcp-004). Its transport is `window.postMessage`. On it, the view behaves as a client and the host behaves as a server, often proxying to the real server behind it.
 
 Thirteen methods carry the `ui/` prefix, plus the two reserved sandbox messages from section 3.
 
@@ -260,15 +260,15 @@ There is one combination neither Apps document addresses at all: **MCP Apps toge
 
 ## 5. The worked example, and what the SDK ships
 
-The complete project is [code/24-mcp-app/](../../code/24-mcp-app/): one tool, one `ui://` resource, one widget, eleven tests.
+The complete project is this post's project in the [code panel](codebox): one tool, one `ui://` resource, one widget, eleven tests.
 
-**The Python SDK ships the server half of MCP Apps.** That is worth stating precisely, because [post 09](../09-tasks/index.md) had to report the opposite for tasks. In `mcp==2.3.0` the module is `mcp.server.apps`, and `snippets/apps_surface.py` imports four of its names:
+**The Python SDK ships the server half of MCP Apps.** That is worth stating precisely, because [post 09](mcp-009) had to report the opposite for tasks. In `mcp==2.3.0` the module is `mcp.server.apps`, and [`apps_surface.py`](codebox) imports four of its names:
 
 ```python
 from mcp.server.apps import Apps, APP_MIME_TYPE, EXTENSION_ID, client_supports_apps
 ```
 
-The script prints `Apps subclasses Extension: True (Pluggable extension interface for MCP servers (SEP-2133).)`, so `Apps` is an extension in the SEP-2133 sense, and passing it to `MCPServer(extensions=[apps])` does four things: it stamps `_meta.ui.resourceUri` on every tool registered through it, serves the `ui://` resource with the right MIME type, advertises `io.modelcontextprotocol/ui` in the server's capabilities, and refuses at construction time to publish a tool whose `resourceUri` has no matching resource. The project creates the instance with `apps = Apps()`. The tool, from `code/24-mcp-app/src/mcp_app_demo/server.py`:
+The script prints `Apps subclasses Extension: True (Pluggable extension interface for MCP servers (SEP-2133).)`, so `Apps` is an extension in the SEP-2133 sense, and passing it to `MCPServer(extensions=[apps])` does four things: it stamps `_meta.ui.resourceUri` on every tool registered through it, serves the `ui://` resource with the right MIME type, advertises `io.modelcontextprotocol/ui` in the server's capabilities, and refuses at construction time to publish a tool whose `resourceUri` has no matching resource. The project creates the instance with `apps = Apps()`. The tool, from [`server.py`](codebox):
 
 ```python
 @apps.tool(resource_uri=APP_URI, title="World clock", annotations=READ_ONLY)
@@ -320,7 +320,7 @@ mcp = MCPServer(
 )
 ```
 
-`client_supports_apps(ctx)` reads **this request's** capabilities and returns `True` only when the client named both the extension and the MIME type. It belongs inside the handler, never at startup: one server process serves a UI-capable client and a text-only client on interleaved requests, and there is no connection to hang a decision on. [snippets/two_clients.py](snippets/two_clients.py) opens three clients on one server object at once (a plain one, one that declares Apps with the MIME type, and one that names the extension with empty settings), interleaves their calls, and prints the server's own log line for each:
+`client_supports_apps(ctx)` reads **this request's** capabilities and returns `True` only when the client named both the extension and the MIME type. It belongs inside the handler, never at startup: one server process serves a UI-capable client and a text-only client on interleaved requests, and there is no connection to hang a decision on. [`two_clients.py`](codebox) opens three clients on one server object at once (a plain one, one that declares Apps with the MIME type, and one that names the extension with empty settings), interleaves their calls, and prints the server's own log line for each:
 
 ```
 plain        INFO world-clock: MCP Apps negotiated on this request: False
@@ -331,7 +331,7 @@ plain again  INFO world-clock: MCP Apps negotiated on this request: False
 
 The fourth line is the stateless rule in one line of output: the same server answered `True` two calls earlier, and remembered nothing. The interleaving shows the answer following the client; that it follows the request rather than the connection is how `client_supports_apps` is written in the SDK: it takes the request context and reads the capabilities carried in that request's `_meta`, nothing else. The interleaving shows the answer following the client; that it follows the request rather than the connection is how `client_supports_apps` is written in the SDK: it takes the request context and reads the capabilities carried in that request's `_meta`, nothing else. The interleaving shows the answer following the client; that it follows the request rather than the connection is how `client_supports_apps` is written in the SDK: it takes the request context and reads the capabilities carried in that request's `_meta`, nothing else.
 
-Notice how small the branch is. The answer is identical either way, and only a log line differs. **A server whose answer changes shape depending on that branch has made the interface load-bearing**, which is precisely what section 1's degradation rule forbids and what [post 23](../23-multi-client/index.md) built a test around.
+Notice how small the branch is. The answer is identical either way, and only a log line differs. **A server whose answer changes shape depending on that branch has made the interface load-bearing**, which is precisely what section 1's degradation rule forbids and what [post 23](mcp-023) built a test around.
 
 Here is the result the plain client received, in wire spelling. The script pins the project's clock to 2026-10-09 12:00 Coordinated Universal Time (UTC) so that every run prints the same times, and cuts the text block to 30 characters:
 
@@ -378,7 +378,7 @@ The text block deserves a precise description. The script reports `text block eq
 
 **There is no Python view library, and there cannot be one.** The view is a browser document, so the client half of the `postMessage` dialect is JavaScript. The `@modelcontextprotocol/ext-apps` package provides an `App` class for it, and the Apps documentation is explicit that the class is a convenience rather than a requirement.
 
-So [`widget.html`](../../code/24-mcp-app/src/mcp_app_demo/widget.html) writes the dialect out by hand: `apps_surface.py` counts 45 lines from `let nextId = 1;` to the end of the message listener. The three functions at its center:
+So [`widget.html`](codebox) writes the dialect out by hand: [`apps_surface.py`](codebox) counts 45 lines from `let nextId = 1;` to the end of the message listener. The three functions at its center:
 
 ```javascript
 function post(message) {
@@ -410,7 +410,7 @@ request("ui/initialize", {
 });
 ```
 
-Seeing it once is worth more than a library, for the same reason [post 03](../03-wire-protocol/index.md) showed the JSON before the decorator.
+Seeing it once is worth more than a library, for the same reason [post 03](mcp-003) showed the JSON before the decorator.
 
 The one thing the project cannot test is the rendering, because that needs a browser. Everything else is asserted by its eleven tests: the `_meta.ui.resourceUri` on the tool, the MIME type on the resource, the CSP metadata, the capability advertisement, the refusal of a tool bound to a missing resource and of a non-`ui://` URI, and that a UI-declaring client and a plain one get the same readings.
 
@@ -418,7 +418,7 @@ The one thing the project cannot test is the rendering, because that needs a bro
 
 The extensions client support matrix, as this series read it on 2026-07-26, listed these hosts as supporting MCP Apps: Claude on the web, Claude Desktop, VS Code with GitHub Copilot, Microsoft 365 Copilot, Goose, Postman, MCPJam, ChatGPT, Cursor, Archestra.AI, and PostHog Code. The launch announcement six months earlier had named a much shorter list.
 
-Two caveats on that list. The matrix is community-maintained through pull requests, so it lags. And on that date it tracked only MCP Apps and the two authorization extensions; re-read on 2026-10-09 it had added Skills over MCP, and tasks was still absent from it entirely, which is why [post 09](../09-tasks/index.md) could not say who implements tasks.
+Two caveats on that list. The matrix is community-maintained through pull requests, so it lags. And on that date it tracked only MCP Apps and the two authorization extensions; re-read on 2026-10-09 it had added Skills over MCP, and tasks was still absent from it entirely, which is why [post 09](mcp-009) could not say who implements tasks.
 
 ## 6. What is still open
 
@@ -428,9 +428,9 @@ Three gaps are worth naming, because a reader deciding whether to adopt MCP dese
 
 *Shipped, moving, and open. The third column is the honest answer to "is MCP finished?"*
 
-**No tool-definition pinning.** Nothing in 2026-07-28 lets a client record what a tool's description and schema were yesterday and refuse to run a changed one today. A server can therefore ship benign tools, wait to be approved, and change the descriptions afterward, which is the attack usually called a rug pull ([post 19](../19-security/index.md), section 10). A host can defend itself locally, by hashing each tool definition it has approved and prompting again when the hash changes, but that is a host feature rather than a protocol guarantee: it varies by host, no server can rely on it, and nothing in `tools/list` helps. The proposal that would have standardized pinning, SEP-1766, never found a sponsor and was closed on 2026-06-24 with an invitation to resubmit, so nothing was moving on it when this series checked.
+**No tool-definition pinning.** Nothing in 2026-07-28 lets a client record what a tool's description and schema were yesterday and refuse to run a changed one today. A server can therefore ship benign tools, wait to be approved, and change the descriptions afterward, which is the attack usually called a rug pull ([post 19](mcp-019), section 10). A host can defend itself locally, by hashing each tool definition it has approved and prompting again when the hash changes, but that is a host feature rather than a protocol guarantee: it varies by host, no server can rely on it, and nothing in `tools/list` helps. The proposal that would have standardized pinning, SEP-1766, never found a sponsor and was closed on 2026-06-24 with an invitation to resubmit, so nothing was moving on it when this series checked.
 
-**No identity.** MCP has authorization ([post 20](../20-authorization/index.md)): a server can be an Open Authorization (OAuth) 2.1 resource server and validate a token for an audience that is itself. What it does not have is a notion of *who* is behind a request that survives across servers. There is no portable end-user identity, no delegation chain, and no way for a second server to know that the first one was acting for the same person. Deployments solve this outside the protocol.
+**No identity.** MCP has authorization ([post 20](mcp-020)): a server can be an Open Authorization (OAuth) 2.1 resource server and validate a token for an audience that is itself. What it does not have is a notion of *who* is behind a request that survives across servers. There is no portable end-user identity, no delegation chain, and no way for a second server to know that the first one was acting for the same person. Deployments solve this outside the protocol.
 
 **No agent-to-agent.** MCP connects a host to servers. It does not describe one agent calling another, negotiating a sub-task, or reporting back. Tasks gave long-running work a lifecycle, which is the nearest thing, but a task is still one server answering one client. Whether that belongs in MCP at all is an open question, not an oversight.
 
@@ -464,26 +464,19 @@ This series opened with a copy-paste workflow and an integration count. Here is 
 
 **Write the other side.** A client and a host are small programs, and a host is a loop around a model plus a permission gate. After writing both, no host behavior is mysterious any more.
 
-**Deploy and publish it.** Statelessness turned MCP servers into ordinary web services, so the interesting work moved to authorization, observability, and cost. And publishing puts a server where the six configuration files of [post 23](../23-multi-client/index.md) can find it by name.
+**Deploy and publish it.** Statelessness turned MCP servers into ordinary web services, so the interesting work moved to authorization, observability, and cost. And publishing puts a server where the six configuration files of [post 23](mcp-023) can find it by name.
 
-**Tell the difference between what the protocol guarantees and what it does not.** That was the job of [post 19](../19-security/index.md), and it is the most valuable thing here. Tool poisoning, line jumping, rug pulls, cross-server shadowing, the lethal trifecta: the specification's own security page names none of them, and a server author who knows the names can design against them.
+**Tell the difference between what the protocol guarantees and what it does not.** That was the job of [post 19](mcp-019), and it is the most valuable thing here. Tool poisoning, line jumping, rug pulls, cross-server shadowing, the lethal trifecta: the specification's own security page names none of them, and a server author who knows the names can design against them.
 
 The one thing this series has tried hardest to teach is a habit rather than a fact. **Check the revision.** Much of what is written about MCP describes a protocol with an `initialize` handshake, a session identifier, and a server-to-client request channel. None of those exist in 2026-07-28. The Apps extension's own specification, as section 4 showed, carries examples from two older revisions inside one file. Being able to notice that, in a document that looks authoritative, is worth more than any single mechanism in these twenty-four posts.
 
-[Post 01](../01-what-is-mcp/index.md) claimed that MCP turns $N \times M$ integrations into $N + M$. [Post 23](../23-multi-client/index.md) wrote one server and six host configurations and found that what differs between hosts is configuration, not the messages. That is a good result for a protocol not yet two years old. It is also, honestly, the whole of it: MCP is not intelligent, it does not make data safe, and it adds nothing to a model. It means the integration written today still works in the application adopted next year.
+[Post 01](mcp-001) claimed that MCP turns $N \times M$ integrations into $N + M$. [Post 23](mcp-023) wrote one server and six host configurations and found that what differs between hosts is configuration, not the messages. That is a good result for a protocol not yet two years old. It is also, honestly, the whole of it: MCP is not intelligent, it does not make data safe, and it adds nothing to a model. It means the integration written today still works in the application adopted next year.
 
 Which leaves the part nobody else can do. The server worth building is the one that needs domain knowledge its author already has and somebody else would have to acquire.
 
 ## 9. Make it run: the project and the scripts behind this post
 
-The project is the post's code. From inside `code/24-mcp-app/`:
-
-```bash
-uv sync --extra dev                    # once: the environment, with the test tools
-uv run --extra dev pytest              # 11 passed
-uv run python -m mcp_app_demo --http   # Streamable HTTP on 127.0.0.1:8000/mcp
-uv run python -m mcp_app_demo          # stdio, what a desktop host spawns
-```
+The project is the post's code, in the [code panel](codebox): its 11 tests pass, and it serves Streamable HTTP on 127.0.0.1:8000/mcp with `--http` or stdio without.
 
 ```
 tests\test_app.py ...........                                            [100%]
@@ -493,16 +486,14 @@ tests\test_app.py ...........                                            [100%]
 
 The count is the result; the seconds vary by machine. The suite runs in memory, with no browser and no socket.
 
-Four scripts under `snippets/` print every frame, result and log line quoted above. Each runs from the series root with no arguments in about two seconds, imports the project from `code/24-mcp-app/src` (apart from `apps_rules.py`, which builds its own server), connects an in-memory client, and needs no host and no network. The root environment pins `mcp[cli]==2.3.0` and `tzdata`, which the project depends on because Windows ships no time-zone database for `zoneinfo` to read.
+Four scripts under `snippets/` print every frame, result and log line quoted above. Each runs with no arguments in about two seconds, imports this post's project (apart from [`apps_rules.py`](codebox), which builds its own server), connects an in-memory client, and needs no host and no network. The environment pins `mcp[cli]==2.3.0` and `tzdata`, which the project depends on because Windows ships no time-zone database for `zoneinfo` to read.
 
-```bash
-uv run python posts/24-mcp-apps-and-frontier/snippets/wire_meta.py      # section 1: the per-request declaration and the server's capabilities
-uv run python posts/24-mcp-apps-and-frontier/snippets/apps_surface.py   # sections 2 and 5: the tool, the resource, the module
-uv run python posts/24-mcp-apps-and-frontier/snippets/apps_rules.py     # sections 3 and 10: CSP metadata, visibility, four refusals
-uv run python posts/24-mcp-apps-and-frontier/snippets/two_clients.py    # sections 5 and 10: three clients, one server
-```
+- [`wire_meta.py`](codebox): section 1: the per-request declaration and the server's capabilities.
+- [`apps_surface.py`](codebox): sections 2 and 5: the tool, the resource, the module.
+- [`apps_rules.py`](codebox): sections 3 and 10: CSP metadata, visibility, four refusals.
+- [`two_clients.py`](codebox): sections 5 and 10: three clients, one server.
 
-The test that matters most cannot run here: the same tool call in a host that renders MCP Apps and in one that does not, with a widget in the first and a complete text answer in the second. The project's README gives the route the Apps documentation describes: serve over HTTP, expose the server through a tunnel, and add the tunnel's Uniform Resource Locator (URL) with `/mcp` on the end as a custom connector in Claude Desktop (custom connectors require a paid plan), or point the `examples/basic-host` of the `ext-apps` repository at the same URL locally. None of that was run for this post; the text-only half of the comparison is the plain client's result in section 5.
+The test that matters most cannot run here: the same tool call in a host that renders MCP Apps and in one that does not, with a widget in the first and a complete text answer in the second. The route the Apps documentation describes is to serve over HTTP, expose the server through a tunnel, and add the tunnel's Uniform Resource Locator (URL) with `/mcp` on the end as a custom connector in Claude Desktop (custom connectors require a paid plan), or point the `examples/basic-host` of the `ext-apps` repository at the same URL locally. None of that was run for this post; the text-only half of the comparison is the plain client's result in section 5.
 
 ## 10. What can go wrong?
 
@@ -510,7 +501,7 @@ Each of these is printed by one of the scripts above.
 
 **The declaration that names the extension and nothing else.** A host sends `io.modelcontextprotocol/ui` with an empty settings object, believing it has declared Apps. `client_supports_apps` requires the MIME type as well, so the server logs `MCP Apps negotiated on this request: False` for it, the `half` line of section 5. For this server nothing else changes; for one that branches on the check, that client is treated as text-only.
 
-**A tool bound to a resource nobody registered.** The SDK refuses at construction, before any host connects, as `apps_rules.py` prints:
+**A tool bound to a resource nobody registered.** The SDK refuses at construction, before any host connects, as [`apps_rules.py`](codebox) prints:
 
 ```
 ValueError: Apps tool 'broken' binds resource_uri 'ui://nowhere/app.html', but no such resource is registered; add it with add_html_resource() or add_resource()
@@ -518,7 +509,7 @@ ValueError: Apps tool 'broken' binds resource_uri 'ui://nowhere/app.html', but n
 
 The same script prints the other three registration mistakes: a resource outside the scheme (`MCP Apps URIs must use the ui:// scheme, got 'https://example.com/app.html'`), a `ui://` resource declared as plain HTML (`MCP Apps resources are served as 'text/html;profile=mcp-app', got 'text/html'`), and a tool that sets `_meta["ui"]` itself (`Apps.tool() owns _meta['ui']; pass resource_uri=/visibility= instead of a 'ui' meta key`).
 
-**An app-only tool the model can still see.** The server cannot hide a tool from the model; it can only mark it. `apps_rules.py` lists both of its tools, and the server returns the app-only one like any other:
+**An app-only tool the model can still see.** The server cannot hide a tool from the model; it can only mark it. [`apps_rules.py`](codebox) lists both of its tools, and the server returns the app-only one like any other:
 
 ```
 show_dashboard     _meta.ui = {"resourceUri": "ui://dashboard/app.html"}
@@ -540,21 +531,19 @@ A host that ignores `visibility` puts `refresh_dashboard` in front of the model.
 
 ## Further reading
 
-- Apps extension, the `ext-apps` repository, and its specification at revision 2026-01-26 (`specification/2026-01-26/apps.mdx`). Every normative Apps rule quoted here: the tool linkage, the `ui://` resource, the double-iframe sandbox, the CSP default, and the thirteen `ui/` methods. <https://github.com/modelcontextprotocol/ext-apps>
+- [Apps extension](https://github.com/modelcontextprotocol/ext-apps), the `ext-apps` repository, and its specification at revision 2026-01-26 (`specification/2026-01-26/apps.mdx`). Every normative Apps rule quoted here: the tool linkage, the `ui://` resource, the double-iframe sandbox, the CSP default, and the thirteen `ui/` methods.
 - SEP-1865, *"MCP Apps"* (2025), Extensions Track, status Stable (2026-01-26).
 - SEP-2133, *"The Extensions framework"*, status Final. The definition, the naming rule, the opt-in-by-default requirement, the graceful-degradation clause, and the three things left unspecified.
-- Specification, *"Versioning and compatibility"*, extension negotiation, revision 2026-07-28. The authoritative placement of an `extensions` declaration, against the stale `initialize` examples elsewhere. <https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning>
-- Extensions index and the Extension Support Matrix (2026). The official and experimental extension repositories, the five-step Extensions Track process, and which hosts implement Apps. <https://modelcontextprotocol.io/extensions/overview> and <https://modelcontextprotocol.io/extensions/client-matrix>
-- Model Context Protocol, *"MCP Apps"* (2026), the general-availability launch. The hosts supporting it at launch, a much shorter list than the matrix carried six months later. <https://blog.modelcontextprotocol.io/posts/2026-01-26-mcp-apps/>
+- Specification, [*"Versioning and compatibility"*](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning), extension negotiation, revision 2026-07-28. The authoritative placement of an `extensions` declaration, against the stale `initialize` examples elsewhere.
+- [Extensions index](https://modelcontextprotocol.io/extensions/overview) and the [Extension Support Matrix](https://modelcontextprotocol.io/extensions/client-matrix) (2026). The official and experimental extension repositories, the five-step Extensions Track process, and which hosts implement Apps.
+- Model Context Protocol, [*"MCP Apps"*](https://blog.modelcontextprotocol.io/posts/2026-01-26-mcp-apps/) (2026), the general-availability launch. The hosts supporting it at launch, a much shorter list than the matrix carried six months later.
 - SEP-1766, digest-pinned tool versioning (opened 2025-11-05, closed 2026-06-24, no sponsor). The pinning proposal of section 6.
-- MCP Python SDK, release 2.3.0. `mcp.server.apps` with `Apps`, `ResourceCsp`, `ResourcePermissions` and `client_supports_apps`, and the `advertise` helper the scripts declare the extension with. <https://github.com/modelcontextprotocol/python-sdk>
-- [code/24-mcp-app/](../../code/24-mcp-app/). The complete project, with the tests run in section 9.
-
-Full citations are in [REFERENCES.md](../../REFERENCES.md).
+- [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk), release 2.3.0. `mcp.server.apps` with `Apps`, `ResourceCsp`, `ResourcePermissions` and `client_supports_apps`, and the `advertise` helper the scripts declare the extension with.
+- The complete project, in the [code panel](codebox), with the tests run in section 9.
 
 ## What to read next
 
-This is the last post of the series. The next step is outside it: the smallest tool a team already wishes an assistant could call, built with [code/05-first-server/](../../code/05-first-server/) as the skeleton, and then the specification itself at revision 2026-07-28 (<https://modelcontextprotocol.io/specification/2026-07-28/basic>), which is shorter than this series and now readable without a guide. Two posts are worth a second look first.
+This is the last post of the series. The next step is outside it: the smallest tool a team already wishes an assistant could call, built with [post 05](mcp-005)'s project as the skeleton, and then the [specification itself](https://modelcontextprotocol.io/specification/2026-07-28/basic) at revision 2026-07-28, which is shorter than this series and now readable without a guide. Two posts are worth a second look first.
 
-- **[Post 23 - Project 4: One server, every client](../23-multi-client/index.md):** the configuration file for whichever host that first server goes into, and the degradation test that keeps it honest on hosts that support only tools.
-- **[Post 01 - What MCP is, and the problem it solves](../01-what-is-mcp/index.md):** the $N \times M$ argument reads differently after twenty-three posts, and it is the shortest statement of what the series has been building.
+- **[Post 23 - Project 4: One server, every client](mcp-023):** the configuration file for whichever host that first server goes into, and the degradation test that keeps it honest on hosts that support only tools.
+- **[Post 01 - What MCP is, and the problem it solves](mcp-001):** the $N \times M$ argument reads differently after twenty-three posts, and it is the shortest statement of what the series has been building.

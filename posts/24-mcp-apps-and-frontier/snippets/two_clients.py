@@ -1,9 +1,6 @@
 """Post 24, sections 5 and 10: one server, a client that renders and clients that do not.
 
-Run from the series root:
-    uv run python posts/24-mcp-apps-and-frontier/snippets/two_clients.py
-
-Imports the project under code/24-mcp-app/ and opens three in-memory clients on
+Imports the project under posts/24-mcp-apps-and-frontier/snippets/project/mcp-app/ and opens three in-memory clients on
 the same server object at once: a plain one that declares no extension, one
 that declares MCP Apps with the app MIME type (what a host that renders views
 sends), and one that names the extension with an empty settings object. Their
@@ -25,9 +22,9 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "code" / "24-mcp-app" / "src"))
+sys.path.insert(0, str(ROOT / "posts" / "24-mcp-apps-and-frontier" / "snippets" / "project" / "mcp-app" / "src"))
 
 from mcp import Client  # noqa: E402
 from mcp.client import advertise  # noqa: E402
