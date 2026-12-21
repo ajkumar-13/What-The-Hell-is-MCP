@@ -2,7 +2,7 @@
 
 > **TL;DR.** The Model Context Protocol (MCP) gives a server three ways to expose something, and they differ by who decides to fetch it: the model calls tools, the application reads resources, and the user invokes prompts. This post adds a static resource, a Uniform Resource Identifier (URI) template guarded by an allowlist, a prompt, and a completion handler to the first server, then reads `subscriptions/listen`, the `ttlMs` and `cacheScope` caching fields, and pagination, and marks where the high-level Python server does less than the specification allows. It ends with a decision table, because reaching for a tool where a resource belongs is an easy design mistake to make and an expensive one to keep.
 >
-> **Prerequisites:** [Post 06](../06-tools-in-depth/index.md).
+> **Prerequisites:** [Post 06 - Tools in depth: schemas, structured output, and annotations](mcp-006).
 > **Safe to skip?** Skip it if the reader can already say which of the three primitives a piece of data belongs behind, keep a hostile template variable out of a handler, write a completion handler that filters by prefix, and say what a listen stream, a time to live, and a cursor do on a server built with the Python software development kit (SDK).
 >
 > **After reading, you will be able to:**
@@ -28,7 +28,7 @@ That is the symptom. The cause is that a tool is **model-controlled**. It is the
 
 The protocol backs the answer with four concrete differences, none of which are matters of taste.
 
-**Resource reads are cacheable and tool calls are not.** The specification's Caching page names six methods whose complete results **must** carry `ttlMs` and `cacheScope`, and `resources/read`, `resources/list`, and `resources/templates/list` are three of them. `tools/call` is not on the list and carries neither field, so the protocol gives a client no way to know how long a tool result stays fresh. Section 6 covers what that buys.
+**Resource reads are cacheable and tool calls are not.** The specification's [Caching page](https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/caching) names six methods whose complete results **must** carry `ttlMs` and `cacheScope`, and `resources/read`, `resources/list`, and `resources/templates/list` are three of them. `tools/call` is not on the list and carries neither field, so the protocol gives a client no way to know how long a tool result stays fresh. Section 6 covers what that buys.
 
 **Resources have per-item change notification.** A client can name individual URIs in the `resourceSubscriptions` filter of a `subscriptions/listen` request and be told when exactly those change. Tools get one bit for the whole list, `toolsListChanged`, and nothing per tool.
 
@@ -38,13 +38,13 @@ The protocol backs the answer with four concrete differences, none of which are 
 
 That last point is also where the honest caveat lives, and it is why the mistake is easy to make: application-driven also means the specification leaves the resource interface to the host, so a server author cannot count on a picker existing, while a tool reaches the model in any host that runs a tool loop. Section 10 has the bridge for when a server needs both.
 
-Everything in this post is built in [code/05-first-server/src/system_info/resources.py](../../code/05-first-server/src/system_info/resources.py), the system-information server that [post 05](../05-first-server/index.md) started and [post 06](../06-tools-in-depth/index.md) filled with tools. The project pins `mcp==2.3.0`, which implements protocol revision 2026-07-28, and `uv run --extra dev pytest` inside it reports `22 passed`. Every transcript below is printed by one of the six scripts under `snippets/` that section 11 lists.
+Everything in this post is built in [`resources.py`](codebox), the system-information server that [post 05](mcp-005) started and [post 06](mcp-006) filled with tools. The project pins `mcp==2.3.0`, which implements protocol revision 2026-07-28, and `uv run --extra dev pytest` inside it reports `22 passed`. Every transcript below is printed by one of the six scripts under `snippets/` that section 11 lists.
 
 ## 2. Resources, and who decides to read one
 
 The specification's own three words, which this series uses and does not paraphrase, are **model-controlled** for tools, **application-driven** for resources, and **user-controlled** for prompts. The hero figure above is that sentence.
 
-A server declares the resource capability in its `server/discover` result. `snippets/resource_surface.py` connects an in-memory client to the first server and prints what it declares, in the wire spelling of JavaScript Object Notation (JSON):
+A server declares the resource capability in its `server/discover` result. [`resource_surface.py`](codebox) connects an in-memory client to the first server and prints what it declares, in the wire spelling of JavaScript Object Notation (JSON):
 
 ```
 resources: {"subscribe": true, "listChanged": true}
@@ -82,7 +82,7 @@ export interface Resource extends BaseMetadata, Icons {
 | `icons` | No | Icon references for a user interface. |
 | `_meta` | No | The server's own metadata, under a reverse Domain Name System (DNS) prefix. |
 
-The first server's one static resource, as `snippets/resource_surface.py` prints its entry in `resources/list`:
+The first server's one static resource, as [`resource_surface.py`](codebox) prints its entry in `resources/list`:
 
 ```
 {"name": "top_processes", "title": "Top processes by memory", "uri": "system://processes/top", "description": "The ten processes currently using the most memory, as a Markdown table.", "mimeType": "text/markdown"}
@@ -120,9 +120,9 @@ Reading one is a `resources/read` naming the URI, and the result is an array of 
 }
 ```
 
-Three things about them are easy to miss. `contents` is a list, and servers **may** return several entries from one read, "for example, a server could return the contents of several files when a directory resource is read". Each entry carries either `text` or a Base64 `blob`, never both. And `resources/read` is one of the three methods that participate in Multi Round-Trip Requests (MRTR), so it may answer with an `input_required` result instead of contents, which is [post 08](../08-elicitation-and-mrtr/index.md).
+Three things about them are easy to miss. `contents` is a list, and servers **may** return several entries from one read, "for example, a server could return the contents of several files when a directory resource is read". Each entry carries either `text` or a Base64 `blob`, never both. And `resources/read` is one of the three methods that participate in Multi Round-Trip Requests (MRTR), so it may answer with an `input_required` result instead of contents, which is [post 08](mcp-008).
 
-Now the code. A resource is a decorated function, and the return value is the content. From [code/05-first-server/src/system_info/resources.py](../../code/05-first-server/src/system_info/resources.py):
+Now the code. A resource is a decorated function, and the return value is the content. From [`resources.py`](codebox):
 
 ```python
 @mcp.resource(
@@ -160,9 +160,9 @@ Two error rules close the section, and one of them changed in this revision. A r
 
 ## 3. URI design and templates
 
-The rule for which kind of resource a decorator just registered is mechanical, and it is worth stating because nothing in the decorator call says it: **static versus template is decided purely by whether the URI contains `{...}` variables.** No flag, no separate decorator. The SDK parses the string as an RFC 6570 (Request for Comments 6570) URI template when the decorator runs and branches on whether it found any variables.
+The rule for which kind of resource a decorator just registered is mechanical, and it is worth stating because nothing in the decorator call says it: **static versus template is decided purely by whether the URI contains `{...}` variables.** No flag, no separate decorator. The SDK parses the string as an [RFC 6570](https://www.rfc-editor.org/rfc/rfc6570) (Request for Comments 6570) URI template when the decorator runs and branches on whether it found any variables.
 
-Three working shapes, from `snippets/registration_errors.py`:
+Three working shapes, from [`registration_errors.py`](codebox):
 
 ```python
 @mcp.resource("config://app")                        # static
@@ -184,7 +184,7 @@ resources/templates/list carries ['weather://{city}/current', 'notes://{name}{?l
 
 The variables and the handler's parameters must correspond by name, a query variable such as `{?limit}` needs a parameter with a default because a client may leave it out, and every one of these checks runs at registration rather than at read time. Section 12 prints what each mistake raises.
 
-On the wire, templates are listed separately by `resources/templates/list`, and the object is a `ResourceTemplate` whose `uriTemplate` replaces `uri`. The first server's one template, as `snippets/resource_surface.py` prints it:
+On the wire, templates are listed separately by `resources/templates/list`, and the object is a `ResourceTemplate` whose `uriTemplate` replaces `uri`. The first server's one template, as [`resource_surface.py`](codebox) prints it:
 
 ```
 {"name": "disk_usage", "title": "Disk usage", "uriTemplate": "system://disk/{disk}", "description": "Usage for one named disk. `disk` is a key from the server's allowlist.", "mimeType": "text/plain"}
@@ -194,11 +194,11 @@ The specification's summary is short: "Resource templates allow servers to expos
 
 **One honest gap.** The specification cites RFC 6570 and marks the field `@format uri-template`, but the 2026-07-28 text says neither which RFC 6570 *level* an implementation must support nor what to do with a template that fails to parse. Each SDK answers for itself. The 2.3.0 Python SDK documents, in its `mcp.shared.uri_template` module, that its matcher supports Levels 1 to 3 fully plus the Level 4 explode modifier, and it refuses at registration a template it cannot match unambiguously. Treat matching behavior as an implementation detail rather than a contract, which matters more than it sounds, as the next part shows.
 
-**Design the URI scheme deliberately.** The standard schemes the specification names, and it says the list is not exhaustive, are `https://` (only for something the client can fetch directly, without the server), `file://`, and `git://`. A custom scheme **must** conform to RFC 3986. A custom scheme, `system://` here, is usually the right answer for a server-specific namespace, because it says plainly that the server is the only thing that knows how to resolve it. Keep the hierarchy readable, `system://disk/{disk}` rather than `system://d?x={disk}`, because the URI is the part a user sees.
+**Design the URI scheme deliberately.** The standard schemes the specification names, and it says the list is not exhaustive, are `https://` (only for something the client can fetch directly, without the server), `file://`, and `git://`. A custom scheme **must** conform to [RFC 3986](https://www.rfc-editor.org/rfc/rfc3986). A custom scheme, `system://` here, is usually the right answer for a server-specific namespace, because it says plainly that the server is the only thing that knows how to resolve it. Keep the hierarchy readable, `system://disk/{disk}` rather than `system://d?x={disk}`, because the URI is the part a user sees.
 
 ### A template variable is untrusted input
 
-Here is the templated resource and the map it consults, from [code/05-first-server/src/system_info/resources.py](../../code/05-first-server/src/system_info/resources.py):
+Here is the templated resource and the map it consults, from [`resources.py`](codebox):
 
 ```python
 # The disks we are willing to describe through the templated resource below.
@@ -239,7 +239,7 @@ The allowlist is the defense the server wrote. Not validation, not escaping, not
 
 *Two rejections, two different stages. Only one of them is a defense the server's author wrote.*
 
-Now the part worth slowing down for. `snippets/template_refusals.py` reads the template with four hostile-looking values, and every one fails, but not for the same reason:
+Now the part worth slowing down for. [`template_refusals.py`](codebox) reads the template with four hostile-looking values, and every one fails, but not for the same reason:
 
 ```
 system://disk/etc
@@ -278,7 +278,7 @@ policy off for disk: handler entered with disk='../../etc/passwd'
 
 Widen the template and exempt the parameter, which is what an author reaches for the first time the policy refuses a value the template legitimately needs, and the same string walks straight into the handler. The allowlist is the only layer that knows which disks exist, and it is the only one that keeps working whatever the template looks like.
 
-The project's test suite asserts both messages so that a future widening of the template breaks a test rather than a machine. From [code/05-first-server/tests/test_server.py](../../code/05-first-server/tests/test_server.py):
+The project's test suite asserts both messages so that a future widening of the template breaks a test rather than a machine. From [`test_server.py`](codebox):
 
 ```python
 async def test_traversal_shaped_uri_does_not_match_the_template_at_all():
@@ -295,7 +295,7 @@ What `read_resource` raises is `MCPError` (importable from `mcp`), whose `error`
 
 A template variable is only usable if the user can find out what to put in it. That is what `completion/complete` is for, and it is the one method in this post whose whole job is the typing experience.
 
-The capability is declared as `{ "capabilities": { "completions": {} } }`, which is the `completions: {}` line section 2 printed. The request names a reference, the argument being typed, and optionally a `context` carrying the arguments already filled in. `snippets/client_requests.py` prints what the SDK's client sends when asked for the template variable after the user has typed `r`; the transport adds `jsonrpc` and `id` around it, and the `_meta` envelope every request carries ([post 03](../03-wire-protocol/index.md)) is shown as its key list:
+The capability is declared as `{ "capabilities": { "completions": {} } }`, which is the `completions: {}` line section 2 printed. The request names a reference, the argument being typed, and optionally a `context` carrying the arguments already filled in. [`client_requests.py`](codebox) prints what the SDK's client sends when asked for the template variable after the user has typed `r`; the transport adds `jsonrpc` and `id` around it, and the `_meta` envelope every request carries ([post 03](mcp-003)) is shown as its key list:
 
 ```
 params._meta keys: ['io.modelcontextprotocol/clientCapabilities', 'io.modelcontextprotocol/clientInfo', 'io.modelcontextprotocol/protocolVersion']
@@ -314,7 +314,7 @@ params._meta keys: ['io.modelcontextprotocol/clientCapabilities', 'io.modelconte
 }
 ```
 
-With no other argument filled in, the client leaves `context` out. `snippets/completion_and_prompt.py` prints the result the server returns, here with its `_meta`:
+With no other argument filled in, the client leaves `context` out. [`completion_and_prompt.py`](codebox) prints the result the server returns, here with its `_meta`:
 
 ```
 one full result: {"_meta": {"io.modelcontextprotocol/serverInfo": {"name": "system-info", "version": ""}}, "completion": {"values": ["root"]}, "resultType": "complete"}
@@ -322,7 +322,7 @@ one full result: {"_meta": {"io.modelcontextprotocol/serverInfo": {"name": "syst
 
 Four facts about that exchange. `values` is capped at 100 items by the schema. `total` and `hasMore` are optional fields that let a server say "there are more than I sent", and the SDK leaves both out unless the handler sets them, which this one does not. `context.arguments` carries the values of *other* arguments, which is how a region list is narrowed by an already-chosen country. And a `CompleteResult` is neither cacheable nor allowed to be `input_required`, so it cannot ask the user a question of its own.
 
-In the Python SDK one completion handler serves every reference on the server, the SDK awaits it so it is written `async def`, and it takes three positional arguments: the reference, the argument being typed, and the context. From [code/05-first-server/src/system_info/resources.py](../../code/05-first-server/src/system_info/resources.py):
+In the Python SDK one completion handler serves every reference on the server, the SDK awaits it so it is written `async def`, and it takes three positional arguments: the reference, the argument being typed, and the context. From [`resources.py`](codebox):
 
 ```python
 @mcp.completion()
@@ -361,7 +361,7 @@ ref/prompt symptom, value 's': {"values": ["slow disk access"]}
 ref/prompt symptom, value 'H': {"values": ["high fan noise"]}
 ```
 
-An empty value offers everything, a prefix that matches nothing offers nothing, and the capital `H` still matches because the handler lowers the prefix before comparing. The project's test pins the half of the contract that is easiest to break, that a miss returns nothing rather than everything. From [code/05-first-server/tests/test_server.py](../../code/05-first-server/tests/test_server.py):
+An empty value offers everything, a prefix that matches nothing offers nothing, and the capital `H` still matches because the handler lowers the prefix before comparing. The project's test pins the half of the contract that is easiest to break, that a miss returns nothing rather than everything. From [`test_server.py`](codebox):
 
 ```python
 async def test_completion_filters_by_prefix():
@@ -383,7 +383,7 @@ One design note. Completion values are a disclosure surface. The list above is t
 
 ## 5. Change notification with `subscriptions/listen`
 
-**Changed in 2026-07-28.** `resources/subscribe` is gone. The specification's Subscriptions page says of the single replacement method that "it replaces the former `resources/subscribe` RPC and the HTTP GET endpoint", where HTTP is the Hypertext Transfer Protocol, and the one method now carries all four server-push notification types on both transports. Code that calls `resources/subscribe` or `resources/unsubscribe` was written for an older revision.
+**Changed in 2026-07-28.** `resources/subscribe` is gone. The specification's [Subscriptions page](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/subscriptions) says of the single replacement method that "it replaces the former `resources/subscribe` RPC and the HTTP GET endpoint", where HTTP is the Hypertext Transfer Protocol, and the one method now carries all four server-push notification types on both transports. Code that calls `resources/subscribe` or `resources/unsubscribe` was written for an older revision.
 
 A client opts in with one request whose response is a long-lived stream. The filter, condensed from the schema:
 
@@ -396,7 +396,7 @@ export interface SubscriptionFilter {
 }
 ```
 
-and the request the SDK's client sends to the first server for its list and its process table, as `snippets/client_requests.py` prints it:
+and the request the SDK's client sends to the first server for its list and its process table, as [`client_requests.py`](codebox) prints it:
 
 ```
 {
@@ -412,7 +412,7 @@ and the request the SDK's client sends to the first server for its list and its 
 }
 ```
 
-Those four are every field core defines, all of them optional, and `notifications` itself is not. Omitting a field means not subscribing to it, and the rule that follows is a hard prohibition: "The server **MUST NOT** send notification types the client has not explicitly requested." Nothing is broadcast. A server with `listChanged: true` in its capabilities still sends nothing at all to a client that never opened a stream. An extension may add a fifth field: the tasks extension puts `taskIds` in the same filter, which [post 09](../09-tasks/index.md) covers.
+Those four are every field core defines, all of them optional, and `notifications` itself is not. Omitting a field means not subscribing to it, and the rule that follows is a hard prohibition: "The server **MUST NOT** send notification types the client has not explicitly requested." Nothing is broadcast. A server with `listChanged: true` in its capabilities still sends nothing at all to a client that never opened a stream. An extension may add a fifth field: the tasks extension puts `taskIds` in the same filter, which [post 09](mcp-009) covers.
 
 ![A sequence diagram with a client and a server lifeline: the client sends subscriptions/listen with a notifications filter naming one URI in resourceSubscriptions, the server answers first with an acknowledgment carrying the subscription id, work on the server changes the resource, notifications/resources/updated travels back down the open stream carrying only the URI, and the client issues a fresh resources/read.](diagrams/03-subscription-flow.svg)
 
@@ -428,7 +428,7 @@ Three details make this workable without sessions.
 
 What does **not** travel here: `notifications/progress` and `notifications/message` flow only on the response stream of the request they belong to, never on a listen stream.
 
-The first server registers nothing that changes its resources, so `snippets/listen_and_cache.py` builds a small throwaway server with one static resource, `notes://today`, and one tool that rewrites it. A server publishes through the `Context` object the SDK injects into the tool:
+The first server registers nothing that changes its resources, so [`listen_and_cache.py`](codebox) builds a small throwaway server with one static resource, `notes://today`, and one tool that rewrites it. A server publishes through the `Context` object the SDK injects into the tool:
 
 ```python
 @mcp.tool()
@@ -467,7 +467,7 @@ re-read: 'second draft'
 
 Every rule above is in those five lines. The subscription id is the id the SDK's client gave its `subscriptions/listen` request, the string `listen-1` (a JSON-RPC id may be a string or a number). The honored filter echoes what was asked. The update names the URI and nothing else, so the new text arrives only with the re-read. And the tool also called `notify_resources_changed()`, but this client never asked for `resourcesListChanged`, so that notification never arrived.
 
-Two notes save a search. `MCPServer` serves `subscriptions/listen` by default, and `MCPServer(subscriptions=False)` turns it off; the high-level server serves no `resources/subscribe` at all, so a pre-2026 client that calls it is refused (section 12 prints both). And the specification argues with itself here, in a way worth knowing before diffing output against a published sample. The normative text is not ambiguous: the Subscriptions page says the server **must** put `subscriptionId` in `_meta` on every notification delivered on a stream, and that is what [post 03](../03-wire-protocol/index.md) records in its `_meta` table. What disagrees is the illustration. The schema types a notification's `params` as optional, and the published examples of the three `list_changed` notifications print them with no `params` at all, so the samples show a message the prose forbids. Follow the requirement and include the field.
+Two notes save a search. `MCPServer` serves `subscriptions/listen` by default, and `MCPServer(subscriptions=False)` turns it off; the high-level server serves no `resources/subscribe` at all, so a pre-2026 client that calls it is refused (section 12 prints both). And the specification argues with itself here, in a way worth knowing before diffing output against a published sample. The normative text is not ambiguous: the Subscriptions page says the server **must** put `subscriptionId` in `_meta` on every notification delivered on a stream, and that is what [post 03](mcp-003) records in its `_meta` table. What disagrees is the illustration. The schema types a notification's `params` as optional, and the published examples of the three `list_changed` notifications print them with no `params` at all, so the samples show a message the prose forbids. Follow the requirement and include the field.
 
 ## 6. Caching with `ttlMs` and `cacheScope`
 
@@ -497,13 +497,13 @@ The specification attaches a warning that is worth reading twice: servers **must
 
 The cache key is the method plus the parameters that affect the result, the `uri` for a read or the `cursor` for a list page, and a client **must not** serve a cached response for a request whose method or parameters differ. A notification invalidates a fresh cached response immediately, which is why sections 5 and 6 belong together: the TTL bounds how stale a client can get, and a subscription cuts it short when something actually changes. Results from an MRTR retry are never cacheable at all.
 
-**What `mcp==2.3.0` gives a server.** The `@mcp.resource` decorator accepts `name`, `title`, `description`, `mime_type`, `icons`, `annotations`, `meta`, and `security`, and nothing about caching. By default every cacheable result says zero and private, which is what `snippets/resource_surface.py` printed under each list and read of the first server:
+**What `mcp==2.3.0` gives a server.** The `@mcp.resource` decorator accepts `name`, `title`, `description`, `mime_type`, `icons`, `annotations`, `meta`, and `security`, and nothing about caching. By default every cacheable result says zero and private, which is what [`resource_surface.py`](codebox) printed under each list and read of the first server:
 
 ```
 ttlMs=0 cacheScope='private' nextCursor=None
 ```
 
-Zero and private is the conservative answer. A real TTL is set per method, on the server: `MCPServer(cache_hints={...})` takes a `CacheHint(ttl_ms=..., scope=...)` for any of the six cacheable methods, and refuses any other method by name. `snippets/listen_and_cache.py` builds the notes server again with a hint for `resources/read` only:
+Zero and private is the conservative answer. A real TTL is set per method, on the server: `MCPServer(cache_hints={...})` takes a `CacheHint(ttl_ms=..., scope=...)` for any of the six cacheable methods, and refuses any other method by name. [`listen_and_cache.py`](codebox) builds the notes server again with a hint for `resources/read` only:
 
 ```
 default:     resources/list ttlMs=0 'private'; resources/read ttlMs=0 'private'
@@ -521,7 +521,7 @@ Clients **must** treat cursors as opaque. The specification spells out the trap:
 
 Pages and section 6 interlock in three specific ways, and all three are easy to get wrong. Each page is independently cacheable and runs its own `ttlMs` clock, and a server **may** give different pages different values, so there is no cross-page consistency guarantee at all; a client that needs a coherent snapshot **should** re-fetch from the first page rather than trust the set it assembled. `cacheScope` is the opposite: a server **must** apply the same one to every page of a given list request, so a catalog cannot be public on page one and private on page two. And when a cursor comes back invalid, the client **should** discard the pages it already cached instead of stitching them onto a fresh run.
 
-Now the part to be plain about. **On the high-level Python server, pagination does not happen.** Every list handler on `MCPServer` ignores the cursor and returns the entire set with no `nextCursor`. `snippets/resource_surface.py` sends a `resources/list` with a cursor the server never issued:
+Now the part to be plain about. **On the high-level Python server, pagination does not happen.** Every list handler on `MCPServer` ignores the cursor and returns the entire set with no `nextCursor`. [`resource_surface.py`](codebox) sends a `resources/list` with a cursor the server never issued:
 
 ```
 == resources/list with cursor 'page-2' ==
@@ -556,7 +556,7 @@ export interface PromptArgument extends BaseMetadata {
 }
 ```
 
-Fetching one is `prompts/get` with a name and arguments, here as `snippets/client_requests.py` prints the client's request:
+Fetching one is `prompts/get` with a name and arguments, here as [`client_requests.py`](codebox) prints the client's request:
 
 ```
 {
@@ -587,7 +587,7 @@ Two more constraints are the ones that catch people.
 
 **Prompt arguments are strings, and only strings.** The wire type is `arguments?: { [key: string]: string }`. There is no schema, no integers, no booleans, no nested objects. A prompt that needs a number receives the digits and parses them. This is a much poorer argument model than a tool's JSON Schema, and deliberately so, because the thing filling it in is a text field in a user interface.
 
-**`GetPromptResult` extends plain `Result`, not `CacheableResult`.** No `ttlMs`, no `cacheScope`. A prompt expansion is never cached, which is precisely what lets a prompt embed a live reading. From [code/05-first-server/src/system_info/resources.py](../../code/05-first-server/src/system_info/resources.py):
+**`GetPromptResult` extends plain `Result`, not `CacheableResult`.** No `ttlMs`, no `cacheScope`. A prompt expansion is never cached, which is precisely what lets a prompt embed a live reading. From [`resources.py`](codebox):
 
 ```python
 @mcp.prompt(
@@ -612,13 +612,13 @@ def diagnose_performance(symptom: str = "general slowness") -> list[Message]:
 
 That is the difference between a prompt and a saved text snippet: **a prompt is a template that runs code.** The user picks "Diagnose slow machine" and the conversation opens with the current central processing unit (CPU) and memory figures already in the first message, plus an instruction telling the model which tools exist. No tool call was needed to get there, and the model did not have to decide to look.
 
-Registration is `@mcp.prompt()`, the handler may return a string, a `Message`, a dict, a content block, or a sequence of those, and a bare string becomes a `UserMessage`. `snippets/resource_surface.py` prints the entry `prompts/list` carries, where the parameter's default has become `"required": false`:
+Registration is `@mcp.prompt()`, the handler may return a string, a `Message`, a dict, a content block, or a sequence of those, and a bare string becomes a `UserMessage`. [`resource_surface.py`](codebox) prints the entry `prompts/list` carries, where the parameter's default has become `"required": false`:
 
 ```
 {"name": "diagnose_performance", "title": "Diagnose slow machine", "description": "Start an investigation into why this machine feels slow.", "arguments": [{"name": "symptom", "required": false}]}
 ```
 
-and `snippets/completion_and_prompt.py` expands it:
+and [`completion_and_prompt.py`](codebox) expands it:
 
 ```
 description: 'Start an investigation into why this machine feels slow.'; 1 message(s)
@@ -627,7 +627,7 @@ first line: 'This machine is showing high fan noise.'
 result carries ttlMs: False
 ```
 
-The project's test asserts both halves of what the handler promises, the caller's symptom and the live reading. From [code/05-first-server/tests/test_server.py](../../code/05-first-server/tests/test_server.py):
+The project's test asserts both halves of what the handler promises, the caller's symptom and the live reading. From [`test_server.py`](codebox):
 
 ```python
 async def test_prompt_embeds_a_live_reading():
@@ -640,13 +640,13 @@ async def test_prompt_embeds_a_live_reading():
         assert "CPU" in text
 ```
 
-Three closing notes. `prompts/get` participates in MRTR, so a prompt may return `input_required` and be retried, exactly like a tool call. The SDK's `Resolve` mechanism from [post 08](../08-elicitation-and-mrtr/index.md) is documented for tools only and is not read on prompts or resources, so a prompt that needs to ask the user something does so through the raw MRTR types. And the specification's Prompts page gives prompt errors the resource rules: an unknown name or a missing required argument is `-32602`, an internal failure is `-32603`. The 2.3.0 SDK does not yet follow the first half, as section 12 prints.
+Three closing notes. `prompts/get` participates in MRTR, so a prompt may return `input_required` and be retried, exactly like a tool call. The SDK's `Resolve` mechanism from [post 08](mcp-008) is documented for tools only and is not read on prompts or resources, so a prompt that needs to ask the user something does so through the raw MRTR types. And the specification's [Prompts page](https://modelcontextprotocol.io/specification/2026-07-28/server/prompts) gives prompt errors the resource rules: an unknown name or a missing required argument is `-32602`, an internal failure is `-32603`. The 2.3.0 SDK does not yet follow the first half, as section 12 prints.
 
 ## 9. Titles, icons, and annotations
 
 Three small fields decide how a server's primitives look in somebody else's interface.
 
-**`name` against `title`.** `name` is the identifier; `title` is for humans and may contain spaces and punctuation. For resources, templates, and prompts the display precedence is simply `title` and then `name`. `Tool` is the one exception in the whole schema, because it also consults `annotations.title` in between, which [post 06](../06-tools-in-depth/index.md) covers.
+**`name` against `title`.** `name` is the identifier; `title` is for humans and may contain spaces and punctuation. For resources, templates, and prompts the display precedence is simply `title` and then `name`. `Tool` is the one exception in the whole schema, because it also consults `annotations.title` in between, which [post 06](mcp-006) covers.
 
 **`icons`.** An array of `{ src, mimeType, sizes, theme }` objects, all but `src` optional. The specification's rules apply to a client that renders icons; nothing requires a host to render them, and a host that does not is still conformant.
 
@@ -658,7 +658,7 @@ Three small fields decide how a server's primitives look in somebody else's inte
 | `priority` | number, 0.0 to 1.0 | 1 means effectively required, 0 means entirely optional. |
 | `lastModified` | ISO 8601 timestamp (International Organization for Standardization) | For example `"2025-01-12T15:00:58Z"`. |
 
-`audience: ["user"]` on a resource is how a server tells a host that a document is for a person to look at rather than for the model's context window, and `priority` is how it ranks several resources a host might attach. Both are hints a client may use to decide what to display or include. Like the tool annotations in [post 06](../06-tools-in-depth/index.md), nothing enforces them, and a client is free to ignore every one.
+`audience: ["user"]` on a resource is how a server tells a host that a document is for a person to look at rather than for the model's context window, and `priority` is how it ranks several resources a host might attach. Both are hints a client may use to decide what to display or include. Like the tool annotations in [post 06](mcp-006), nothing enforces them, and a client is free to ignore every one.
 
 `size` belongs in the same conversation. It is "the size of the raw resource content, in bytes (i.e., before base64 encoding or any tokenization), if known", and the specification's stated purpose is that hosts can display file sizes and estimate context window usage. Setting it on a large resource is a kindness to whoever has to budget tokens.
 
@@ -696,30 +696,22 @@ Then the question a server author is actually asking, which is about a specific 
 
 The repair is not ideological. Expose the data as a resource, because that is what it is, and if the model genuinely also needs to reach it during a turn, add a thin tool that returns a `resource_link` content block pointing at the same URI. One definition of the data, two doors, and the host picks whichever it can render.
 
-Two closing rules apply to all three primitives, and both are easy to violate by accident. The set of resources, templates, and prompts a server exposes **must not** vary per connection or as a side effect of another request on that connection, although it **may** vary by the authorization presented on the request. Filtering by credential is fine; a `connect_project` tool that makes new resources appear is not. And the entire surface of a server, resource descriptions included, enters a model's context before anything is called, so the same tool poisoning concerns [post 19](../19-security/index.md) raises for tool descriptions apply word for word to resource and prompt descriptions.
+Two closing rules apply to all three primitives, and both are easy to violate by accident. The set of resources, templates, and prompts a server exposes **must not** vary per connection or as a side effect of another request on that connection, although it **may** vary by the authorization presented on the request. Filtering by credential is fine; a `connect_project` tool that makes new resources appear is not. And the entire surface of a server, resource descriptions included, enters a model's context before anything is called, so the same tool poisoning concerns [post 19](mcp-019) raises for tool descriptions apply word for word to resource and prompt descriptions.
 
 ## 11. Make it run: the project and the scripts behind this post
 
-The project is the post's code. From inside `code/05-first-server/`:
+The project is [post 05](mcp-005)'s, in the [code panel](codebox); its 22 tests, the resource, prompt and completion tests among them, pass.
 
-```bash
-uv sync --extra dev                         # once: the environment, with the test tools
-uv run --extra dev pytest                   # 22 passed, the resource, prompt and completion tests among them
-uv run python -m system_info                # stdio, what a desktop host spawns; Ctrl+C stops it
-```
+Six scripts under `snippets/` print every transcript quoted above. Each runs with no arguments, in a few seconds, in an environment that pins `mcp[cli]==2.3.0` and `psutil`. Four of them import [post 05](mcp-005)'s project and connect an in-memory client to it, as the project's tests do; the other two build throwaway servers in the same process, and two of the four add a throwaway server of their own. None starts a subprocess, opens a socket, or needs a host.
 
-Six scripts under `snippets/` print every transcript quoted above. Each runs from the series root with no arguments, in a few seconds, through the root environment that pins `mcp[cli]==2.3.0` and `psutil`. Four of them import the project under `code/05-first-server/` and connect an in-memory client to it, as the project's tests do; the other two build throwaway servers in the same process, and two of the four add a throwaway server of their own. None starts a subprocess, opens a socket, or needs a host.
+- [`resource_surface.py`](codebox): sections 2, 6, 7, 8: capabilities, the three lists, a cursor, two reads.
+- [`registration_errors.py`](codebox): sections 3 and 12: three working URI shapes, six refused ones.
+- [`template_refusals.py`](codebox): sections 3 and 12: four hostile reads and the layer that stopped each.
+- [`client_requests.py`](codebox): sections 4, 5, 8: the params the client sends.
+- [`completion_and_prompt.py`](codebox): sections 4, 8, 12: completions, the prompt, prompt errors.
+- [`listen_and_cache.py`](codebox): sections 5, 6, 12: a listen stream, cache_hints, subscriptions=False.
 
-```bash
-uv run python posts/07-resources-and-prompts/snippets/resource_surface.py      # sections 2, 6, 7, 8: capabilities, the three lists, a cursor, two reads
-uv run python posts/07-resources-and-prompts/snippets/registration_errors.py   # sections 3 and 12: three working URI shapes, six refused ones
-uv run python posts/07-resources-and-prompts/snippets/template_refusals.py     # sections 3 and 12: four hostile reads and the layer that stopped each
-uv run python posts/07-resources-and-prompts/snippets/client_requests.py       # sections 4, 5, 8: the params the client sends
-uv run python posts/07-resources-and-prompts/snippets/completion_and_prompt.py # sections 4, 8, 12: completions, the prompt, prompt errors
-uv run python posts/07-resources-and-prompts/snippets/listen_and_cache.py      # sections 5, 6, 12: a listen stream, cache_hints, subscriptions=False
-```
-
-`client_requests.py` reads the outgoing params by wrapping a private method of the SDK's in-memory dispatcher, a seam that exists in `mcp==2.3.0` and may move in a later release; it only observes.
+[`client_requests.py`](codebox) reads the outgoing params by wrapping a private method of the SDK's in-memory dispatcher, a seam that exists in `mcp==2.3.0` and may move in a later release; it only observes.
 
 The disk figures and the process table come from the machine the script runs on, so those values differ from run to run; nothing quoted above depends on them. The server logs each refused read at INFO on standard error, and the scripts that provoke failures keep those lines out of standard output.
 
@@ -727,7 +719,7 @@ The disk figures and the process table come from the machine the script runs on,
 
 Five mistakes are easy to make with this post's code, and none of them is obvious from the code alone. Each one below is printed by a script in `snippets/`.
 
-**A handler that does not fit its URI.** Every check on a resource runs when the decorator does, so the server fails at import instead of starting. `snippets/registration_errors.py` registers six broken resources:
+**A handler that does not fit its URI.** Every check on a resource runs when the decorator does, so the server fails at import instead of starting. [`registration_errors.py`](codebox) registers six broken resources:
 
 ```
 static_with_parameter:
@@ -746,7 +738,7 @@ no_parentheses:
 
 The second one surprises people arriving from the tool decorator: context injection on resources is template-only, so a static resource can neither log through `Context` nor publish a notification, and that work belongs in a tool.
 
-**Expecting the specification's error code from a prompt.** The Prompts page says an unknown prompt name or a missing required argument is `-32602`. Under `mcp==2.3.0` both come back as an internal error with the message withheld, as `snippets/completion_and_prompt.py` prints against a prompt whose one argument is required:
+**Expecting the specification's error code from a prompt.** The Prompts page says an unknown prompt name or a missing required argument is `-32602`. Under `mcp==2.3.0` both come back as an internal error with the message withheld, as [`completion_and_prompt.py`](codebox) prints against a prompt whose one argument is required:
 
 ```
 get_prompt('review', {}): error -32603 'Internal server error'
@@ -763,7 +755,7 @@ get_prompt('review', {'code': 42}): refused by the client before sending: ('argu
 
 The fix is `{"code": "42"}` and a parse inside the handler, with the expected format in the argument's description.
 
-**Listening where nothing is served.** A server built with `MCPServer(subscriptions=False)` declares neither resource flag and refuses the method, and the high-level server never serves the pre-2026 `resources/subscribe`. `snippets/listen_and_cache.py` prints both:
+**Listening where nothing is served.** A server built with `MCPServer(subscriptions=False)` declares neither resource flag and refuses the method, and the high-level server never serves the pre-2026 `resources/subscribe`. [`listen_and_cache.py`](codebox) prints both:
 
 ```
 == a pre-2026 resources/subscribe call ==
@@ -776,7 +768,7 @@ subscriptions/listen: error -32601 'Method not found'
 
 `-32601` (`Method not found`) on `subscriptions/listen` means the server opted out, and the capability flags already said so; on `resources/subscribe` it means the client is speaking an older revision. A server that must serve such a client registers `on_subscribe_resource` on the low-level `Server`.
 
-**Catching the refusal in the wrong place.** Inside the `async with Client(...)` block a refused read raises `MCPError`. Once it escapes the block, the client's task groups have wrapped it, and an `except MCPError` outside never fires. The fourth part of `snippets/template_refusals.py` lets it escape:
+**Catching the refusal in the wrong place.** Inside the `async with Client(...)` block a refused read raises `MCPError`. Once it escapes the block, the client's task groups have wrapped it, and an `except MCPError` outside never fires. The fourth part of [`template_refusals.py`](codebox) lets it escape:
 
 ```
 caught as ExceptionGroup; 2 group level(s) down: MCPError -32602 "Unknown disk 'etc'. Known disks: root."
@@ -795,20 +787,18 @@ Catch `MCPError` inside the block, next to the call that raised it, or use `exce
 
 ## Further reading
 
-- Specification, *"Resources"*, revision 2026-07-28. The `Resource` object, the capability flags, the `-32602` rule, the empty-contents prohibition, and the URI scheme and security requirements quoted in sections 2 and 3. <https://modelcontextprotocol.io/specification/2026-07-28/server/resources>
-- Specification, *"Prompts"*, revision 2026-07-28. The `Prompt` and `PromptArgument` objects, string-only arguments, and the prompt error codes in section 8. <https://modelcontextprotocol.io/specification/2026-07-28/server/prompts>
-- Specification, *"Completion"*, revision 2026-07-28. The two reference types, the 100-item cap, and the `context.arguments` field. <https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/completion>
-- Specification, *"Pagination"*, revision 2026-07-28. Opaque cursors, the four paginated operations, and the empty-string-is-a-valid-cursor rule. <https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/pagination>
-- Specification, *"Caching"*, revision 2026-07-28, and SEP-2549. The six cacheable methods, the TTL semantics, and the `cacheScope` security warning in section 6. <https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/caching>
-- Specification, *"Subscriptions"*, revision 2026-07-28. The filter fields, the acknowledgment ordering, the subscription id, and the statement that this replaces `resources/subscribe`. <https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/subscriptions>
-- RFC 6570, *URI Template*. <https://www.rfc-editor.org/rfc/rfc6570>
-- RFC 3986, *Uniform Resource Identifier (URI): Generic Syntax*, for custom schemes. <https://www.rfc-editor.org/rfc/rfc3986>
-- MCP Python SDK, release 2.3.0. `@mcp.resource`, `@mcp.prompt()`, `@mcp.completion()`, `ResourceSecurity`, `cache_hints`, and `Client.listen`. <https://github.com/modelcontextprotocol/python-sdk>
-- [code/05-first-server/](../../code/05-first-server/). The complete project, with the tests quoted in sections 3, 4, and 8.
-
-Full citations are in [REFERENCES.md](../../REFERENCES.md).
+- Specification, [*"Resources"*](https://modelcontextprotocol.io/specification/2026-07-28/server/resources), revision 2026-07-28. The `Resource` object, the capability flags, the `-32602` rule, the empty-contents prohibition, and the URI scheme and security requirements quoted in sections 2 and 3.
+- Specification, [*"Prompts"*](https://modelcontextprotocol.io/specification/2026-07-28/server/prompts), revision 2026-07-28. The `Prompt` and `PromptArgument` objects, string-only arguments, and the prompt error codes in section 8.
+- Specification, [*"Completion"*](https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/completion), revision 2026-07-28. The two reference types, the 100-item cap, and the `context.arguments` field.
+- Specification, [*"Pagination"*](https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/pagination), revision 2026-07-28. Opaque cursors, the four paginated operations, and the empty-string-is-a-valid-cursor rule.
+- Specification, [*"Caching"*](https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/caching), revision 2026-07-28, and SEP-2549. The six cacheable methods, the TTL semantics, and the `cacheScope` security warning in section 6.
+- Specification, [*"Subscriptions"*](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/subscriptions), revision 2026-07-28. The filter fields, the acknowledgment ordering, the subscription id, and the statement that this replaces `resources/subscribe`.
+- [RFC 6570](https://www.rfc-editor.org/rfc/rfc6570), [*URI Template*](https://www.rfc-editor.org/rfc/rfc6570).
+- [RFC 3986](https://www.rfc-editor.org/rfc/rfc3986), [*Uniform Resource Identifier (URI): Generic Syntax*](https://www.rfc-editor.org/rfc/rfc3986), for custom schemes.
+- [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk), release 2.3.0. `@mcp.resource`, `@mcp.prompt()`, `@mcp.completion()`, `ResourceSecurity`, `cache_hints`, and `Client.listen`.
+- The project of [post 05](mcp-005), in the [code panel](codebox). The complete project, with the tests quoted in sections 3, 4, and 8.
 
 ## What to read next
 
-- **[Post 08 - Elicitation and MRTR: asking the user mid-call](../08-elicitation-and-mrtr/index.md):** the other direction of the same question; here the user pulls the trigger before the work starts, there the server stops halfway through and asks.
-- **[Post 13 - Project 1: A secure database analyst](../13-database-analyst/index.md):** the decision table applied to a real server, with the database schema exposed as a resource beside the query tool.
+- **[Post 08 - Elicitation and MRTR: asking the user mid-call](mcp-008):** the other direction of the same question; here the user pulls the trigger before the work starts, there the server stops halfway through and asks.
+- **[Post 13 - Project 1: A secure database analyst](mcp-013):** the decision table applied to a real server, with the database schema exposed as a resource beside the query tool.

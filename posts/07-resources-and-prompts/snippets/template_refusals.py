@@ -1,9 +1,6 @@
 """Post 07, section 3: four hostile reads of a templated resource, and where each one stops.
 
-Run from the series root:
-    uv run python posts/07-resources-and-prompts/snippets/template_refusals.py
-
-Part 1 connects an in-memory client to the project under code/05-first-server/
+Part 1 connects an in-memory client to the project under posts/05-first-server/snippets/project/first-server/
 and reads system://disk/{disk} with four values, printing the JSON-RPC error
 each read gets. Part 2 asks the SDK's two layers that run before the handler,
 the URI template matcher and the ResourceSecurity policy, what they make of
@@ -21,9 +18,9 @@ import logging
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "code" / "05-first-server" / "src"))
+sys.path.insert(0, str(ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"))
 
 from mcp import Client, MCPError  # noqa: E402
 from mcp.server.mcpserver import MCPServer  # noqa: E402

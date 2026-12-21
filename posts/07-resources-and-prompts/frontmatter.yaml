@@ -21,3 +21,4 @@ outcomes:
     text: "Write a completion handler that does the prefix match itself, since the SDK returns whatever the handler returns."
   - id: o4
     text: "State what subscriptions/listen, ttlMs with cacheScope, and pagination give a client, and what the high-level Python server leaves out."
+code_from: [mcp-005]

@@ -1,9 +1,6 @@
 """Post 07, sections 4 and 8: the completion handler and the prompt, driven by a client.
 
-Run from the series root:
-    uv run python posts/07-resources-and-prompts/snippets/completion_and_prompt.py
-
-Connects an in-memory client to the project under code/05-first-server/ and
+Connects an in-memory client to the project under posts/05-first-server/snippets/project/first-server/ and
 prints the completion/complete results for a few prefixes, then the expanded
 diagnose_performance prompt. Then, on a throwaway server with one required
 prompt argument, prints what the SDK answers for a missing argument and an
@@ -18,9 +15,9 @@ import logging
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "code" / "05-first-server" / "src"))
+sys.path.insert(0, str(ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"))
 
 from mcp import Client, MCPError  # noqa: E402
 from mcp.server.mcpserver import MCPServer  # noqa: E402

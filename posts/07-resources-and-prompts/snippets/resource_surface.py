@@ -1,9 +1,6 @@
 """Post 07, sections 2, 6, 7 and 8: what the first server publishes beside its tools.
 
-Run from the series root:
-    uv run python posts/07-resources-and-prompts/snippets/resource_surface.py
-
-Imports the project under code/05-first-server/ and connects an in-memory
+Imports the project under posts/05-first-server/snippets/project/first-server/ and connects an in-memory
 client to it, as that project's tests/test_server.py does: no subprocess, no
 socket, the real protocol path. Prints the capabilities the server declares,
 the three list results in their wire spelling with their caching fields, what
@@ -18,9 +15,9 @@ import sys
 from importlib.metadata import version
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "code" / "05-first-server" / "src"))
+sys.path.insert(0, str(ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"))
 
 from mcp import Client  # noqa: E402
 

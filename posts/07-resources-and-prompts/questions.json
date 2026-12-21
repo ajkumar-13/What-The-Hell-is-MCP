@@ -206,8 +206,8 @@
         "security"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "`snippets/template_refusals.py` reads the first server's `system://disk/{disk}` template with the four URIs below. Under `mcp==2.3.0` with the default `ResourceSecurity` policy, how many of the reads enter the `disk_usage` handler, and how many are refused by `ResourceSecurity` after the matcher has bound a value?",
+      "updated": "2026-12-21",
+      "prompt": "`template_refusals.py` reads the first server's `system://disk/{disk}` template with the four URIs below. Under `mcp==2.3.0` with the default `ResourceSecurity` policy, how many of the reads enter the `disk_usage` handler, and how many are refused by `ResourceSecurity` after the matcher has bound a value?",
       "stimulus": {
         "kind": "code",
         "language": "text",
@@ -305,7 +305,7 @@
         "subscriptions"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "A server built with `MCPServer(...)` declares `listChanged: true` for resources. A client opens `subscriptions/listen` with `resourceSubscriptions: [\"notes://today\"]` and nothing else in the filter. A tool then calls `ctx.notify_resource_updated(\"notes://today\")` and `ctx.notify_resources_changed()`. What reaches the client on that stream after the acknowledgment?",
       "select": "single",
       "options": [
@@ -334,7 +334,7 @@
           "feedback": "The update names the URI and nothing else; the new content arrives only with a fresh `resources/read`."
         }
       ],
-      "explanation": "Section 5 quotes the rule that the server MUST NOT send notification types the client has not explicitly requested, and `snippets/listen_and_cache.py` prints exactly one `ResourceUpdated` event and no second event for the unrequested list change. The update carries only the URI.",
+      "explanation": "Section 5 quotes the rule that the server MUST NOT send notification types the client has not explicitly requested, and `listen_and_cache.py` prints exactly one `ResourceUpdated` event and no second event for the unrequested list change. The update carries only the URI.",
       "hints": [
         "Compare what the filter asked for with what the tool announced.",
         "Then recall what an update notification carries."
@@ -355,7 +355,7 @@
         "sdk"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "A server built on the high-level `MCPServer` registers 5,000 static resources with `@mcp.resource`. A client sends `resources/list` with a cursor value the server never issued. Under `mcp==2.3.0`, what does the client get back?",
       "select": "single",
       "options": [
@@ -384,7 +384,7 @@
           "feedback": "Right. Every high-level list handler ignores the cursor and returns the whole set."
         }
       ],
-      "explanation": "Section 7 shows `snippets/resource_surface.py` sending a `resources/list` with the cursor `page-2` and getting the whole list back with `nextCursor=None`. That is legal, since page size is the server's business, but a large set needs `on_list_resources` on the low-level `Server`.",
+      "explanation": "Section 7 shows `resource_surface.py` sending a `resources/list` with the cursor `page-2` and getting the whole list back with `nextCursor=None`. That is legal, since page size is the server's business, but a large set needs `on_list_resources` on the low-level `Server`.",
       "hints": [
         "Ask whether the high-level list handler reads the cursor at all.",
         "If the cursor is never read, ask what the handler can do besides returning everything it has."
@@ -405,7 +405,7 @@
         "errors"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "A test wants to prove the allowlist refuses `etc`. It is written as `try:` around the whole `async with Client(mcp) as c: await c.read_resource(\"system://disk/etc\")` block, with `except MCPError as e: assert e.error.code == -32602`. The test fails with an unhandled exception. Why?",
       "select": "single",
       "options": [
@@ -434,7 +434,7 @@
           "feedback": "Right. Inside the block the read raises `MCPError`; once it escapes, the client's task groups have wrapped it two levels deep."
         }
       ],
-      "explanation": "Section 12 prints what `snippets/template_refusals.py` catches when the refusal escapes the block: an `ExceptionGroup` with the `MCPError` two group levels down. Catching inside the block, next to the call, or using `except*` outside, fixes the test.",
+      "explanation": "Section 12 prints what `template_refusals.py` catches when the refusal escapes the block: an `ExceptionGroup` with the `MCPError` two group levels down. Catching inside the block, next to the call, or using `except*` outside, fixes the test.",
       "hints": [
         "Ask what the client's `async with` does to an exception raised inside it on the way out.",
         "Then ask whether `except MCPError` matches that wrapper."
@@ -734,7 +734,7 @@
         "sdk"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "A server built on `MCPServer` with `mcp==2.3.0` wants every `resources/read` it answers to be fresh for one minute and shareable across users. Which change does that?",
       "select": "single",
       "options": [
@@ -748,7 +748,7 @@
           "key": "b",
           "text": "Construct the server with `cache_hints={\"resources/read\": CacheHint(ttl_ms=60_000, scope=\"public\")}`",
           "correct": true,
-          "feedback": "Right. The hint applies to every result of that method; `snippets/listen_and_cache.py` prints `ttlMs=60000 'public'` on the read and leaves the list at zero and private."
+          "feedback": "Right. The hint applies to every result of that method; `listen_and_cache.py` prints `ttlMs=60000 'public'` on the read and leaves the list at zero and private."
         },
         {
           "key": "c",

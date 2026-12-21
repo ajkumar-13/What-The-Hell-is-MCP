@@ -1,8 +1,5 @@
 """Post 07, sections 2, 3 and 10: what @mcp.resource accepts, and what it refuses at registration.
 
-Run from the series root:
-    uv run python posts/07-resources-and-prompts/snippets/registration_errors.py
-
 Registers the three working URI shapes on a throwaway MCPServer and prints how
 the SDK classified each one (static resource or template). Then registers six
 broken resources, each on a fresh server, and prints the exception each one

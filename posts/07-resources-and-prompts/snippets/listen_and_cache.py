@@ -1,8 +1,5 @@
 """Post 07, sections 5 and 6: subscriptions/listen and the caching fields, end to end.
 
-Run from the series root:
-    uv run python posts/07-resources-and-prompts/snippets/listen_and_cache.py
-
 Builds a throwaway server with one static resource and one tool that changes
 it, and connects an in-memory client. The client opens a subscriptions/listen
 stream naming the resource, calls the tool, prints the one event that arrives

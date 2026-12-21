@@ -1,9 +1,6 @@
 """Post 07, sections 4, 5 and 8: the requests the SDK's client sends for completions, prompts and listening.
 
-Run from the series root:
-    uv run python posts/07-resources-and-prompts/snippets/client_requests.py
-
-Connects an in-memory client to the project under code/05-first-server/ and
+Connects an in-memory client to the project under posts/05-first-server/snippets/project/first-server/ and
 prints the method and params of three requests exactly as the client hands
 them to its transport: completion/complete for the disk template, prompts/get
 for diagnose_performance, and subscriptions/listen. The `_meta` envelope every
@@ -22,9 +19,9 @@ import json
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "code" / "05-first-server" / "src"))
+sys.path.insert(0, str(ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"))
 
 from mcp import Client  # noqa: E402
 from mcp_types import ResourceTemplateReference  # noqa: E402
