@@ -87,7 +87,7 @@ The $M$ side of that arithmetic is not hypothetical. Servers for common systems 
 https://registry.modelcontextprotocol.io/v0.1/servers?search=postgres
 ```
 
-Swap the search term for the system to reach; the documentation is at <https://registry.modelcontextprotocol.io/docs>. The Registry is a wholesale index rather than a shop front: its own documentation says it is intended to be consumed primarily by downstream aggregators, such as server marketplaces, and not directly by host applications. Searching it by hand works anyway, and it is the clearest way to see exactly what a listing does and does not say.
+Swap the search term for the system to reach; the [Registry documentation](https://registry.modelcontextprotocol.io/docs) has the details. The Registry is a wholesale index rather than a shop front: its own documentation says it is intended to be consumed primarily by downstream aggregators, such as server marketplaces, and not directly by host applications. Searching it by hand works anyway, and it is the clearest way to see exactly what a listing does and does not say.
 
 This series names no particular server package on purpose. Package names age faster than posts do, and finding a current one is the skill worth having.
 
@@ -97,7 +97,7 @@ The name is a reverse-domain string such as `io.github.someone/postgres`, and it
 
 **Then read what it does not promise.** The Registry is in preview, and its own moderation policy says it "does not make guarantees about moderation, and consumers should assume minimal-to-no moderation". A listing proves that somebody controls a name. It is not evidence that the code is safe, maintained, or what it claims to be.
 
-So a server deserves the treatment any other dependency gets before it runs. If the entry names a source repository, read it. If it does not, that absence is itself information. [Post 19](../19-security/index.md) gives this its full treatment, including the fact that nothing pins the server that ends up running to the definitions that were originally approved.
+So a server deserves the treatment any other dependency gets before it runs. If the entry names a source repository, read it. If it does not, that absence is itself information. [Post 19](mcp-019) gives this its full treatment, including the fact that nothing pins the server that ends up running to the definitions that were originally approved.
 
 **Put it in the host's configuration file.** The host is the application the reader already works in, such as a desktop assistant or an editor; section 5 names the three roles properly. Most hosts start a local server as an ordinary subprocess, a program the host launches and keeps running underneath itself, so configuring one means naming a command and its arguments. A published Python server is usually launched with `uvx <identifier>`, where `<identifier>` is the copied string. A package may carry a `runtimeHint` naming that command outright, but the field is optional, so when it is missing the `registryType` says which package index, and so which launcher, applies. For a Python package that means `uvx`, which ships with `uv`.
 
@@ -114,17 +114,17 @@ Finding the file is the step that catches people, because it is rarely where one
 }
 ```
 
-Claude Desktop, Claude Code, and Cursor all use that `mcpServers` key, in `claude_desktop_config.json`, `.mcp.json`, and `.cursor/mcp.json` respectively. Others disagree. VS Code reads `.vscode/mcp.json`, its top-level key is `servers`, and a `type` field is required on every entry. Zed uses `context_servers`, and Gemini CLI, a command-line interface (CLI), uses `mcpServers` with no `type` field at all. [Post 23](../23-multi-client/index.md) has the full matrix, including where each file lives, or the command that opens it.
+Claude Desktop, Claude Code, and Cursor all use that `mcpServers` key, in `claude_desktop_config.json`, `.mcp.json`, and `.cursor/mcp.json` respectively. Others disagree. VS Code reads `.vscode/mcp.json`, its top-level key is `servers`, and a `type` field is required on every entry. Zed uses `context_servers`, and Gemini CLI, a command-line interface (CLI), uses `mcpServers` with no `type` field at all. [Post 23](mcp-023) has the full matrix, including where each file lives, or the command that opens it.
 
 The key, `orders` above, is the configuring person's to choose. It is the label the host shows for the server, and it is the prefix a host puts in front of a tool name when it qualifies names, for example when two servers offer the same one, so it should be short and recognizable.
 
 **Restart, then use it.** Restart the host fully, because some hosts read the file only at launch. What the server offers then appears somewhere in the host's interface, and where depends on the host.
 
-Now ask for something that server covers. The model reads the descriptions it was given, decides one of them fits, and the host stops to ask whether the call should go ahead. The specification's Tools page says clients **SHOULD** prompt for user confirmation on sensitive operations (a duty this series assigns to the host, for the reason section 5 gives) and that there **SHOULD** always be a human in the loop able to deny a tool call; it does not say **MUST**, so a host may be configured not to ask.
+Now ask for something that server covers. The model reads the descriptions it was given, decides one of them fits, and the host stops to ask whether the call should go ahead. The specification's [Tools page](https://modelcontextprotocol.io/specification/2026-07-28/server/tools) says clients **SHOULD** prompt for user confirmation on sensitive operations (a duty this series assigns to the host, for the reason section 5 gives) and that there **SHOULD** always be a human in the loop able to deny a tool call; it does not say **MUST**, so a host may be configured not to ask.
 
 That question is the part worth noticing. It is the host asking, not the server, and it sits on the trust boundary the rest of this series keeps returning to. Section 5 explains who owns that decision and why it cannot live anywhere else, and section 6 names the three kinds of thing a server publishes, one of which has now been used. Section 10 lists what goes wrong along the way.
 
-No integration written, and some of the $N + M$ saving of section 2 collected. From [post 05](../05-first-server/index.md) onward, this series builds the other side.
+No integration written, and some of the $N + M$ saving of section 2 collected. From [post 05](mcp-005) onward, this series builds the other side.
 
 ## 4. What a protocol boundary buys
 
@@ -175,7 +175,7 @@ And the answer, from the same page:
 }
 ```
 
-Two things to flag, both of which get a full treatment in [post 03](../03-wire-protocol/index.md). The first is what the example leaves out for readability. A real request also carries a `_meta` object in its `params`, which is where the client writes down the protocol revision it is speaking and the optional parts of the protocol it supports. It goes on every request the client sends, because this revision has no opening exchange in which to say it once. The second is `resultType`, which this revision requires on every result. `"complete"` means the server finished the job, and a server can also answer that it needs more input, such as an answer from the user, before it can finish, which is what [post 08](../08-elicitation-and-mrtr/index.md) is about.
+Two things to flag, both of which get a full treatment in [post 03](mcp-003). The first is what the example leaves out for readability. A real request also carries a `_meta` object in its `params`, which is where the client writes down the protocol revision it is speaking and the optional parts of the protocol it supports. It goes on every request the client sends, because this revision has no opening exchange in which to say it once. The second is `resultType`, which this revision requires on every result. `"complete"` means the server finished the job, and a server can also answer that it needs more input, such as an answer from the user, before it can finish, which is what [post 08](mcp-008) is about.
 
 That is the entire boundary, and three useful properties fall out of it.
 
@@ -195,13 +195,13 @@ MCP has exactly three roles, and confusing the first two muddles more MCP conver
 
 **Host.** The application the user actually interacts with: Claude Desktop, Cursor, VS Code, or a command-line tool someone writes. The host owns the model, owns the conversation, and owns every permission decision. When something asks whether a tool may run, that is the host talking.
 
-**Client.** The protocol-speaking object living inside the host. There is exactly one client per connected server. It owns the transport, matches responses back to requests by id, and caches what the server said it offers. It is infrastructure. This series writes one by hand only in [post 10](../10-mcp-client/index.md), and most readers never need to.
+**Client.** The protocol-speaking object living inside the host. There is exactly one client per connected server. It owns the transport, matches responses back to requests by id, and caches what the server said it offers. It is infrastructure. This series writes one by hand only in [post 10](mcp-010), and most readers never need to.
 
 **Server.** The process that publishes tools, resources, and prompts. Usually this is the reader's own code. Note what the word does *not* imply: a server is not necessarily remote and not necessarily a web service. A host will often spawn a server as an ordinary subprocess on the same machine and talk to it over a pipe.
 
 Behind the server sits the actual data source, and it is outside MCP entirely. The protocol has no opinion about a database driver, file paths, or API keys. It only cares about what the server chooses to publish.
 
-The dashed line in the figure is the trust boundary, and it is worth being blunt about which way it faces. Everything a server sends back, including the descriptions of its own tools, is untrusted input as far as the host is concerned. The specification's Tools page says there **SHOULD** always be a human in the loop with the ability to deny a tool call, and that clients **MUST** consider tool annotations untrusted unless they come from trusted servers. The host, not the server, is the security boundary. [Post 19](../19-security/index.md) is entirely about what happens when this is forgotten.
+The dashed line in the figure is the trust boundary, and it is worth being blunt about which way it faces. Everything a server sends back, including the descriptions of its own tools, is untrusted input as far as the host is concerned. The specification's Tools page says there **SHOULD** always be a human in the loop with the ability to deny a tool call, and that clients **MUST** consider tool annotations untrusted unless they come from trusted servers. The host, not the server, is the security boundary. [Post 19](mcp-019) is entirely about what happens when this is forgotten.
 
 One vocabulary note that saves confusion. In casual conversation, and in a great deal of documentation, "MCP client" is used loosely to mean the whole application. In this series it never does. Host is the application, client is the connection object inside it, and the two words are never swapped.
 
@@ -211,9 +211,9 @@ A server publishes three kinds of thing, called primitives throughout this serie
 
 | Primitive | For | Who pulls the trigger | Covered in |
 |---|---|---|---|
-| **Tools** | doing something | the model | [post 06](../06-tools-in-depth/index.md) |
-| **Resources** | reading something | the application | [post 07](../07-resources-and-prompts/index.md) |
-| **Prompts** | starting something | the user | [post 07](../07-resources-and-prompts/index.md) |
+| **Tools** | doing something | the model | [post 06](mcp-006) |
+| **Resources** | reading something | the application | [post 07](mcp-007) |
+| **Prompts** | starting something | the user | [post 07](mcp-007) |
 
 **Tools** are functions with a name, a description, and a JSON Schema describing their arguments. The specification calls them model-controlled: the model reads the descriptions and decides when a tool is worth calling. `get_weather`, `run_query`, `create_issue`.
 
@@ -221,7 +221,7 @@ A server publishes three kinds of thing, called primitives throughout this serie
 
 **Prompts** are named, reusable entry points that a user picks deliberately, usually from a menu or a slash command, which is why the specification calls them user-controlled. They expand into a message with context already attached. Picking "Diagnose slow machine" can open the conversation with a live reading of the machine already in it, so the user never types the question and the model never has to ask for the data.
 
-That is as far as this post goes. The distinction between the three, and the design mistake of turning everything into a tool because tools are the easiest to write, is the subject of [post 06](../06-tools-in-depth/index.md) and [post 07](../07-resources-and-prompts/index.md).
+That is as far as this post goes. The distinction between the three, and the design mistake of turning everything into a tool because tools are the easiest to write, is the subject of [post 06](mcp-006) and [post 07](mcp-007).
 
 ## 7. What MCP explicitly does not do
 
@@ -256,9 +256,9 @@ Twenty-four posts in six parts. Read them in order if MCP is new; each part also
 | **V. Production** | 19 to 22 | The attacks the protocol does not stop, authorization with OAuth 2.1, deployment, and publishing. |
 | **VI. Interoperability and the frontier** | 23 and 24 | One server configured in six hosts, then extensions and MCP Apps. |
 
-**Two ways through Part I.** [Post 03](../03-wire-protocol/index.md) and [post 04](../04-transports/index.md) are the longest in Part I, and both are reference-shaped: the wire format field by field, then the transports header by header. A reader who likes firm ground before building reads them in order and continues to [post 05](../05-first-server/index.md).
+**Two ways through Part I.** [post 03](mcp-003) and [post 04](mcp-004) are the longest in Part I, and both are reference-shaped: the wire format field by field, then the transports header by header. A reader who likes firm ground before building reads them in order and continues to [post 05](mcp-005).
 
-A reader who would rather have something running first treats section 3 above as the warm-up, reads [post 02](../02-architecture/index.md) for the three roles, then goes straight to [post 05](../05-first-server/index.md) and writes a server, coming back to post 03 and post 04 to learn what the library was doing behind the scenes, which is usually the first time something breaks. Neither route skips anything. They differ only in when the wire format arrives.
+A reader who would rather have something running first treats section 3 above as the warm-up, reads [post 02](mcp-002) for the three roles, then goes straight to [post 05](mcp-005) and writes a server, coming back to post 03 and post 04 to learn what the library was doing behind the scenes, which is usually the first time something breaks. Neither route skips anything. They differ only in when the wire format arrives.
 
 For a server already written against an older revision, the posts that change its code are 03, 07, 08, and 09: the handshake and the session went in post 03, `resources/subscribe` became `subscriptions/listen` in post 07, the server-to-client back channel became a return value in post 08, and tasks moved out of the core protocol in post 09.
 
@@ -296,9 +296,7 @@ These are the mistakes the ten minutes of section 3 actually produce. Each host 
 - Linux Foundation, [*Formation of the Agentic AI Foundation*](https://www.linuxfoundation.org/press/linux-foundation-announces-the-formation-of-the-agentic-ai-foundation) (2025). The founding projects and members, and the November 2024 open-sourcing of MCP.
 - [JSON-RPC 2.0 specification](https://www.jsonrpc.org/specification). The entire wire grammar MCP is built on, and short enough to read in one sitting.
 
-Full citations are in [REFERENCES.md](../../REFERENCES.md).
-
 ## What to read next
 
-- **[Post 02 - The architecture: hosts, clients, and servers](../02-architecture/index.md):** the three roles at full depth, including how a host turns many servers into one catalog of tools and what happens when two servers claim the same tool name.
-- **[Post 05 - Your first MCP server](../05-first-server/index.md):** the other side of the boundary this post installed a server across, written from a blank file and connected to the same host.
+- **[Post 02 - The architecture: hosts, clients, and servers](mcp-002):** the three roles at full depth, including how a host turns many servers into one catalog of tools and what happens when two servers claim the same tool name.
+- **[Post 05 - Your first MCP server](mcp-005):** the other side of the boundary this post installed a server across, written from a blank file and connected to the same host.
