@@ -116,8 +116,8 @@
         "trailing-slash"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "A host is configured with `http://127.0.0.1:8000/mcp/`, with a trailing slash, for the knowledge base served by the SDK's `streamable_http_app()`. Which statement matches what `snippets/http_paths.py` measures?",
+      "updated": "2026-12-21",
+      "prompt": "A host is configured with `http://127.0.0.1:8000/mcp/`, with a trailing slash, for the knowledge base served by the SDK's `streamable_http_app()`. Which statement matches what `http_paths.py` measures?",
       "select": "single",
       "options": [
         {
@@ -265,7 +265,7 @@
         "configuration"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "Which of the six hosts read their server list from a top-level `mcpServers` object in the file this post commits for them? Select all that apply.",
       "select": "multiple",
       "options": [
@@ -306,7 +306,7 @@
           "feedback": "Its `mcp.json` uses `mcpServers`."
         }
       ],
-      "explanation": "`mcpServers` is the key for Claude Desktop, Claude Code, Cursor and Gemini CLI. VS Code's `.vscode/mcp.json` uses `servers` and Zed's settings file uses `context_servers`; `snippets/config_files.py` prints the key of each committed file.",
+      "explanation": "`mcpServers` is the key for Claude Desktop, Claude Code, Cursor and Gemini CLI. VS Code's `.vscode/mcp.json` uses `servers` and Zed's settings file uses `context_servers`; `config_files.py` prints the key of each committed file.",
       "hints": [
         "Two hosts differ from the other four."
       ]
@@ -382,7 +382,7 @@
         "sdk-client"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "The SDK's `Client` connects through `streamable_http_client(...)` and calls `list_tools()` once, which sends `server/discover` and `tools/list`. How many HTTP requests reach the server when the configured URL ends in `/mcp`, and how many when it ends in `/mcp/`?",
       "answer": {
         "parts": [
@@ -401,7 +401,7 @@
         ]
       },
       "precision_note": "Printed by snippets/http_paths.py: '2 requests: POST /mcp, POST /mcp' and '4 requests: POST /mcp/, POST /mcp, POST /mcp/, POST /mcp'. Counting the redirect once per connection rather than once per message gives 3.",
-      "explanation": "At `/mcp` each message is one POST, so two. At `/mcp/` each message is first answered `307` and then re-sent to `/mcp`, so four: `POST /mcp/, POST /mcp, POST /mcp/, POST /mcp`, as `snippets/http_paths.py` lists them.",
+      "explanation": "At `/mcp` each message is one POST, so two. At `/mcp/` each message is first answered `307` and then re-sent to `/mcp`, so four: `POST /mcp/, POST /mcp, POST /mcp/, POST /mcp`, as `http_paths.py` lists them.",
       "hints": [
         "Count the messages first.",
         "Each message at the wrong path is answered with a redirect and then sent again."
@@ -422,7 +422,7 @@
         "graceful-degradation"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "The section resource returns `'# ' + heading + '\\n\\n' + body + '\\n'`, where `body` is exactly what `get_doc(slug, section)` returns as `text`. For the section headed `Database failover`, how many characters longer is the resource's text than `get_doc`'s `text`?",
       "answer": {
         "value": 22,
@@ -430,7 +430,7 @@
         "unit": "characters"
       },
       "precision_note": "Closed form 2 + len('Database failover') + 2 + 1 = 2 + 17 + 3 = 22; snippets/server_surface.py prints that the resource equals '# ' + heading + blank line + get_doc text + newline. Forgetting the trailing newline gives 21.",
-      "explanation": "The prefix `# ` is 2 characters, the heading `Database failover` is 17, the blank line is 2 newlines, and the trailing newline is 1: 22 in all. `snippets/server_surface.py` confirms the resource equals that construction, which is why its row of the mapping table says the same body rather than identical text.",
+      "explanation": "The prefix `# ` is 2 characters, the heading `Database failover` is 17, the blank line is 2 newlines, and the trailing newline is 1: 22 in all. `server_surface.py` confirms the resource equals that construction, which is why its row of the mapping table says the same body rather than identical text.",
       "hints": [
         "Count the heading, including its space.",
         "Add the `# `, the two newlines after the heading and the one at the end."
@@ -578,14 +578,14 @@
         "python"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "`server_entry(host, name, command, args)` should return the content of a host's configuration file, as a dict, holding one stdio server. `host` is one of `claude-desktop`, `claude-code`, `cursor`, `vscode`, `gemini`, `zed`. The starter writes the same shape for every host. Fix it so each host gets its documented top-level key, `\"type\": \"stdio\"` where the host's field table marks it required (VS Code and Cursor), and no `type` where the host has no such field (Gemini CLI) or documents none (Claude Desktop, Zed). Claude Code may carry `\"type\": \"stdio\"` or omit it.",
       "kind": "fix",
       "language": "python",
       "starter": "def server_entry(host, name, command, args):\n    \"\"\"Return the whole configuration file content, as a dict, for one stdio server.\"\"\"\n    entry = {\"command\": command, \"args\": list(args)}\n    return {\"mcpServers\": {name: entry}}\n",
       "solution": "def server_entry(host, name, command, args):\n    \"\"\"Return the whole configuration file content, as a dict, for one stdio server.\"\"\"\n    entry = {\"command\": command, \"args\": list(args)}\n    if host in (\"vscode\", \"cursor\"):\n        entry = {\"type\": \"stdio\", **entry}\n    key = {\"vscode\": \"servers\", \"zed\": \"context_servers\"}.get(host, \"mcpServers\")\n    return {key: {name: entry}}\n",
       "tests": "import json\n\nARGS = [\"--directory\", \"/abs/kb\", \"run\", \"python\", \"-m\", \"knowledge_base\"]\nHOSTS = [\"claude-desktop\", \"claude-code\", \"cursor\", \"vscode\", \"gemini\", \"zed\"]\nfiles = {h: server_entry(h, \"kb\", \"uv\", ARGS) for h in HOSTS}\nfor h, f in files.items():\n    assert isinstance(f, dict) and len(f) == 1, (h, f)\n    json.dumps(f)\nexpected_key = {\"claude-desktop\": \"mcpServers\", \"claude-code\": \"mcpServers\", \"cursor\": \"mcpServers\",\n                \"vscode\": \"servers\", \"gemini\": \"mcpServers\", \"zed\": \"context_servers\"}\nfor h in HOSTS:\n    key = next(iter(files[h]))\n    assert key == expected_key[h], (h, key)\n    entry = files[h][key][\"kb\"]\n    assert entry[\"command\"] == \"uv\" and entry[\"args\"] == ARGS, (h, entry)\n    assert not any(k in entry for k in (\"url\", \"httpUrl\")), (h, entry)\nfor h in (\"vscode\", \"cursor\"):\n    assert files[h][expected_key[h]][\"kb\"].get(\"type\") == \"stdio\", h\nfor h in (\"gemini\", \"claude-desktop\", \"zed\"):\n    assert \"type\" not in files[h][expected_key[h]][\"kb\"], h\nassert files[\"claude-code\"][\"mcpServers\"][\"kb\"].get(\"type\", \"stdio\") == \"stdio\"\nprint(\"ok\")\n",
-      "explanation": "Section 3's tables: `servers` for VS Code's `.vscode/mcp.json`, `context_servers` for Zed, `mcpServers` for the other four; `type` required on every VS Code entry and marked required for a Cursor stdio entry, absent from Gemini CLI, optional for a Claude Code stdio entry. The six committed files in `clients/` follow the same rules, which `snippets/config_files.py` prints.",
+      "explanation": "Section 3's tables: `servers` for VS Code's `.vscode/mcp.json`, `context_servers` for Zed, `mcpServers` for the other four; `type` required on every VS Code entry and marked required for a Cursor stdio entry, absent from Gemini CLI, optional for a Claude Code stdio entry. The six committed files in `clients/` follow the same rules, which `config_files.py` prints.",
       "hints": [
         "Two hosts need a different top-level key, and two need a `type` field.",
         "Build the entry first, add `type` for the two hosts that need it, then choose the key with a small mapping that defaults to `mcpServers`."
@@ -606,10 +606,10 @@
         "primitives"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "Post 07 introduces resources and prompts as primitives chosen by the application and by the user, and post 24 introduces an extension that renders an interface. Using the knowledge base's three layers, explain what \"lose presentation, never capability\" requires of a server, how the knowledge base proves it, where its proof stops, and why a server whose whole value is an interface cannot meet the rule.",
       "kind": "connect",
-      "solution": "The rule says that every capability must be reachable through `tools/list` and `tools/call`, because tools are the one primitive every host in the post reads; resources (post 07: application-chosen context) and prompts (user-chosen templates) may only make the same content easier to reach. The knowledge base meets it by mapping every resource to a tool: `knowledge://doc/{slug}` to `get_doc(slug)` with identical text, `knowledge://index` to `list_topics()` with the same facts as data, and the section template to `get_doc(slug, section)` with the same body under a heading line. Every prompt is a sequence of `search_docs` and `get_doc` calls, and says so.\n\nThe proof is `test_every_resource_is_reachable_through_a_tool`, which walks `resources/list` and asserts identical text for each document, plus `test_a_tools_only_client_can_still_answer_a_real_question`, which answers a handbook question with tools alone. The proof stops at what `resources/list` returns: the section template is not walked, and `snippets/server_surface.py` is what checks that row (same body, 22 extra characters of heading for 'Database failover').\n\nA server whose value is a rendered interface (post 24's MCP Apps) has nothing equivalent to put in a tool: the interface is the capability, so a tools-only host loses capability, not presentation. Such a server can still return a text answer that stands on its own, but it should not claim the rule holds.",
+      "solution": "The rule says that every capability must be reachable through `tools/list` and `tools/call`, because tools are the one primitive every host in the post reads; resources (post 07: application-chosen context) and prompts (user-chosen templates) may only make the same content easier to reach. The knowledge base meets it by mapping every resource to a tool: `knowledge://doc/{slug}` to `get_doc(slug)` with identical text, `knowledge://index` to `list_topics()` with the same facts as data, and the section template to `get_doc(slug, section)` with the same body under a heading line. Every prompt is a sequence of `search_docs` and `get_doc` calls, and says so.\n\nThe proof is `test_every_resource_is_reachable_through_a_tool`, which walks `resources/list` and asserts identical text for each document, plus `test_a_tools_only_client_can_still_answer_a_real_question`, which answers a handbook question with tools alone. The proof stops at what `resources/list` returns: the section template is not walked, and `server_surface.py` is what checks that row (same body, 22 extra characters of heading for 'Database failover').\n\nA server whose value is a rendered interface (post 24's MCP Apps) has nothing equivalent to put in a tool: the interface is the capability, so a tools-only host loses capability, not presentation. Such a server can still return a text answer that stands on its own, but it should not claim the rule holds.",
       "rubric": [
         {
           "criterion": "States the rule as: every capability reachable through tools; resources and prompts additive only",
@@ -655,10 +655,10 @@
         "deployment"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "A team puts the knowledge base behind a reverse proxy, sees `421 Invalid Host header` on every request, and fixes it by starting the server with `--host 0.0.0.0`. Requests now succeed. Critique the fix: what the `421` was, what the change actually did according to the measurements, what risk it opens, and what the configuration should be instead.",
       "kind": "critique",
-      "solution": "The `421` came from the SDK's DNS rebinding protection, which checks `Host` and `Origin` on every request when the server binds a loopback address. The proxy forwarded `Host: kb.example.com`, which is not a loopback host, so every request was refused; the server was working as designed.\n\nBinding to `0.0.0.0` with no `transport_security` makes the SDK switch both checks off. `snippets/http_paths.py` shows the result: `Host: kb.example.com` gets `200`, and so does `Origin: https://evil.example`. The server is now reachable from the whole network and serves requests from any web origin, while the Streamable HTTP page says servers must validate `Origin` on all incoming connections and, running locally, should bind only to `127.0.0.1`. The data is read-only, but read-only is not the same as safe to publish.\n\nThe right fix keeps the loopback bind behind the proxy and passes `transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=[\"kb.example.com\", \"127.0.0.1:8000\"], allowed_origins=[...])`. The explicit list replaces the loopback defaults, which is why `127.0.0.1:8000` must be listed if local clients still connect; the snippet prints `421` for it when it is left out.",
+      "solution": "The `421` came from the SDK's DNS rebinding protection, which checks `Host` and `Origin` on every request when the server binds a loopback address. The proxy forwarded `Host: kb.example.com`, which is not a loopback host, so every request was refused; the server was working as designed.\n\nBinding to `0.0.0.0` with no `transport_security` makes the SDK switch both checks off. `http_paths.py` shows the result: `Host: kb.example.com` gets `200`, and so does `Origin: https://evil.example`. The server is now reachable from the whole network and serves requests from any web origin, while the Streamable HTTP page says servers must validate `Origin` on all incoming connections and, running locally, should bind only to `127.0.0.1`. The data is read-only, but read-only is not the same as safe to publish.\n\nThe right fix keeps the loopback bind behind the proxy and passes `transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=[\"kb.example.com\", \"127.0.0.1:8000\"], allowed_origins=[...])`. The explicit list replaces the loopback defaults, which is why `127.0.0.1:8000` must be listed if local clients still connect; the snippet prints `421` for it when it is left out.",
       "rubric": [
         {
           "criterion": "Explains the 421 as the loopback-only Host check refusing the forwarded hostname",
@@ -680,7 +680,7 @@
       "answer_length": "half a page",
       "explanation": "A strong answer identifies the loopback-only `Host` and `Origin` checks, reports that a 0.0.0.0 bind turns both off (the foreign `Origin` is served), ties that to the Streamable HTTP page's `Origin` MUST, and proposes a loopback bind with `transport_security` naming the public host and any local ones.",
       "hints": [
-        "Read the three blocks of `snippets/http_paths.py` output side by side.",
+        "Read the three blocks of `http_paths.py` output side by side.",
         "Ask whether the fix kept the `Origin` check that the Streamable HTTP page requires."
       ]
     },

@@ -1,9 +1,6 @@
 """Post 23, section 2: what the heading boost changes in the knowledge base's ranking.
 
-Run from the series root:
-    uv run python posts/23-multi-client/snippets/heading_boost.py
-
-Imports the retrieval layer from code/23-knowledge-base/src (no MCP is involved:
+Imports the retrieval layer from posts/23-multi-client/snippets/project/knowledge-base/src (no MCP is involved:
 `index.py` imports nothing from the SDK), prints the size of the committed
 corpus and of the ranking code, then ranks the query "database failover" three
 times: with the heading counted once (raw BM25 over heading and body), with the
@@ -16,9 +13,9 @@ import inspect
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "code" / "23-knowledge-base" / "src"))
+sys.path.insert(0, str(ROOT / "posts" / "23-multi-client" / "snippets" / "project" / "knowledge-base" / "src"))
 
 import importlib  # noqa: E402
 import logging  # noqa: E402

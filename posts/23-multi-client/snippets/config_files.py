@@ -1,9 +1,6 @@
 """Post 23, section 3: what the six committed host configuration files actually contain.
 
-Run from the series root:
-    uv run python posts/23-multi-client/snippets/config_files.py
-
-Reads every `*.json` under code/23-knowledge-base/clients with a plain
+Reads every `*.json` under posts/23-multi-client/snippets/project/knowledge-base/clients with a plain
 `json.load` (so a `//` comment would fail here), and prints, file by file, the
 top-level key, each entry's `type` field if it has one, the key that carries
 its transport (`command`, `url` or `httpUrl`), and every variable reference
@@ -18,7 +15,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-CLIENTS = ROOT / "code" / "23-knowledge-base" / "clients"
+CLIENTS = ROOT / "posts" / "23-multi-client" / "snippets" / "project" / "knowledge-base" / "clients"
 
 HOSTS = {
     "claude_desktop_config.json": "Claude Desktop",
@@ -35,7 +32,7 @@ SHARED_TAIL = ["run", "python", "-m", "knowledge_base"]
 
 def main() -> None:
     files = sorted(CLIENTS.glob("*.json"))
-    print(f"{len(files)} JSON files in code/23-knowledge-base/clients; "
+    print(f"{len(files)} JSON files in clients/; "
           f"any '//' comment: {any('//' in f.read_text(encoding='utf-8').replace('://', '') for f in files)}")
     print()
     for name, host in HOSTS.items():

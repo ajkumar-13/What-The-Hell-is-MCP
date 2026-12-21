@@ -5,14 +5,14 @@
       "command": "uv",
       "args": [
         "--directory",
-        "${workspaceFolder}/code/23-knowledge-base",
+        "${workspaceFolder}/posts/23-multi-client/snippets/project/knowledge-base",
         "run",
         "python",
         "-m",
         "knowledge_base"
       ],
       "env": {
-        "KNOWLEDGE_DIR": "${workspaceFolder}/code/23-knowledge-base/knowledge"
+        "KNOWLEDGE_DIR": "${workspaceFolder}/posts/23-multi-client/snippets/project/knowledge-base/knowledge"
       }
     },
     "knowledge-base-remote": {

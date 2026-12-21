@@ -1,10 +1,7 @@
 """Post 23, sections 4, 5 and 7: the seventh client, over stdio and over Streamable HTTP.
 
-Run from the series root:
-    uv run python posts/23-multi-client/snippets/both_transports.py
-
 Imports `probe()`, `stdio_transport()` and `http_transport()` from
-code/23-knowledge-base/clients/programmatic_client.py and runs the same probe
+posts/23-multi-client/snippets/project/knowledge-base/clients/programmatic_client.py and runs the same probe
 twice: once over stdio, where the client spawns the server as a subprocess
 exactly as `programmatic_client.py` with no flag does, and once over
 Streamable HTTP, against `python -m knowledge_base --http` started here on a
@@ -28,9 +25,9 @@ import tempfile
 import time
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-PROJECT = ROOT / "code" / "23-knowledge-base"
+PROJECT = ROOT / "posts" / "23-multi-client" / "snippets" / "project" / "knowledge-base"
 sys.path.insert(0, str(PROJECT / "clients"))
 
 from mcp import Client  # noqa: E402

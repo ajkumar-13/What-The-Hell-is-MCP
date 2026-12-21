@@ -1,9 +1,6 @@
 """Post 23, sections 1, 2, 5 and 6: the knowledge base as an in-memory client sees it.
 
-Run from the series root:
-    uv run python posts/23-multi-client/snippets/server_surface.py
-
-Imports the server object from code/23-knowledge-base/src and connects to it in
+Imports the server object from posts/23-multi-client/snippets/project/knowledge-base/src and connects to it in
 memory with `Client(mcp)`, as the project's tests do: no subprocess, no socket.
 Prints the server's identity and instructions, the three tools with their
 annotations and output schemas, the resources, templates and prompts, then the
@@ -20,9 +17,9 @@ import logging
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "code" / "23-knowledge-base" / "src"))
+sys.path.insert(0, str(ROOT / "posts" / "23-multi-client" / "snippets" / "project" / "knowledge-base" / "src"))
 
 logging.disable(logging.INFO)  # the package logs its startup line at INFO on stderr
 

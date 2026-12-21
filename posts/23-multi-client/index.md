@@ -2,7 +2,7 @@
 
 > **TL;DR.** The Model Context Protocol (MCP) promises that one server works in every host, and the wire format keeps that promise: the knowledge base built here answers its probe identically over stdio and over Streamable HTTP. The six hosts in this post disagree instead about their configuration files, about the top-level key, whether a `type` field exists, which key names the transport, and how a variable is written, and they disagree about which primitives they read. The server is built once, configured for all six and connected to a plain Python client without a line of server code changing, and tested so that a host which reads only tools loses presentation and keeps every capability.
 >
-> **Prerequisites:** [Post 22](../22-publishing/index.md).
+> **Prerequisites:** [Post 22 - Publishing: the registry, server.json, and MCPB bundles](mcp-022).
 > **Safe to skip?** Skip it if the reader can already write a server entry for each of the six hosts from memory, explain why `POST /mcp/` and a forwarded `Host` header each break a working server, and point to the test that proves a tools-only host loses nothing.
 >
 > **After reading, you will be able to:**
@@ -26,11 +26,11 @@ That makes a good fourth project for one reason above all others: **it is the ki
 
 The **host** is the application the user runs, the **client** is the protocol-speaking object inside it, one per connected server, and the **server** is what this post builds. If MCP works, this is one server and six configuration files; when a host fails to use it, the question is whether the wire format or the configuration is to blame.
 
-The complete project is [code/23-knowledge-base/](../../code/23-knowledge-base/), and every path below that starts with `src/`, `tests/` or `clients/` is relative to it. Its suite has 51 tests, 23 in `tests/test_index.py` and 28 in `tests/test_server.py`; two of the 28, in section 6, are the real subject of this post.
+The complete project is this post's project in the [code panel](codebox), and every path below that starts with `src/`, `tests/` or `clients/` is relative to it. Its suite has 51 tests, 23 in [`test_index.py`](codebox) and 28 in [`test_server.py`](codebox); two of the 28, in section 6, are the real subject of this post.
 
 ### What the server does
 
-Three tools, designed the way [post 06](../06-tools-in-depth/index.md) designs tools: typed arguments, dataclass results with an output schema, and annotations.
+Three tools, designed the way [post 06](mcp-006) designs tools: typed arguments, dataclass results with an output schema, and annotations.
 
 | Tool | What it does |
 |---|---|
@@ -38,7 +38,7 @@ Three tools, designed the way [post 06](../06-tools-in-depth/index.md) designs t
 | `get_doc(slug, section)` | Returns one document, or one section of one. |
 | `list_topics()` | Names every document with a one-line summary. |
 
-All three are annotated `read_only_hint=True`, `destructive_hint=False`, `idempotent_hint=True`, `open_world_hint=False`, and all three publish an output schema. `snippets/server_surface.py` connects to the server in memory and prints what a client sees:
+All three are annotated `read_only_hint=True`, `destructive_hint=False`, `idempotent_hint=True`, `open_world_hint=False`, and all three publish an output schema. [`server_surface.py`](codebox) connects to the server in memory and prints what a client sees:
 
 ```text
   search_docs  inputs=['query', 'limit']   outputSchema=yes  readOnly=True destructive=False idempotent=True openWorld=False
@@ -46,15 +46,15 @@ All three are annotated `read_only_hint=True`, `destructive_hint=False`, `idempo
   list_topics  inputs=[]                   outputSchema=yes  readOnly=True destructive=False idempotent=True openWorld=False
 ```
 
-Annotations are hints: the Tools page says clients must consider them untrusted unless they come from trusted servers, so a host may still ask before every call. A host that trusts this server can skip the confirmation for a read.
+Annotations are hints: the [Tools page](https://modelcontextprotocol.io/specification/2026-07-28/server/tools) says clients must consider them untrusted unless they come from trusted servers, so a host may still ask before every call. A host that trusts this server can skip the confirmation for a read.
 
-On top of the tools sit six concrete resources, two resource templates, and three prompts, the primitives of [post 07](../07-resources-and-prompts/index.md). Those are additive, and section 6 is about why that word is doing real work.
+On top of the tools sit six concrete resources, two resource templates, and three prompts, the primitives of [post 07](mcp-007). Those are additive, and section 6 is about why that word is doing real work.
 
 ## 2. Building it once
 
-The retrieval layer, [`src/knowledge_base/index.py`](../../code/23-knowledge-base/src/knowledge_base/index.py), imports nothing from MCP and nothing from outside the standard library. No MCP means a bad search result can be bisected without opening a client; no dependencies means the only thing installed before this server starts is the MCP software development kit (SDK).
+The retrieval layer, [`index.py`](codebox), imports nothing from MCP and nothing from outside the standard library. No MCP means a bad search result can be bisected without opening a client; no dependencies means the only thing installed before this server starts is the MCP software development kit (SDK).
 
-The ranking is Okapi BM25 (BM for best matching, the ranking function of Robertson and Zaragoza's probabilistic relevance framework), written out by hand: indexing and ranking together are one class, `KnowledgeIndex`, of 114 source lines with its docstrings. The retrieval unit is a **section**, split on `##` headings, not a document. A section match tells a model that "Database failover" is the part of `runbooks.md` to read, and hands back an excerpt that proves it. `snippets/heading_boost.py` prints the size of what is being ranked:
+The ranking is Okapi BM25 (BM for best matching, the ranking function of Robertson and Zaragoza's probabilistic relevance framework), written out by hand: indexing and ranking together are one class, `KnowledgeIndex`, of 114 source lines with its docstrings. The retrieval unit is a **section**, split on `##` headings, not a document. A section match tells a model that "Database failover" is the part of `runbooks.md` to read, and hands back an excerpt that proves it. [`heading_boost.py`](codebox) prints the size of what is being ranked:
 
 ```text
 corpus: 5 documents, 36 sections, 931 distinct terms, 3,478 words
@@ -86,7 +86,7 @@ The fix is field boosting. A section's heading is the most deliberate summary th
             tokens = tokenize(section.heading) * _HEADING_WEIGHT + tokenize(section.text)
 ```
 
-Three, not thirty. On this query a weight of 30 keeps the same leader, at a score of 9.12, but the project's comment gives the reason not to go there: past a point a section matches its own title whatever its body says, which is a different wrong answer. A regression test in [`tests/test_index.py`](../../code/23-knowledge-base/tests/test_index.py), `test_the_heading_boost_beats_a_short_passing_mention`, holds the line:
+Three, not thirty. On this query a weight of 30 keeps the same leader, at a score of 9.12, but the project's comment gives the reason not to go there: past a point a section matches its own title whatever its body says, which is a different wrong answer. A regression test in [`test_index.py`](codebox), `test_the_heading_boost_beats_a_short_passing_mention`, holds the line:
 
 ```python
     hits = index.search("database failover", limit=5)
@@ -98,7 +98,7 @@ This belongs in a post about interoperability because **it is invisible from the
 
 ### The server object
 
-[`src/knowledge_base/app.py`](../../code/23-knowledge-base/src/knowledge_base/app.py) holds the one server instance, the logger, and the one loaded copy of the corpus. The corpus is read and indexed at import time, because it is a few tens of kilobytes and re-reading it per request would only make results depend on when a file was last saved. Its `instructions`, the middle of the `MCPServer(...)` call in that file, tell the model the order to use the tools in:
+[`app.py`](codebox) holds the one server instance, the logger, and the one loaded copy of the corpus. The corpus is read and indexed at import time, because it is a few tens of kilobytes and re-reading it per request would only make results depend on when a file was last saved. Its `instructions`, the middle of the `MCPServer(...)` call in that file, tell the model the order to use the tools in:
 
 ```python
         "Three tools, and they are meant to be used in this order:\n"
@@ -111,7 +111,7 @@ This belongs in a post about interoperability because **it is invisible from the
         "what the handbook covers before you can form a query.\n"
 ```
 
-`instructions` is the closest thing MCP has to a README aimed at the model. Note what it does not mention: resources and prompts. A client that supports neither must still read these instructions and use this server correctly, and that constraint is the whole degradation strategy compressed into one paragraph. `snippets/server_surface.py` prints what a client receives:
+`instructions` is the closest thing MCP has to a README aimed at the model. Note what it does not mention: resources and prompts. A client that supports neither must still read these instructions and use this server correctly, and that constraint is the whole degradation strategy compressed into one paragraph. [`server_surface.py`](codebox) prints what a client receives:
 
 ```text
 serverInfo: name='knowledge-base' title='Team Knowledge Base' version=''
@@ -121,7 +121,7 @@ instructions: 812 characters; names resources: False, names prompts: False
 
 The empty `version` is the SDK's behavior at 2.3.0: `serverInfo` arrives in the result's `_meta` and carries the server's own version string, which is empty because the constructor above passes no `version=`.
 
-Logging goes to standard error, set up once in `app.py`. Under stdio, standard output **is** the protocol channel. The SDK points file descriptor 1 at standard error while it serves, so a flushed `print()` inside a handler lands harmlessly in the log, but an unflushed one waits in Python's buffer and reaches the pipe at exit, and a flushed `print()` at import time, which is exactly where this package loads its corpus, reaches the pipe before serving starts. Either way the client reads a line that is not a frame. [Post 04](../04-transports/index.md) measures all three cases.
+Logging goes to standard error, set up once in [`app.py`](codebox). Under stdio, standard output **is** the protocol channel. The SDK points file descriptor 1 at standard error while it serves, so a flushed `print()` inside a handler lands harmlessly in the log, but an unflushed one waits in Python's buffer and reaches the pipe at exit, and a flushed `print()` at import time, which is exactly where this package loads its corpus, reaches the pipe before serving starts. Either way the client reads a line that is not a frame. [Post 04](mcp-004) measures all three cases.
 
 ## 3. Six hosts, six files
 
@@ -182,13 +182,13 @@ This is the most expensive trap in the table. Put a Streamable HTTP endpoint und
 
 ### Remote servers in Claude Desktop are not in the file at all
 
-**Neither guide puts a `url` entry in `claude_desktop_config.json`.** The MCP site's guide to connecting local servers documents that file for servers Claude Desktop launches itself, with `command` and `args`. Its guide to remote servers adds them as Custom Connectors, through the interface:
+**Neither guide puts a `url` entry in [`claude_desktop_config.json`](codebox).** The MCP site's guide to connecting local servers documents that file for servers Claude Desktop launches itself, with `command` and `args`. Its guide to remote servers adds them as Custom Connectors, through the interface:
 
 1. **Settings > Connectors** (`Ctrl+Comma`, or the menu icon, then **File**, then **Settings**).
 2. **Add** at the top right, then **Add custom connector**.
 3. Paste the server's complete URL, with its `https://` scheme and its path, and complete whatever authentication the server asks for.
 
-That guide describes remote servers as hosted on the internet, so a connector wants an address Claude can reach, which a loopback `http://127.0.0.1:8000/mcp` is not. [`clients/claude_desktop_config.json`](../../code/23-knowledge-base/clients/claude_desktop_config.json) in this project therefore has one stdio entry and nothing else, which is the honest shape of that file.
+That guide describes remote servers as hosted on the internet, so a connector wants an address Claude can reach, which a loopback `http://127.0.0.1:8000/mcp` is not. [`claude_desktop_config.json`](codebox) in this project therefore has one stdio entry and nothing else, which is the honest shape of that file.
 
 ### Variables: five syntaxes for one idea
 
@@ -205,7 +205,7 @@ The disagreement is not just spelling. Claude Code's `${VAR}` reads a **process*
 
 Gemini CLI's rule deserves its own line: **in the `env` block, an undefined variable resolves to the empty string.** Not an error, not the literal text: a missing credential reaches the server as an empty value. The page documents expansion nowhere else, so the `$KNOWLEDGE_BASE_TOKEN` in the committed remote entry's `headers` relies on behavior the page does not describe.
 
-`snippets/config_files.py` reads the six committed files with a plain `json.load` and prints what each one actually uses. The Gemini CLI rows:
+[`config_files.py`](codebox) reads the six committed files with a plain `json.load` and prints what each one actually uses. The Gemini CLI rows:
 
 ```text
 Gemini CLI (gemini-settings.json): top-level key 'mcpServers'
@@ -246,19 +246,19 @@ Project-scoped files are the useful ones for a team. Commit `.mcp.json`, `.curso
 }
 ```
 
-`uv --directory <path> run` is what makes this survive a host that launches the server from an arbitrary working directory: `uv` resolves the project and its virtual environment from the path given, not from the current directory. `snippets/config_files.py` checks that every stdio entry in [`clients/`](../../code/23-knowledge-base/clients/) is that command with a different wrapper around it, and all six are.
+`uv --directory <path> run` is what makes this survive a host that launches the server from an arbitrary working directory: `uv` resolves the project and its virtual environment from the path given, not from the current directory. [`config_files.py`](codebox) checks that every stdio entry in `clients/` is that command with a different wrapper around it, and all six are.
 
 Every hard-coded path in those files is a placeholder like `/absolute/path/to/23-knowledge-base`, to be replaced with a real absolute path. The Cursor and VS Code files use `${workspaceFolder}` instead, which the host expands, and the Claude Code file uses `${KNOWLEDGE_BASE_DIR:-...}` with the placeholder as its default. Relative paths fail because a host's working directory is rarely the one the author assumed, and the Claude Desktop guide's troubleshooting asks for absolute paths.
 
 ### One deliberate omission
 
-None of the six committed files contains a `//` comment, so each parses with a plain `json.load`, as the snippet's first line confirms, and an entry pastes from one into another without surprise. The locations live in the project README instead.
+None of the six committed files contains a `//` comment, so each parses with a plain `json.load`, as the snippet's first line confirms, and an entry pastes from one into another without surprise. The locations are in the table above instead.
 
 ## 4. Local against remote, from one process
 
-The same code serves both transports. [Post 04](../04-transports/index.md) explained the choice; here is what it costs, which is one command-line flag:
+The same code serves both transports. [Post 04](mcp-004) explained the choice; here is what it costs, which is one command-line flag:
 
-```bash
+```bash lesson
 uv run python -m knowledge_base           # stdio, what a desktop host spawns
 uv run python -m knowledge_base --http    # Streamable HTTP on 127.0.0.1:8000/mcp
 ```
@@ -267,7 +267,7 @@ uv run python -m knowledge_base --http    # Streamable HTTP on 127.0.0.1:8000/mc
 
 *The same code, the same tools, the same schemas. Only who owns the process changes.*
 
-Under stdio each host spawns its own copy: six hosts, six processes, six copies of the index. Over Streamable HTTP one process serves them all, the only shape that makes sense once the corpus is large or lives behind credentials. `snippets/both_transports.py` runs the project's own Python client against both and compares the output byte for byte:
+Under stdio each host spawns its own copy: six hosts, six processes, six copies of the index. Over Streamable HTTP one process serves them all, the only shape that makes sense once the corpus is large or lives behind credentials. [`both_transports.py`](codebox) runs the project's own Python client against both and compares the output byte for byte:
 
 ```text
 == over Streamable HTTP (python -m knowledge_base --http --port <a free port>) ==
@@ -280,7 +280,7 @@ That is this post's central result in its smallest form: the same requests over 
 
 ### The trailing slash, measured
 
-**The path is `/mcp`, with no trailing slash.** The Streamable HTTP page requires a server to provide a single HTTP endpoint path, the MCP endpoint, and leaves the path to the server; `/mcp` is `streamable_http_path`'s default in the SDK, and it is the only path served. `snippets/http_paths.py` builds the same Starlette application that `--http` serves and sends it a hand-composed `tools/list` in process, with no socket:
+**The path is `/mcp`, with no trailing slash.** The [Streamable HTTP page](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http) requires a server to provide a single HTTP endpoint path, the MCP endpoint, and leaves the path to the server; `/mcp` is `streamable_http_path`'s default in the SDK, and it is the only path served. [`http_paths.py`](codebox) builds the same Starlette application that `--http` serves and sends it a hand-composed `tools/list` in process, with no socket:
 
 ```text
 bound to 127.0.0.1 (the default):
@@ -317,15 +317,15 @@ bound to 127.0.0.1, transport_security allows kb.example.com:
   POST /mcp, Host: 127.0.0.1:8000    -> 421  Invalid Host header
 ```
 
-Two consequences follow. First, `--host 0.0.0.0` makes the server reachable from the whole network **and** switches both checks off, so a request with a foreign `Origin` is served; the Streamable HTTP page says servers must validate `Origin` on all incoming connections and, running locally, should bind only to `127.0.0.1`. This server is read-only, but "read-only" and "safe to publish" are different claims, and [post 19](../19-security/index.md) is about the gap between them. Second, an explicit `allowed_hosts` list replaces the loopback defaults rather than adding to them, so a configuration that names the public hostname must name `127.0.0.1:8000` as well if anything still connects locally.
+Two consequences follow. First, `--host 0.0.0.0` makes the server reachable from the whole network **and** switches both checks off, so a request with a foreign `Origin` is served; the Streamable HTTP page says servers must validate `Origin` on all incoming connections and, running locally, should bind only to `127.0.0.1`. This server is read-only, but "read-only" and "safe to publish" are different claims, and [post 19](mcp-019) is about the gap between them. Second, an explicit `allowed_hosts` list replaces the loopback defaults rather than adding to them, so a configuration that names the public hostname must name `127.0.0.1:8000` as well if anything still connects locally.
 
 ## 5. The seventh client, which has no configuration file
 
-[`clients/programmatic_client.py`](../../code/23-knowledge-base/clients/programmatic_client.py) is the client to reach for in continuous integration, in a chat bot, or in a batch job. It is also the fastest way to find out whether a server works at all, before debugging a desktop application.
+[`programmatic_client.py`](codebox) is the client to reach for in continuous integration, in a chat bot, or in a batch job. It is also the fastest way to find out whether a server works at all, before debugging a desktop application.
 
 Three things in it correct a widely copied older version.
 
-**One `Client`, not a `ClientSession` plus a manual `initialize()`.** In SDK 2.x, `mcp.Client` is the whole client: transport, request correlation, and the multi round-trip retry loop. There is no `initialize` to call, because revision 2026-07-28 removed it, as [post 03](../03-wire-protocol/index.md) shows on the wire.
+**One `Client`, not a `ClientSession` plus a manual `initialize()`.** In SDK 2.x, `mcp.Client` is the whole client: transport, request correlation, and the multi round-trip retry loop. There is no `initialize` to call, because revision 2026-07-28 removed it, as [post 03](mcp-003) shows on the wire.
 
 **`streamable_http_client(url)` is a transport, not a set of streams to unpack.** The version 1 helper was `streamablehttp_client()`, and it yielded a third value, a `get_session_id` callback, beside the two streams, and the third value was easy to drop when unpacking. The replacement yields a `TransportStreams` 2-tuple, and the right thing to do with it is not to unpack it at all. The project's `http_transport(url)` returns `streamable_http_client(url)` unchanged, and `main()` in the same file hands either transport straight to `Client`:
 
@@ -358,9 +358,9 @@ The body of the script is capability probing, which is what a careful host does.
             print(f"  {resource.uri}")
 ```
 
-An `MCPServer` that registers no resources answers `resources/list` with an empty list: `snippets/server_surface.py` builds a one-tool server and prints `resources/list -> []`. The `except` branch is for the other case, which the Base protocol page maps to `-32601` (Method not found), with HTTP status `404` on Streamable HTTP.
+An `MCPServer` that registers no resources answers `resources/list` with an empty list: [`server_surface.py`](codebox) builds a one-tool server and prints `resources/list -> []`. The `except` branch is for the other case, which the Base protocol page maps to `-32601` (Method not found), with HTTP status `404` on Streamable HTTP.
 
-Over stdio the script spawns the server exactly as a desktop host would. Its first line, as `snippets/both_transports.py` prints it, is `connected to: knowledge-base ` with a trailing space, the empty version string of section 2. Then comes the question the handbook should answer:
+Over stdio the script spawns the server exactly as a desktop host would. Its first line, as [`both_transports.py`](codebox) prints it, is `connected to: knowledge-base ` with a trailing space, the empty version string of section 2. Then comes the question the handbook should answer:
 
 ```text
 search_docs("what do I do when the reconciler falls behind") -> 5 match(es)
@@ -391,7 +391,7 @@ Hosts differ in which primitives they read. Zed's documentation, for one, says i
 | `resources.py` | common | a menu of attachable documents |
 | `prompts.py` | patchy | three slash-command shortcuts |
 
-Every resource maps to a tool call that reaches the same text. `snippets/server_surface.py` checks each one:
+Every resource maps to a tool call that reaches the same text. [`server_surface.py`](codebox) checks each one:
 
 ```text
 every resource against the tool that covers it:
@@ -415,7 +415,7 @@ And every prompt is a shortcut for a sequence of tool calls the model could have
 
 ### The two tests that make this a claim instead of a hope
 
-A table in a docstring rots. A test does not. `test_every_resource_is_reachable_through_a_tool` in [`tests/test_server.py`](../../code/23-knowledge-base/tests/test_server.py) opens an in-memory client, reads every resource `resources/list` returns into `via_resource`, and ends:
+A table in a docstring rots. A test does not. `test_every_resource_is_reachable_through_a_tool` in [`test_server.py`](codebox) opens an in-memory client, reads every resource `resources/list` returns into `via_resource`, and ends:
 
 ```python
             slug = uri.rsplit("/", 1)[-1]
@@ -429,7 +429,7 @@ For every document URI it asserts that a tool call returns **identical** text. N
 
 The second test, `test_a_tools_only_client_can_still_answer_a_real_question`, answers a real handbook question (what to do after leaking a secret) using nothing but `tools/list` and `tools/call`, which is what the server looks like to the least capable host.
 
-Every test in that file opens its client with `async with` inside the test body, never from a yield fixture; section 4 of [post 12](../12-testing-and-debugging/index.md) shows why.
+Every test in that file opens its client with `async with` inside the test body, never from a yield fixture; section 4 of [post 12](mcp-012) shows why.
 
 ### The rule, stated once
 
@@ -455,23 +455,15 @@ Each step rules out a class of problem before the next can be confused by it.
 
 **When only one host will ever use it.** A server written for one host can use that host's specific features without apology.
 
-**When the capability genuinely requires a primitive some hosts lack.** A server whose entire point is an interactive interface cannot degrade to tools, and should not pretend to. [Post 24](../24-mcp-apps-and-frontier/index.md) is about that case, and about the extension that addresses it.
+**When the capability genuinely requires a primitive some hosts lack.** A server whose entire point is an interactive interface cannot degrade to tools, and should not pretend to. [Post 24](mcp-024) is about that case, and about the extension that addresses it.
 
 **When the corpus is large.** An in-memory BM25 index suits five documents. Over fifty thousand the interesting problems move to the retrieval layer, where MCP has no opinion at all.
 
-**When the data is per-user.** This server serves the same corpus to everyone, which is why it needs no authorization; the `Authorization` headers in the committed remote entries show where a token goes, and the server checks none. The moment the answer depends on who is asking, [post 20](../20-authorization/index.md) comes first.
+**When the data is per-user.** This server serves the same corpus to everyone, which is why it needs no authorization; the `Authorization` headers in the committed remote entries show where a token goes, and the server checks none. The moment the answer depends on who is asking, [post 20](mcp-020) comes first.
 
 ## 9. Make it run: the project, the clients, and the scripts behind this post
 
-The project is the post's code, and its suite needs no network and no host. From inside `code/23-knowledge-base/`:
-
-```bash
-uv sync --extra dev                                    # once: the environment, with the test tools
-uv run --extra dev pytest                              # 51 passed
-uv run python clients/programmatic_client.py           # the seventh client, over stdio
-uv run python -m knowledge_base --http                 # terminal 1: the server over Streamable HTTP
-uv run python clients/programmatic_client.py --http    # terminal 2: the same client over HTTP
-```
+The project is the post's code, in the [code panel](codebox), and its 51 tests need no network and no host. Its [`programmatic_client.py`](codebox) is the seventh client, over stdio, or with `--http` against the server started with the same flag.
 
 ```text
 tests\test_index.py .......................                              [ 45%]
@@ -481,17 +473,15 @@ tests\test_server.py ............................                        [100%]
 
 The count is the result; the seconds vary by machine. The project pins `mcp[cli]==2.3.0` exactly and depends on nothing else; the `dev` extra adds only the test tools.
 
-Five scripts under `snippets/` produce every transcript quoted in this post. Each runs from the series root, whose environment pins the same SDK, with no arguments in a few seconds, and imports the package from the project's `src/` (and, for `both_transports.py`, the client from `clients/`). None needs a host or the network, and each stops whatever it started before it exits.
+Five scripts under `snippets/` produce every transcript quoted in this post. Each runs with no arguments in a few seconds, in an environment that pins the same SDK, and imports the package from the project's `src/` (and, for [`both_transports.py`](codebox), the client from `clients/`). None needs a host or the network, and each stops whatever it started before it exits.
 
-```bash
-uv run python posts/23-multi-client/snippets/heading_boost.py     # section 2: corpus size and the three rankings
-uv run python posts/23-multi-client/snippets/server_surface.py    # sections 1, 2, 5 and 6: tools, identity, the mapping, errors
-uv run python posts/23-multi-client/snippets/config_files.py      # section 3: what the six committed files contain
-uv run python posts/23-multi-client/snippets/http_paths.py        # section 4: the trailing slash, Host and Origin, in process
-uv run python posts/23-multi-client/snippets/both_transports.py   # sections 4, 5, 7 and 10: the client over stdio and HTTP
-```
+- [`heading_boost.py`](codebox): section 2: corpus size and the three rankings.
+- [`server_surface.py`](codebox): sections 1, 2, 5 and 6: tools, identity, the mapping, errors.
+- [`config_files.py`](codebox): section 3: what the six committed files contain.
+- [`http_paths.py`](codebox): section 4: the trailing slash, Host and Origin, in process.
+- [`both_transports.py`](codebox): sections 4, 5, 7 and 10: the client over stdio and HTTP.
 
-`both_transports.py` is the only one that opens a port: it starts `python -m knowledge_base --http` on a free loopback port, runs the probe against it, and stops it. `http_paths.py` speaks to the application over an ASGI (Asynchronous Server Gateway Interface) transport and binds nothing.
+[`both_transports.py`](codebox) is the only one that opens a port: it starts `python -m knowledge_base --http` on a free loopback port, runs the probe against it, and stops it. [`http_paths.py`](codebox) speaks to the application over an ASGI (Asynchronous Server Gateway Interface) transport and binds nothing.
 
 Nothing here can run a desktop host, so the lab's last step is the reader's: connect the server from at least two of the six hosts with the committed files, ask the section 7 question in each, and compare the answers with the transcript above.
 
@@ -520,24 +510,22 @@ The failures readers actually hit, in the order the steps of section 7 would exp
 
 1. **Assuming the configuration key is the same everywhere.** It is `mcpServers` for four of the six hosts here, `servers` for VS Code's own file, and `context_servers` for Zed, and the wrong key leaves the host with no server to start and no documented error to read.
 2. **Putting a Streamable HTTP URL under Gemini CLI's `url` key.** There is no `type` field to correct it: `url` means SSE, `httpUrl` means Streamable HTTP, and the file looks correct either way.
-3. **Adding a remote server to `claude_desktop_config.json` as `{"url": ...}`.** That file is for servers Claude Desktop launches; remote servers are Custom Connectors, added under Settings, Connectors.
+3. **Adding a remote server to [`claude_desktop_config.json`](codebox) as `{"url": ...}`.** That file is for servers Claude Desktop launches; remote servers are Custom Connectors, added under Settings, Connectors.
 4. **Writing the endpoint with a trailing slash.** `POST /mcp/` returns `307`, not `404`; the SDK's client follows it and pays a second request per message, and a client that does not follow redirects gets no result.
 5. **Binding to `0.0.0.0` to get past a `421`.** It does make the `421` go away, by switching off the `Host` and `Origin` checks altogether; name the public host in `transport_security` instead.
 6. **Making a resource or a prompt load-bearing.** If the only way to reach some content is a primitive half the hosts ignore, the server silently does less on those hosts; put the capability in a tool and assert the mapping with a test.
 
 ## Further reading
 
-- Specification, *"Transports"* and *"Transports: Streamable HTTP"*, revision 2026-07-28. The single MCP endpoint, the `Origin` rule, and the loopback binding advice behind section 4. <https://modelcontextprotocol.io/specification/2026-07-28/basic/transports>
+- Specification, [*"Transports"*](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports) and *"Transports: Streamable HTTP"*, revision 2026-07-28. The single MCP endpoint, the `Origin` rule, and the loopback binding advice behind section 4.
 - Each host's own configuration documentation: Claude Desktop, Claude Code, Cursor, the VS Code MCP configuration reference, the Gemini CLI MCP server page, and the Zed MCP page. Every row of the tables in section 3 comes from one of these, and they are the pages to re-check when a host changes, because none of this is specified anywhere central.
-- MCP documentation, *"Connect to local MCP servers"* and *"Connect to remote MCP Servers"*. The Claude Desktop file locations, logs and restart instruction, and the Custom Connector steps. <https://modelcontextprotocol.io/docs/2026-07-28/develop/connect-local-servers>
-- Extension Support Matrix. The one cross-host support table on the MCP site, maintained by the community through pull requests; it tracks extensions rather than core primitives. <https://modelcontextprotocol.io/extensions/client-matrix>
+- MCP documentation, [*"Connect to local MCP servers"*](https://modelcontextprotocol.io/docs/2026-07-28/develop/connect-local-servers) and *"Connect to remote MCP Servers"*. The Claude Desktop file locations, logs and restart instruction, and the Custom Connector steps.
+- [Extension Support Matrix](https://modelcontextprotocol.io/extensions/client-matrix). The one cross-host support table on the MCP site, maintained by the community through pull requests; it tracks extensions rather than core primitives.
 - Robertson, S. and Zaragoza, H., *"The Probabilistic Relevance Framework: BM25 and Beyond"* (2009). The `k1` and `b` parameters in section 2, and why length normalization does what it does.
-- MCP Python SDK, release 2.3.0. `MCPServer`, `streamable_http_app()`, `TransportSecuritySettings`, and the `Client` every script and test here uses. <https://github.com/modelcontextprotocol/python-sdk>
-- [code/23-knowledge-base/](../../code/23-knowledge-base/). The complete project, with the six configuration files and the suite run in section 9.
-
-Full citations are in [REFERENCES.md](../../REFERENCES.md).
+- [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk), release 2.3.0. `MCPServer`, `streamable_http_app()`, `TransportSecuritySettings`, and the `Client` every script and test here uses.
+- The complete project, in the [code panel](codebox), with the six configuration files and the suite run in section 9.
 
 ## What to read next
 
-- **[Post 24 - MCP Apps, extensions, and where the protocol goes next](../24-mcp-apps-and-frontier/index.md):** the closing post, where everything new arrives as an extension and the first official one lets a server ship an interface, the one case where degrading to tools is not enough.
-- **[Post 07 - Resources and prompts: the primitives that are not tools](../07-resources-and-prompts/index.md):** the two primitives this post treats as additive, what each is for, and why a host may present them or ignore them.
+- **[Post 24 - MCP Apps, extensions, and where the protocol goes next](mcp-024):** the closing post, where everything new arrives as an extension and the first official one lets a server ship an interface, the one case where degrading to tools is not enough.
+- **[Post 07 - Resources and prompts: the primitives that are not tools](mcp-007):** the two primitives this post treats as additive, what each is for, and why a host may present them or ignore them.

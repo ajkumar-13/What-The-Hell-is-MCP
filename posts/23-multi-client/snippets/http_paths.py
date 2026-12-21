@@ -1,8 +1,5 @@
 """Post 23, section 4: the knowledge base over Streamable HTTP, in process.
 
-Run from the series root:
-    uv run python posts/23-multi-client/snippets/http_paths.py
-
 Builds the knowledge base's Starlette application with the SDK's
 `streamable_http_app()` (what `python -m knowledge_base --http` serves) and
 speaks to it over `httpx2.ASGITransport`, so no socket is opened and no port is
@@ -19,9 +16,9 @@ import logging
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "code" / "23-knowledge-base" / "src"))
+sys.path.insert(0, str(ROOT / "posts" / "23-multi-client" / "snippets" / "project" / "knowledge-base" / "src"))
 
 logging.disable(logging.WARNING)  # the package and the SDK log at INFO on stderr
 
