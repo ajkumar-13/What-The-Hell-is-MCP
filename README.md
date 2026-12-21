@@ -18,63 +18,63 @@ Every code sample is Python. The protocol itself is language-neutral, and the wi
 
 After this part a reader can state the $N \times M$ argument, assign any responsibility to the host, the client, or the server, write a valid MCP request by hand with nothing but an HTTP client, and choose a transport from the shape of a deployment.
 
-1. [01 - What MCP is, and the problem it solves](posts/01-what-is-mcp/index.md)
-2. [02 - The architecture: hosts, clients, and servers](posts/02-architecture/index.md)
-3. [03 - The wire protocol: JSON-RPC, discovery, and the stateless model](posts/03-wire-protocol/index.md)
-4. [04 - Transports: stdio and Streamable HTTP](posts/04-transports/index.md)
+1. [01 - What MCP is, and the problem it solves](mcp-001)
+2. [02 - The architecture: hosts, clients, and servers](mcp-002)
+3. [03 - The wire protocol: JSON-RPC, discovery, and the stateless model](mcp-003)
+4. [04 - Transports: stdio and Streamable HTTP](mcp-004)
 
 ### Part II - Building servers
 
 After this part a reader has a running server with tools, a templated resource, a prompt, a completion handler, an elicitation-gated tool, and a long-running task, and can say which primitive a given piece of data belongs behind.
 
-5. [05 - Your first MCP server](posts/05-first-server/index.md)
-6. [06 - Tools in depth: schemas, structured output, and annotations](posts/06-tools-in-depth/index.md)
-7. [07 - Resources and prompts: the primitives that are not tools](posts/07-resources-and-prompts/index.md)
-8. [08 - Elicitation and MRTR: asking the user mid-call](posts/08-elicitation-and-mrtr/index.md)
-9. [09 - Tasks: work that outlives a single request](posts/09-tasks/index.md)
+5. [05 - Your first MCP server](mcp-005)
+6. [06 - Tools in depth: schemas, structured output, and annotations](mcp-006)
+7. [07 - Resources and prompts: the primitives that are not tools](mcp-007)
+8. [08 - Elicitation and MRTR: asking the user mid-call](mcp-008)
+9. [09 - Tasks: work that outlives a single request](mcp-009)
 
 ### Part III - Clients, hosts, and testing
 
 After this part a reader has written a client and a permission-gated multi-server host and can test any server in memory with no subprocess and no human.
 
-10. [10 - Building your own MCP client](posts/10-mcp-client/index.md)
-11. [11 - Building a host: the tool loop, many servers, and permissions](posts/11-building-a-host/index.md)
-12. [12 - Testing and debugging MCP](posts/12-testing-and-debugging/index.md)
+10. [10 - Building your own MCP client](mcp-010)
+11. [11 - Building a host: the tool loop, many servers, and permissions](mcp-011)
+12. [12 - Testing and debugging MCP](mcp-012)
 
 ### Part IV - Projects
 
 After this part a reader has built three projects whose refusals, approvals, and byte counts are checked by committed tests, and can put a human on the critical path of a mutation in a parameter the model cannot forge.
 
-13. [13 - Project 1: A secure database analyst](posts/13-database-analyst/index.md)
-14. [14 - Project 1: Writes, transactions, and an audit trail](posts/14-database-writes/index.md)
-15. [15 - Project 2: A DevOps first responder](posts/15-devops-responder/index.md)
-16. [16 - Project 2: Safe remediation with approval](posts/16-devops-remediation/index.md)
-17. [17 - Project 3: A deep research browser](posts/17-research-browser/index.md)
-18. [18 - Project 3: Server-side model calls and multi-page research](posts/18-server-side-models/index.md)
+13. [13 - Project 1: A secure database analyst](mcp-013)
+14. [14 - Project 1: Writes, transactions, and an audit trail](mcp-014)
+15. [15 - Project 2: A DevOps first responder](mcp-015)
+16. [16 - Project 2: Safe remediation with approval](mcp-016)
+17. [17 - Project 3: A deep research browser](mcp-017)
+18. [18 - Project 3: Server-side model calls and multi-page research](mcp-018)
 
 ### Part V - Production
 
 After this part a reader can name every attack class by where it crosses the trust boundary, validate a token for an audience that is the server itself, containerize a server behind a round-robin load balancer, and publish it to the registry.
 
-19. [19 - Security: the attacks the protocol does not stop](posts/19-security/index.md)
-20. [20 - Authorization: OAuth 2.1 for MCP servers](posts/20-authorization/index.md)
-21. [21 - Deploying to production: containers, scaling, and observability](posts/21-deploying/index.md)
-22. [22 - Publishing: the registry, server.json, and MCPB bundles](posts/22-publishing/index.md)
+19. [19 - Security: the attacks the protocol does not stop](mcp-019)
+20. [20 - Authorization: OAuth 2.1 for MCP servers](mcp-020)
+21. [21 - Deploying to production: containers, scaling, and observability](mcp-021)
+22. [22 - Publishing: the registry, server.json, and MCPB bundles](mcp-022)
 
 ### Part VI - Interoperability and the frontier
 
 After this part a reader can configure the same server in six hosts, declare and degrade any extension, ship a tool that returns an interface, and take a change through the Specification Enhancement Proposal process.
 
-23. [23 - Project 4: One server, every client](posts/23-multi-client/index.md)
-24. [24 - MCP Apps, extensions, and where the protocol goes next](posts/24-mcp-apps-and-frontier/index.md)
+23. [23 - Project 4: One server, every client](mcp-023)
+24. [24 - MCP Apps, extensions, and where the protocol goes next](mcp-024)
 
 ## Where to start
 
 A reader who has never built an MCP server starts at Post 01, which gets a published server running in a host the reader already uses, before any theory. From there the reader can take Part I in order, or go straight to Post 05, write a server, and come back for the wire format later.
 
-A reader who already builds servers against an older revision and wants only what changed in 2026-07-28 reads three posts: [Post 03](posts/03-wire-protocol/index.md) for the stateless model, [Post 08](posts/08-elicitation-and-mrtr/index.md) for what replaced the server-to-client channel, and [Post 09](posts/09-tasks/index.md) for long-running work and the extension model.
+A reader who already builds servers against an older revision and wants only what changed in 2026-07-28 reads three posts: [Post 03](mcp-003) for the stateless model, [Post 08](mcp-008) for what replaced the server-to-client channel, and [Post 09](mcp-009) for long-running work and the extension model.
 
-A reader about to ship a server to other people reads [Post 19](posts/19-security/index.md) first. It is the post most likely to change what gets built. A reader with ten minutes reads the [cheatsheet](CHEATSHEET.md).
+A reader about to ship a server to other people reads [Post 19](mcp-019) first. It is the post most likely to change what gets built.
 
 ## Before starting
 
@@ -94,63 +94,27 @@ Each post opens with a short summary, the prerequisites, and what the reader wil
 ## What is measured
 
 - Every transcript in a post was produced against `mcp==2.3.0`, and every claim about the protocol cites the specification page that supports it.
-- Every project ships a test suite that runs in memory, with no subprocess, socket, database, cluster, or browser. Run with `uv run --extra dev pytest` in each project directory: `code/05-first-server/` passes 22 tests, `code/10-mcp-client/` 68, `code/13-postgres-analyst/` 85 (with 12 more that run only against a live PostgreSQL), `code/15-devops-responder/` 78, `code/17-research-browser/` 75 (with one more that needs the optional model-provider extra), `code/20-auth/` 21, `code/23-knowledge-base/` 51, and `code/24-mcp-app/` 11.
+- Every project ships a test suite that runs in memory, with no subprocess, socket, database, cluster, or browser: the first server passes 22 tests, the client and host 68, the database analyst 89 (with 12 more that run only against a live PostgreSQL), the DevOps responder 78, the research browser 75 (with one more that needs the optional model-provider extra), the authorization server 22, the knowledge base 51, and the Apps server 11.
 - Where a post quotes a number, it names the script or the test suite that produces it. Wall-clock durations vary by machine and are given as examples, not as results.
 
 ## The code
 
-There is no library to install: each project is a self-contained `uv` project under [code/](code/), and the posts that extend a project (Posts 06 to 09 on the first server, and the second halves of the projects) do so in the same directory, so the code at the end of a part is the code the posts describe.
+There is no library to install. Every script a post names opens in that post's code panel: press Run and it prints the transcript the post quotes. Each project is a self-contained `uv` project in the post that starts it, and the posts that extend it show the same project in their own code panel, so the code at the end of a part is the code the posts describe.
 
-```text
-posts/NN-slug/   the post (index.md), its figures, and the scripts it runs (snippets/)
-code/            the projects, each with its own README, pyproject.toml, uv.lock, and tests
-poster/          the one-page reference sheet
-```
-
-| Directory | What it is | Posts |
+| Project | What it is | Posts |
 |---|---|---|
-| [code/05-first-server/](code/05-first-server/) | the system-information server | 05 to 09, 12, 21, 22 |
-| [code/10-mcp-client/](code/10-mcp-client/) | the client and the multi-server host | 10 to 12 |
-| [code/13-postgres-analyst/](code/13-postgres-analyst/) | Project 1, the database analyst | 13, 14 |
-| [code/15-devops-responder/](code/15-devops-responder/) | Project 2, the DevOps first responder | 15, 16 |
-| [code/17-research-browser/](code/17-research-browser/) | Project 3, the research browser | 17, 18 |
-| [code/20-auth/](code/20-auth/) | the OAuth 2.1 resource server | 20 |
-| [code/21-deploy/](code/21-deploy/) | container configuration for the first server, with no second copy of it | 21 |
-| [code/23-knowledge-base/](code/23-knowledge-base/) | Project 4, one server for every host | 23 |
-| [code/24-mcp-app/](code/24-mcp-app/) | a tool that returns an MCP Apps interface | 24 |
-
-To run a project and its tests:
-
-```bash
-cd code/05-first-server
-uv sync --extra dev
-uv run python -m system_info              # stdio, what a desktop host spawns
-uv run pytest
-```
-
-The scripts under a post's `snippets/` run from the series root in the root environment (`pyproject.toml` and `uv.lock` at the root, which pin the same SDK):
-
-```bash
-uv run python posts/03-wire-protocol/snippets/raw_discover.py
-```
+| First server | the system-information server | [05](mcp-005) to [09](mcp-009), [12](mcp-012), [21](mcp-021), [22](mcp-022) |
+| Client and host | the client and the multi-server host | [10](mcp-010) to [12](mcp-012) |
+| Database analyst | Project 1 | [13](mcp-013), [14](mcp-014) |
+| DevOps responder | Project 2 | [15](mcp-015), [16](mcp-016) |
+| Research browser | Project 3 | [17](mcp-017), [18](mcp-018) |
+| Authorization | the OAuth 2.1 resource server and a toy authorization server | [20](mcp-020) |
+| Deployment | container configuration for the first server, with no second copy of it | [21](mcp-021) |
+| Knowledge base | Project 4, one server for every host | [23](mcp-023) |
+| Apps | a tool that returns an MCP Apps interface | [24](mcp-024) |
 
 Everything runs on a laptop. A stdio server writes nothing to standard output except protocol messages; every project logs to standard error.
 
-## Reference pages
-
-- [Glossary](GLOSSARY.md): every term the series uses, including the ones a reader will meet only in older code.
-- [Cheatsheet](CHEATSHEET.md): one printable page with the method table, the `_meta` keys, the MRTR loop, the error codes, the SDK changes, the host configuration matrix, and a security checklist.
-- [Notation guide](notation_guide.md): the names, typography, and spelling the posts use.
-- [References](REFERENCES.md): every specification page, proposal, paper, and piece of documentation the posts cite.
-
 ## The poster
 
-[poster/one-page-of-mcp.svg](poster/one-page-of-mcp.svg) puts the whole protocol on one canvas, in eight panels: the three roles, the three primitives and who triggers each, the shape of a self-describing request, every method including what this revision removed, the MRTR loop, the split between protocol errors and tool execution errors, the two transports, and a security checklist.
-
-## Corrections and feedback
-
-This repository is the published source of the series and is maintained by its author. It does not take pull requests or issues. The protocol is young and its documentation moves, so a dead link or a stale claim is a real bug: corrections and suggestions go through the series website.
-
-## License
-
-Prose, questions, and figures are licensed under CC BY 4.0. Code is licensed under MIT. See [LICENSE](LICENSE).
+[The poster](poster/one-page-of-mcp.svg) puts the whole protocol on one canvas, in eight panels: the three roles, the three primitives and who triggers each, the shape of a self-describing request, every method including what this revision removed, the MRTR loop, the split between protocol errors and tool execution errors, the two transports, and a security checklist.

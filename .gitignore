@@ -15,7 +15,7 @@ env/
 # what makes a clone reproducible months later.
 
 # The shared requestState key the deployment post's compose file mounts; generated locally, never committed.
-code/21-deploy/request_state.key
+posts/21-deploying/snippets/project/deploy/request_state.key
 
 # IDE
 .vscode/
@@ -66,10 +66,10 @@ poster/*
 posts/*/diagrams/excalidraw/
 
 # Authoring material (series-standard Section 3.1): kept on the author's machine, not published.
-# The website reads posts/, code/, series.yaml, the root environment (pyproject.toml, uv.lock)
-# and the root reference pages only. assets/ holds the design tokens and the Excalidraw generator.
+# The website reads posts/, projects/, series.yaml, the root environment (pyproject.toml, uv.lock),
+# poster/*.svg, README.md and SETUP.md only. assets/ holds the design tokens and the Excalidraw generator.
 /plan.md
-/CONTRIBUTING.md
+/notation_guide.md
 /verify/
 /tools/
 /templates/

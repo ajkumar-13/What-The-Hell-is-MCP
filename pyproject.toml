@@ -20,6 +20,10 @@ dependencies = [
     "beautifulsoup4==4.15.0",
     "pyjwt==2.13.0",
     "tzdata==2026.3",
+    # imported by scripts that load a project's tests/conftest.py (posts 12 and 15 to 18), so the
+    # environment that runs the scripts carries them, not only the dev extra
+    "pytest>=8.0.0",
+    "pytest-asyncio>=0.24.0",
 ]
 
 [project.optional-dependencies]
