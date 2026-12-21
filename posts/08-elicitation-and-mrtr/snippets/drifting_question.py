@@ -1,8 +1,5 @@
 """Post 08, section 10: a question that changes between rounds never converges.
 
-Run from the series root:
-    uv run python posts/08-elicitation-and-mrtr/snippets/drifting_question.py
-
 Two throwaway tools ask the same confirmation. The steady one builds its
 message from the tool's arguments only. The drifting one adds a counter that
 moves every time the resolver runs, standing in for a timestamp or a live

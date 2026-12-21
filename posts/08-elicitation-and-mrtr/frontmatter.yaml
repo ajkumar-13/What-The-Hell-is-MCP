@@ -22,3 +22,4 @@ outcomes:
   - id: o4
     text: "Protect requestState correctly on a server that runs more than one worker."
 recommended: [mcp-003]
+code_from: [mcp-005]

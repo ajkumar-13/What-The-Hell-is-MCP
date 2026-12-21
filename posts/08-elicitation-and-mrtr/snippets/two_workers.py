@@ -1,7 +1,8 @@
 """Post 08, section 5: requestState across workers, with and without a shared key.
 
-    uv run python posts/08-elicitation-and-mrtr/snippets/two_workers.py
-    uv run python posts/08-elicitation-and-mrtr/snippets/two_workers.py --serve --port 8000 --key ephemeral
+Arguments:
+    (none)                               the client, which starts and drives three workers
+    --serve --port 8000 --key ephemeral  one worker, by hand
 
 With no arguments the file starts itself three times as a Streamable HTTP
 worker on free loopback ports: workers A and B are given the same 32-byte key,

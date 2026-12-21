@@ -67,7 +67,7 @@
         "accept"
       ],
       "status": "reviewed",
-      "updated": "2026-10-08",
+      "updated": "2026-12-21",
       "prompt": "The host shows the `terminate_process` confirmation form. The user leaves the `confirm` checkbox unchecked and clicks Submit. What does the server receive in `inputResponses`?",
       "select": "single",
       "options": [
@@ -96,7 +96,7 @@
           "feedback": "`confirm` is required to be present, not to be true; an unchecked box is the value `false`, and the client retries with it."
         }
       ],
-      "explanation": "Section 8 separates the action from the answer. `action: \"accept\"` says the user submitted; the boolean inside `content` carries the yes or no. The second row of `snippets/four_outcomes.py` is exactly this case and prints `Not terminated. The user answered no for process 999999.`",
+      "explanation": "Section 8 separates the action from the answer. `action: \"accept\"` says the user submitted; the boolean inside `content` carries the yes or no. The second row of `four_outcomes.py` is exactly this case and prints `Not terminated. The user answered no for process 999999.`",
       "hints": [
         "Separate what the user did with the dialog from what they wrote in it."
       ]
@@ -116,7 +116,7 @@
         "load-balancing"
       ],
       "status": "reviewed",
-      "updated": "2026-10-08",
+      "updated": "2026-12-21",
       "prompt": "A server built with `MCPServer(\"fleet\")` and no `request_state_security` runs as three workers behind a round-robin load balancer. A call reaches worker 1 and gets `input_required`; the client's retry reaches worker 2. What does worker 2 answer?",
       "select": "single",
       "options": [
@@ -145,7 +145,7 @@
           "feedback": "Capabilities arrive in every request's `_meta`, the retry included, so no worker needs to have seen an earlier request."
         }
       ],
-      "explanation": "By default `MCPServer` seals `requestState` under a process-local key made at startup. Two workers have two keys, so state minted by one fails verification on the other; `snippets/two_workers.py` shows worker C, which keeps the default, answering `-32602` `Invalid or expired requestState` while worker B, which shares A's key, completes.",
+      "explanation": "By default `MCPServer` seals `requestState` under a process-local key made at startup. Two workers have two keys, so state minted by one fails verification on the other; `two_workers.py` shows worker C, which keeps the default, answering `-32602` `Invalid or expired requestState` while worker B, which shares A's key, completes.",
       "hints": [
         "Ask where the default sealing key comes from.",
         "Two processes started separately do not share anything generated at startup."
@@ -166,7 +166,7 @@
         "input-schema"
       ],
       "status": "reviewed",
-      "updated": "2026-10-08",
+      "updated": "2026-12-21",
       "prompt": "A tool is written as `def terminate_process(pid: int, approved: bool)` and returns early unless `approved` is true. Why does this not put a human in the loop?",
       "select": "single",
       "options": [
@@ -180,7 +180,7 @@
           "key": "b",
           "text": "Because the SDK drops boolean parameters from the schema, so `approved` is always false.",
           "correct": false,
-          "feedback": "The SDK publishes it: `snippets/naive_tools.py` prints `\"approved\": {\"title\": \"Approved\", \"type\": \"boolean\"}` and lists it as required."
+          "feedback": "The SDK publishes it: `naive_tools.py` prints `\"approved\": {\"title\": \"Approved\", \"type\": \"boolean\"}` and lists it as required."
         },
         {
           "key": "c",
@@ -452,7 +452,7 @@
         "sequence"
       ],
       "status": "reviewed",
-      "updated": "2026-10-08",
+      "updated": "2026-12-21",
       "prompt": "Put the steps of one elicitation round trip over Streamable HTTP in order.",
       "answer": [
         "a",
@@ -484,7 +484,7 @@
         }
       ],
       "partial_credit": true,
-      "explanation": "Request 1 is answered and closed by the `input_required` result; the user interaction happens off the wire; the retry is a new request with a new id carrying the answer and the state; and only then does the server run the tool body to a complete result. This is the sequence `snippets/mrtr_wire.py` prints as messages 1 to 4.",
+      "explanation": "Request 1 is answered and closed by the `input_required` result; the user interaction happens off the wire; the retry is a new request with a new id carrying the answer and the state; and only then does the server run the tool body to a complete result. This is the sequence `mrtr_wire.py` prints as messages 1 to 4.",
       "hints": [
         "The server never sends a request, so every server step is an answer to the step before it."
       ]
@@ -669,7 +669,7 @@
         "prompts"
       ],
       "status": "reviewed",
-      "updated": "2026-10-08",
+      "updated": "2026-12-21",
       "prompt": "An author moves the confirmation onto a prompt instead of a tool: `@mcp.prompt()` on `def confirm(pid: int, approval: Annotated[TerminateConfirmation, Resolve(_confirm_terminate)]) -> str`. Under `mcp==2.3.0`, what happens?",
       "select": "single",
       "options": [
@@ -689,7 +689,7 @@
           "key": "c",
           "text": "`approval` is published as an ordinary prompt argument, and getting the prompt without it fails with an internal error.",
           "correct": true,
-          "feedback": "Correct. `snippets/resolve_rules.py` prints the published arguments `['pid', 'approval']` and `MCPError -32603: Internal server error` for `prompts/get`."
+          "feedback": "Correct. `resolve_rules.py` prints the published arguments `['pid', 'approval']` and `MCPError -32603: Internal server error` for `prompts/get`."
         },
         {
           "key": "d",

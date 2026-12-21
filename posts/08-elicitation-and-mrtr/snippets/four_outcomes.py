@@ -1,9 +1,6 @@
 """Post 08, sections 8 and 10: the four answers a user can give, and how often the question is asked.
 
-Run from the series root:
-    uv run python posts/08-elicitation-and-mrtr/snippets/four_outcomes.py
-
-Imports the first-server project under code/05-first-server/ and calls
+Imports the first-server project under posts/05-first-server/snippets/project/first-server/ and calls
 terminate_process through an in-memory client whose elicitation callback plays
 the user: accept with confirm true, accept with confirm false, decline, and
 cancel. The client drives the MRTR retry itself. The process id is 999999,
@@ -18,9 +15,9 @@ import json
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "code" / "05-first-server" / "src"))
+sys.path.insert(0, str(ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"))
 
 from mcp import Client  # noqa: E402
 from mcp_types import ElicitResult  # noqa: E402

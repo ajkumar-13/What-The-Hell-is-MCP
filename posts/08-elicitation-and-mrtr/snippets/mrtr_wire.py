@@ -1,9 +1,6 @@
 """Post 08, sections 4 and 5: one MRTR round trip on the wire, composed by hand.
 
-Run from the series root:
-    uv run python posts/08-elicitation-and-mrtr/snippets/mrtr_wire.py
-
-Starts the first-server project (code/05-first-server/) as a Streamable HTTP
+Starts the first-server project (posts/05-first-server/snippets/project/first-server/) as a Streamable HTTP
 server on a free loopback port, then talks to it with nothing but httpx: a
 tools/call of terminate_process, the input_required result it gets back, the
 retry carrying the answer and the echoed requestState, and the complete result.
@@ -27,7 +24,7 @@ from pathlib import Path
 import httpx
 
 ROOT = Path(__file__).resolve().parents[3]
-PROJECT_SRC = ROOT / "code" / "05-first-server" / "src"
+PROJECT_SRC = ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"
 REVISION = "2026-07-28"
 PID = 999999
 

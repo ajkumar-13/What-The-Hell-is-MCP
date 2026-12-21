@@ -1,8 +1,5 @@
 """Post 08, section 1: two ways not to gate a destructive tool, and what each publishes.
 
-Run from the series root:
-    uv run python posts/08-elicitation-and-mrtr/snippets/naive_tools.py
-
 Registers the ungated tool and the tool with an approval flag on two
 throwaway servers and prints the input schema each one publishes in
 tools/list. Neither tool is ever called, so nothing is terminated.

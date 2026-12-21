@@ -1,9 +1,6 @@
 """Post 08, section 6: what the model sees of terminate_process.
 
-Run from the series root:
-    uv run python posts/08-elicitation-and-mrtr/snippets/published_schema.py
-
-Imports the first-server project under code/05-first-server/ and connects an
+Imports the first-server project under posts/05-first-server/snippets/project/first-server/ and connects an
 in-memory client to it, as the project's tests do. Prints the function's own
 parameters next to the inputSchema and annotations that tools/list publishes,
 so the missing approval parameter is visible rather than asserted.
@@ -18,9 +15,9 @@ import sys
 from importlib.metadata import version
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "code" / "05-first-server" / "src"))
+sys.path.insert(0, str(ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"))
 
 from mcp import Client  # noqa: E402
 

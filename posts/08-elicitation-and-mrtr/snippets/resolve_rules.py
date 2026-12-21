@@ -1,8 +1,5 @@
 """Post 08, sections 2, 6 and 9: the rules Resolve enforces, each one tried.
 
-Run from the series root:
-    uv run python posts/08-elicitation-and-mrtr/snippets/resolve_rules.py
-
 Registers deliberately wrong tools on throwaway MCPServer instances and prints
 the InvalidSignature each one raises at registration. Then it calls a few
 correct ones through an in-memory client and prints what happens: one resolver
