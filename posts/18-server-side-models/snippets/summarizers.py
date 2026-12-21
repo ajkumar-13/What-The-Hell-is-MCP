@@ -1,9 +1,6 @@
 """Post 18, sections 4, 5 and 6: the offline default, the opt-in provider, and an honest label.
 
-Run from the series root:
-    uv run python posts/18-server-side-models/snippets/summarizers.py
-
-Imports summarize.py of the research browser (code/17-research-browser/) in memory. It
+Imports summarize.py of the research browser (posts/17-research-browser/snippets/project/research-browser/) in memory. It
 prints which summarizer the environment selects in four configurations (the environments
 are dictionaries built here, so the real environment and any real key are never read),
 the extractive summary of a six-sentence text, why sentences are joined with a newline,
@@ -22,9 +19,9 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-PROJECT = ROOT / "code" / "17-research-browser"
+PROJECT = ROOT / "posts" / "17-research-browser" / "snippets" / "project" / "research-browser"
 sys.path[:0] = [str(PROJECT / "src"), str(PROJECT / "tests")]
 
 from conftest import read_fixture  # noqa: E402

@@ -22,3 +22,4 @@ outcomes:
   - id: o4
     text: "Run a bounded multi-page research pass whose every claim carries the page it came from."
 recommended: [mcp-008, mcp-009]
+code_from: [mcp-017]

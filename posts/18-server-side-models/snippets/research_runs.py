@@ -1,9 +1,6 @@
 """Post 18, sections 6, 7, 8 and 11: the two new tools, the research loop, its budget and its citations.
 
-Run from the series root:
-    uv run python posts/18-server-side-models/snippets/research_runs.py
-
-Imports the research browser (code/17-research-browser/) in memory and installs the
+Imports the research browser (posts/17-research-browser/snippets/project/research-browser/) in memory and installs the
 FixtureFetcher of its tests/conftest.py, so every page is one of the three committed
 HTML fixtures and nothing launches a browser or touches the network. Then, over an
 in-memory Client, it prints the published surface of summarize_page and research_urls,
@@ -20,9 +17,9 @@ import logging
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-PROJECT = ROOT / "code" / "17-research-browser"
+PROJECT = ROOT / "posts" / "17-research-browser" / "snippets" / "project" / "research-browser"
 sys.path[:0] = [str(PROJECT / "src"), str(PROJECT / "tests")]
 
 from conftest import ARTICLE_URL, MISSING_URL, PORTAL_URL, SPA_URL, FixtureFetcher  # noqa: E402

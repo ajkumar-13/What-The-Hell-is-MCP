@@ -2,7 +2,7 @@
 
 > **TL;DR.** Sampling, where a Model Context Protocol (MCP) server asked the host's model to generate text for it, is deprecated in revision 2026-07-28, and the server-to-client request channel that carried it is gone, so a server that needs a model now calls a provider directly and takes on three things the host used to carry: the bill, the consent, and the prompt. This post rebuilds the second half of the research browser around that shift, with a summarizer that works with no model at all, a result that always names the summarizer that actually ran, and a multi-page report in which a claim without a source cannot exist. Every frame, result and log line below, apart from the first edition's footer quoted in section 6, is printed by a script in `snippets/` against `mcp==2.3.0` and the project's committed fixtures, or by the project's own test suite; nothing here contacts a model provider.
 >
-> **Prerequisites:** [Post 17](../17-research-browser/index.md).
+> **Prerequisites:** [Post 17 - Project 3: A deep research browser](mcp-017).
 > **Safe to skip?** Skip it if the reader can already say what is left of sampling in revision 2026-07-28, build a component with an offline default and an opt-in paid path that reports which one ran, and bound a loop over model-supplied Uniform Resource Locators (URLs) so that its result says why it stopped.
 >
 > **After reading, you will be able to:**
@@ -20,7 +20,7 @@
 
 ## 1. The question: what changes when a server needs a model of its own?
 
-The browsing server of [post 17](../17-research-browser/index.md) turns a page into article text and reports the byte counts that prove the discard. On the article fixture that is 76,201 bytes of markup down to 4,126 bytes and 707 words. That is good, and it is not enough. About seven hundred words per page across five pages is still some three and a half thousand words of reading for a question that might be answered in three sentences.
+The browsing server of [post 17](mcp-017) turns a page into article text and reports the byte counts that prove the discard. On the article fixture that is 76,201 bytes of markup down to 4,126 bytes and 707 words. That is good, and it is not enough. About seven hundred words per page across five pages is still some three and a half thousand words of reading for a question that might be answered in three sentences.
 
 So the server wants a model of its own: not the host's model answering the user, but a model doing the server's own summarizing work before the result is ever returned.
 
@@ -38,7 +38,7 @@ Two separate things happened, and conflating them causes confusion later.
 
 **The channel it used was removed, with no deprecation window.** The Patterns overview page says that servers **MUST NOT** initiate JSON-RPC requests (the JavaScript Object Notation remote procedure call protocol MCP is built on), and the Multi Round-Trip Requests (MRTR) page says the previous pattern of server-initiated requests is no longer supported and calls that a breaking change. That is not a deprecation; it is a deletion, and it is the part that breaks code.
 
-`snippets/sampling_today.py` measures both halves against the software development kit (SDK). It builds a throwaway server with two tools that want the host's model, and posts `tools/call` frames by hand to that server's Streamable HTTP application at revision 2026-07-28. The application runs inside the script behind `httpx`'s Asynchronous Server Gateway Interface (ASGI) transport, so no port is opened, and the sampling request is only ever returned, never answered. The first tool is written the pre-2026 way:
+[`sampling_today.py`](codebox) measures both halves against the software development kit (SDK). It builds a throwaway server with two tools that want the host's model, and posts `tools/call` frames by hand to that server's Streamable HTTP application at revision 2026-07-28. The application runs inside the script behind `httpx`'s Asynchronous Server Gateway Interface (ASGI) transport, so no port is opened, and the sampling request is only ever returned, never answered. The first tool is written the pre-2026 way:
 
 ```python
 @mcp.tool()
@@ -74,7 +74,7 @@ HTTP 400
 
 That message is `NoBackChannelError`, from `mcp.shared.exceptions`, and its code is `-32600` (`Invalid Request`), a code the SDK chose for the case, since the specification's error table names none for it. A deprecation warning in an editor is the polite half of the change; this error is the half that ends a call.
 
-**What survives.** `sampling/createMessage` still exists as a `CreateMessageRequest`, but only inside MRTR, the mechanism [post 08](../08-elicitation-and-mrtr/index.md) teaches. The server does not call the client; it *returns* a request and waits to be called again. The SDK still offers that path through the same `Resolve` pattern post 08 uses for elicitation, with a `Sample` marker in place of `Elicit`. The second tool of the script asks that way:
+**What survives.** `sampling/createMessage` still exists as a `CreateMessageRequest`, but only inside MRTR, the mechanism [post 08](mcp-008) teaches. The server does not call the client; it *returns* a request and waits to be called again. The SDK still offers that path through the same `Resolve` pattern post 08 uses for elicitation, with a `Sample` marker in place of `Elicit`. The second tool of the script asks that way:
 
 ```python
 def ask_host_model(text: str) -> Sample:
@@ -136,11 +136,11 @@ This is the part that matters more than the mechanism, and the part the previous
 
 **Who pays for the tokens.** Under sampling, the host did. The user's own subscription or the host operator's API budget absorbed the cost, and the server author never saw an invoice. Calling a provider directly moves that line: the tokens are billed to whoever supplied the key the server holds. A team that deploys this server is buying the summaries. A model call inside a tool has a cost per invocation, and a research pass that visits five pages makes five of them. That cost has to be budgeted explicitly, and section 7 is about why the budget belongs in the code and not in a wiki page.
 
-**Who consented to the prompt.** Under sampling, the specification's Sampling page asked for a human in the loop who could deny a sampling request, so the user stood between the server and the model, at least in principle. Calling a provider directly removes that person. The user asked the host to research a topic; the user did not agree that a second model, at a vendor the user may not have chosen, would receive the text of every page the server fetched. Consent moved from the user at call time to the operator at deploy time, and those are different people making a different decision.
+**Who consented to the prompt.** Under sampling, the specification's [Sampling page](https://modelcontextprotocol.io/specification/2026-07-28/client/sampling) asked for a human in the loop who could deny a sampling request, so the user stood between the server and the model, at least in principle. Calling a provider directly removes that person. The user asked the host to research a topic; the user did not agree that a second model, at a vendor the user may not have chosen, would receive the text of every page the server fetched. Consent moved from the user at call time to the operator at deploy time, and those are different people making a different decision.
 
 Two consequences follow, and neither is optional. **The server's documentation names the provider**, so an operator knows whose terms apply before setting a key. And **the provider path is opt-in rather than opt-out**, so an operator who never configured a model never silently sends page text anywhere.
 
-**Who answers for the prompt.** This one does not move, which is exactly why it is worth saying. The system prompt, at the top of the provider half of `src/research_browser/summarize.py`, reads:
+**Who answers for the prompt.** This one does not move, which is exactly why it is worth saying. The system prompt, at the top of the provider half of [`summarize.py`](codebox), reads:
 
 ```python
 _SYSTEM_PROMPT = (
@@ -154,7 +154,7 @@ The server author wrote a prompt under sampling and writes one now. If it instru
 
 ## 4. A protocol, and a default that needs no model
 
-[summarize.py](../../code/17-research-browser/src/research_browser/summarize.py) is built around a two-member protocol, the entire seam between "this server summarizes" and "this server has an opinion about which vendor the operator pays":
+[`summarize.py`](codebox) is built around a two-member protocol, the entire seam between "this server summarizes" and "this server has an opinion about which vendor the operator pays":
 
 ```python
 class Summarizer(Protocol):
@@ -195,7 +195,7 @@ The default implementation needs no network, no key, and no budget. `ExtractiveS
             scored.append((score, index))
 ```
 
-`snippets/summarizers.py` runs it on the six-sentence text the project's tests use and asks for three:
+[`summarizers.py`](codebox) runs it on the six-sentence text the project's tests use and asks for three:
 
 ```
 Extraction removes the boilerplate from a web page.
@@ -252,7 +252,7 @@ Space-joined, the heading and the sentence become one unsplittable string, and t
         )
 ```
 
-Three details in that call belong to the provider's current API, as the Anthropic API documentation describes it for the project's default model, `claude-opus-5`, and are worth knowing rather than copying blind. `effort` lives inside `output_config`, not at the top level, and it is where thinking depth is controlled; a summary does not need deep reasoning. Thinking is on by default on that model and `max_tokens` covers thinking plus visible text, so it needs headroom rather than being sized tight around the answer (the project's default is 4,096). And there is no `temperature` and no `top_p`, because the sampling parameters were removed on that model and sending one is a `400`. The test `test_the_provider_prompt_carries_the_focus_and_the_budget` asserts their absence from the request, which is cheaper than rediscovering it in production. `snippets/summarizers.py` drives the adapter with a stub client that records what it is sent:
+Three details in that call belong to the provider's current API, as the Anthropic API documentation describes it for the project's default model, `claude-opus-5`, and are worth knowing rather than copying blind. `effort` lives inside `output_config`, not at the top level, and it is where thinking depth is controlled; a summary does not need deep reasoning. Thinking is on by default on that model and `max_tokens` covers thinking plus visible text, so it needs headroom rather than being sized tight around the answer (the project's default is 4,096). And there is no `temperature` and no `top_p`, because the sampling parameters were removed on that model and sending one is a `400`. The test `test_the_provider_prompt_carries_the_focus_and_the_budget` asserts their absence from the request, which is cheaper than rediscovering it in production. [`summarizers.py`](codebox) drives the adapter with a stub client that records what it is sent:
 
 ```
 request keys: ['max_tokens', 'messages', 'model', 'output_config', 'system']
@@ -358,7 +358,7 @@ and the wrapper `summarize()` fills it honestly:
         ran = fallback.name
 ```
 
-`snippets/summarizers.py` drives that path with a provider adapter whose stub client raises a `RuntimeError` standing in for an expired key:
+[`summarizers.py`](codebox) drives that path with a provider adapter whose stub client raises a `RuntimeError` standing in for an expired key:
 
 ```json
 {
@@ -379,7 +379,7 @@ Everything a caller needs is in there: which summarizer ran, which one was wante
 summarizer='anthropic:claude-opus-5' requested='anthropic:claude-opus-5' fell_back=False note=''
 ```
 
-The tool `summarize_page` carries those fields into its published output schema. `snippets/research_runs.py` calls it over an in-memory client on the article fixture, asking for three sentences, and prints the result with the summary text elided:
+The tool `summarize_page` carries those fields into its published output schema. [`research_runs.py`](codebox) calls it over an in-memory client on the article fixture, asking for three sentences, and prints the result with the summary text elided:
 
 ```json
 {
@@ -403,7 +403,7 @@ Seven hundred and seven words to fifty, with the summarizer named in the result 
 
 *Every exit from the loop is named in the result, so "it finished" and "it ran out" are told apart.*
 
-One page at a time is a browsing server. Several pages, a budget, and an audit trail make a research server, and [research.py](../../code/17-research-browser/src/research_browser/research.py) is the difference. This post adds two tools to the five of [post 17](../17-research-browser/index.md), and `snippets/research_runs.py` prints what they publish:
+One page at a time is a browsing server. Several pages, a budget, and an audit trail make a research server, and [`research.py`](codebox) is the difference. This post adds two tools to the five of [post 17](mcp-017), and [`research_runs.py`](codebox) prints what they publish:
 
 ```
 summarize_page  inputs=['url', 'focus', 'max_sentences']
@@ -464,7 +464,7 @@ The failure is recorded and named, and the pass continues.
 
 **Duplicates are removed, order is kept.** A duplicate URL is a wasted page against the budget and a duplicated bill. The loop deduplicates, but keeps the caller's order, because the caller's order may say which source the caller trusts most.
 
-Two smaller decisions round it out. The loop lives inside a single `tools/call` rather than using the tasks extension of [post 09](../09-tasks/index.md), which is the right choice for five pages and the wrong one for five hundred; a pass that will outlive a request belongs in a task. And every page goes through the same `load_page` as the browsing tools of post 17, so the cache is shared: a URL already browsed in this session costs no second navigation and no second extraction.
+Two smaller decisions round it out. The loop lives inside a single `tools/call` rather than using the tasks extension of [post 09](mcp-009), which is the right choice for five pages and the wrong one for five hundred; a pass that will outlive a request belongs in a task. And every page goes through the same `load_page` as the browsing tools of post 17, so the cache is shared: a URL already browsed in this session costs no second navigation and no second extraction.
 
 ## 8. Every claim carries its URL
 
@@ -499,7 +499,7 @@ It raises rather than logging and skipping. An unsourced claim is never recorded
 
 The `verbatim` flag is checked, not asserted. The extractive summarizer returns sentences that appeared on the page, so its claims come back `verbatim: true` and can be quoted. A model's paraphrase is still cited, and is recorded with `verbatim: false`. Both are attributable; only one can go inside quotation marks. Tests pin each half, including the case where the claim really is not in the source.
 
-`snippets/research_runs.py` runs `research_urls` over the two article fixtures. This is the report with `sources` and `citations` elided:
+[`research_runs.py`](codebox) runs `research_urls` over the two article fixtures. This is the report with `sources` and `citations` elided:
 
 ```json
 {
@@ -563,14 +563,7 @@ Three cases where the honest answer is that the server should not have a model a
 
 ## 10. Make it run: the project and the scripts behind this post
 
-The project is the post's code, and its suite needs no network, no key, and no browser binary. From inside `code/17-research-browser/`:
-
-```bash
-uv sync --extra dev                  # once: the environment, with the test tools
-uv run --extra dev pytest            # 75 passed, 1 skipped
-uv run playwright install chromium   # once, for live pages; the suite does not need it
-uv run mcp-research-browser          # stdio, what a desktop host spawns
-```
+The project is [post 17](mcp-017)'s, in the [code panel](codebox), and its suite needs no network, no key, and no browser binary:
 
 ```
 tests\test_cache.py ..........                                           [ 13%]
@@ -591,19 +584,13 @@ provider = [
 ]
 ```
 
-```bash
-uv sync --extra provider                      # the provider package, still inactive without a key
-export ANTHROPIC_API_KEY=...                  # now the provider path activates
-export RESEARCH_BROWSER_SUMMARIZER=extractive # and this turns it off again, key or no key
-```
+With the extra installed the provider package is still inactive until `ANTHROPIC_API_KEY` is set; `RESEARCH_BROWSER_SUMMARIZER=extractive` turns it off again, key or no key.
 
-Three scripts under `snippets/` produce every frame, result, and log line quoted above. Each runs from the series root with no arguments in a few seconds, imports the project from `code/17-research-browser/src` (and, where it needs pages, the `FixtureFetcher` of `tests/conftest.py`), and needs no host, no browser, and no provider. The root environment pins `mcp[cli]==2.3.0` and the project's libraries.
+Three scripts under `snippets/` produce every frame, result, and log line quoted above. Each runs with no arguments in a few seconds, imports [post 17](mcp-017)'s project (and, where it needs pages, the `FixtureFetcher` of `tests/conftest.py`), and needs no host, no browser, and no provider. The environment pins `mcp[cli]==2.3.0` and the project's libraries.
 
-```bash
-uv run python posts/18-server-side-models/snippets/sampling_today.py   # sections 2 and 11: the old call, the MRTR request, -32021
-uv run python posts/18-server-side-models/snippets/summarizers.py      # sections 4 to 6: selection, the extractive default, the adapter on stubs
-uv run python posts/18-server-side-models/snippets/research_runs.py    # sections 6 to 8 and 11: the tools, budgets, citations, a dead link
-```
+- [`sampling_today.py`](codebox): sections 2 and 11: the old call, the MRTR request, -32021.
+- [`summarizers.py`](codebox): sections 4 to 6: selection, the extractive default, the adapter on stubs.
+- [`research_runs.py`](codebox): sections 6 to 8 and 11: the tools, budgets, citations, a dead link.
 
 To see the label change against a real model, install the extra, export a key, connect a host to the server, and call `summarize_page` or `research_urls`: `summarizer` then reads `anthropic:claude-opus-5` (or the model named in `RESEARCH_BROWSER_MODEL`), and a paraphrased citation comes back `verbatim: false`. That run sends page text to the provider and is billed to the key's owner, which is why nothing in this post makes it.
 
@@ -613,7 +600,7 @@ Four failures do not announce themselves, and the scripts above print each one.
 
 **A key, but no package.** An operator exports `ANTHROPIC_API_KEY` and expects summaries from a model, but never ran `uv sync --extra provider`. The server starts, every result says `"summarizer": "extractive"`, and the only other trace is one line on standard error, printed in section 5: `ANTHROPIC_API_KEY is set but the anthropic package is not installed; using the extractive summarizer`. The `summarizer` field is the thing to check, which is exactly why it exists.
 
-**A client that does not declare sampling, on the MRTR path.** A server that keeps sampling during its migration, as `summarize_via_mrtr` does, meets clients that no longer declare the deprecated capability. `snippets/sampling_today.py` sends the same call with empty client capabilities:
+**A client that does not declare sampling, on the MRTR path.** A server that keeps sampling during its migration, as `summarize_via_mrtr` does, meets clients that no longer declare the deprecated capability. [`sampling_today.py`](codebox) sends the same call with empty client capabilities:
 
 ```
 HTTP 400
@@ -659,17 +646,15 @@ The `net::ERR_NAME_NOT_RESOLVED` text is the suite's fixture fetcher imitating w
 
 ## Further reading
 
-- Specification, *"Deprecated features"*, revision 2026-07-28. The registry entry for sampling, its SEP-2577 deprecation, the migration path, and the earliest removal date. <https://modelcontextprotocol.io/specification/2026-07-28/deprecated>
-- Specification, *"Sampling"*, revision 2026-07-28. Still present, still documented, and marked deprecated. <https://modelcontextprotocol.io/specification/2026-07-28/client/sampling>
-- Specification, *"Multi Round-Trip Requests (MRTR)"* and the Patterns overview, revision 2026-07-28. The end of server-initiated requests, and the `inputRequests` map in which `sampling/createMessage` still travels. <https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr>
-- SEP-2577, *"Deprecate roots, sampling, and logging"* (2026). Its own caveat that wire-level behavior is unchanged during the deprecation period, read against the separate removal of server-initiated requests. <https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2577>
-- Anthropic API documentation. Model identifiers, `output_config.effort`, and the removal of the sampling parameters on the current models. <https://platform.claude.com/docs>
-- MCP Python SDK, release 2.3.0. `NoBackChannelError`, the deprecation marker on `ServerSession.create_message`, and the `Resolve` and `Sample` pair the snippets use. <https://github.com/modelcontextprotocol/python-sdk>
-- [code/17-research-browser/](../../code/17-research-browser/). The complete project, with the tests run in section 10.
-
-Full citations are in [REFERENCES.md](../../REFERENCES.md).
+- Specification, [*"Deprecated features"*](https://modelcontextprotocol.io/specification/2026-07-28/deprecated), revision 2026-07-28. The registry entry for sampling, its SEP-2577 deprecation, the migration path, and the earliest removal date.
+- Specification, [*"Sampling"*](https://modelcontextprotocol.io/specification/2026-07-28/client/sampling), revision 2026-07-28. Still present, still documented, and marked deprecated.
+- Specification, [*"Multi Round-Trip Requests (MRTR)"*](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr) and the Patterns overview, revision 2026-07-28. The end of server-initiated requests, and the `inputRequests` map in which `sampling/createMessage` still travels.
+- SEP-2577, [*"Deprecate roots, sampling, and logging"*](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2577) (2026). Its own caveat that wire-level behavior is unchanged during the deprecation period, read against the separate removal of server-initiated requests.
+- [Anthropic API documentation](https://platform.claude.com/docs). Model identifiers, `output_config.effort`, and the removal of the sampling parameters on the current models.
+- [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk), release 2.3.0. `NoBackChannelError`, the deprecation marker on `ServerSession.create_message`, and the `Resolve` and `Sample` pair the snippets use.
+- The project of [post 17](mcp-017), in the [code panel](codebox). The complete project, with the tests run in section 10.
 
 ## What to read next
 
-- **[Post 19 - Security: the attacks the protocol does not stop](../19-security/index.md):** this server fetches any URL a model hands it and pipes the result into a second model's prompt, which is two attack surfaces in one tool.
-- **[Post 08 - Elicitation and MRTR: asking the user mid-call](../08-elicitation-and-mrtr/index.md):** the mechanism that replaced the server-to-client channel, and the only place a `CreateMessageRequest` can still travel.
+- **[Post 19 - Security: the attacks the protocol does not stop](mcp-019):** this server fetches any URL a model hands it and pipes the result into a second model's prompt, which is two attack surfaces in one tool.
+- **[Post 08 - Elicitation and MRTR: asking the user mid-call](mcp-008):** the mechanism that replaced the server-to-client channel, and the only place a `CreateMessageRequest` can still travel.

@@ -67,7 +67,7 @@
         "errors"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "An older server's tool calls `ctx.session.create_message(...)` in its body. A client that declares the `sampling` capability calls the tool over Streamable HTTP at revision 2026-07-28, with `mcp==2.3.0` on the server. What does the client get?",
       "select": "single",
       "options": [
@@ -96,7 +96,7 @@
           "feedback": "The SDK does not rewrite the old call. Only a parameter resolved with `Resolve` and a `Sample` marker produces an `input_required` result."
         }
       ],
-      "explanation": "Section 2 runs exactly this in `snippets/sampling_today.py`: the tool raises `MCPDeprecationWarning`, then the request fails with `-32600` and the message `Cannot send 'sampling/createMessage': this transport context has no back-channel for server-initiated requests.`",
+      "explanation": "Section 2 runs exactly this in `sampling_today.py`: the tool raises `MCPDeprecationWarning`, then the request fails with `-32600` and the message `Cannot send 'sampling/createMessage': this transport context has no back-channel for server-initiated requests.`",
       "hints": [
         "Ask whether the 2026-07-28 Streamable HTTP path has any channel on which a server can send a request.",
         "The deprecation warning and the failure are two different events."

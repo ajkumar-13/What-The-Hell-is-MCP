@@ -1,8 +1,5 @@
 """Post 18, sections 2 and 11: what happened to sampling, measured against the SDK.
 
-Run from the series root:
-    uv run python posts/18-server-side-models/snippets/sampling_today.py
-
 Builds a throwaway server with two tools that want the host's model: one calls the
 deprecated ctx.session.create_message() in its body, the old way; the other asks
 through MRTR with the SDK's Resolve and Sample. It prints the deprecation marker the
