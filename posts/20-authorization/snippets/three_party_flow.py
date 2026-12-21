@@ -1,10 +1,7 @@
 """Post 20, sections 4 and 7: the whole three-party exchange, hop by hop.
 
-Run from the series root:
-    uv run python posts/20-authorization/snippets/three_party_flow.py
-
 Starts the project's toy authorization server and its resource server in the
-JWT configuration (code/20-auth), both in process over ASGI, and walks the flow
+JWT configuration (posts/20-authorization/snippets/project/auth), both in process over ASGI, and walks the flow
 of the post's first figure: the 401 challenge, the protected resource metadata,
 the authorization server's metadata, the authorization request with PKCE and a
 resource indicator, the RFC 9207 `iss` check done by the SDK's own client helper,
@@ -20,9 +17,9 @@ import sys
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-PROJECT = ROOT / "code" / "20-auth"
+PROJECT = ROOT / "posts" / "20-authorization" / "snippets" / "project" / "auth"
 sys.path[:0] = [str(PROJECT / "src"), str(PROJECT / "tests")]
 
 import jwt  # noqa: E402

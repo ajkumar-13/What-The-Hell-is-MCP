@@ -1,8 +1,5 @@
 """Post 20, section 8: one trailing slash, and an issuer comparison that refuses it.
 
-Run from the series root:
-    uv run python posts/20-authorization/snippets/issuer_slash.py
-
 Prints what pydantic's `AnyHttpUrl` does to a path-less URL and what the SDK's
 `AuthSettings` keeps; then rebuilds the first version of the project's toy
 authorization server (its issuer string built by hand, its routes given the
@@ -20,9 +17,9 @@ import warnings
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-PROJECT = ROOT / "code" / "20-auth"
+PROJECT = ROOT / "posts" / "20-authorization" / "snippets" / "project" / "auth"
 sys.path[:0] = [str(PROJECT / "src"), str(PROJECT / "tests")]
 
 import httpx2  # noqa: E402

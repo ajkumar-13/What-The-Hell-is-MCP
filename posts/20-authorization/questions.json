@@ -67,7 +67,7 @@
         "scopes"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "The project's static server requires `system:read`. A request arrives with `Authorization: Bearer weak-token`, a token the verifier recognizes but which carries no scopes. What does the server answer, and what should the client do next?",
       "select": "single",
       "options": [
@@ -96,7 +96,7 @@
           "feedback": "Scope enforcement happens in the HTTP middleware before any MCP method runs, so no JSON-RPC result is produced at all."
         }
       ],
-      "explanation": "Section 6 separates the two codes: 401 means get a token, 403 means the token is fine but does not carry enough. Section 10's run of `snippets/four_requests.py` prints 403 with `insufficient_scope` for `weak-token`.",
+      "explanation": "Section 6 separates the two codes: 401 means get a token, 403 means the token is fine but does not carry enough. Section 10's run of `four_requests.py` prints 403 with `insufficient_scope` for `weak-token`.",
       "hints": [
         "Was the token recognized, or not?",
         "One status starts a login; the other starts a step-up."
@@ -117,7 +117,7 @@
         "audience"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "A server sets `validate_token_resource=True`. Its verifier skips the `aud` check and always returns an `AccessToken` whose `resource` is the server's own `resource_server_url`. A token issued for a calendar service, otherwise valid, is presented. What happens, and why?",
       "select": "single",
       "options": [
@@ -125,7 +125,7 @@
           "key": "a",
           "text": "It is refused with `401`, because the SDK decodes the token and reads `aud` itself.",
           "correct": false,
-          "feedback": "Nothing in the SDK's bearer authentication reads an access token's `aud`; the `ClaimsItIsForUs` row of `snippets/my_verifier.py` gets 200 for the calendar token."
+          "feedback": "Nothing in the SDK's bearer authentication reads an access token's `aud`; the `ClaimsItIsForUs` row of `my_verifier.py` gets 200 for the calendar token."
         },
         {
           "key": "b",
@@ -266,7 +266,7 @@
         "rfc-9207"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "An authorization server publishes `\"issuer\": \"http://127.0.0.1:9123/\"` in its metadata, but its redirect carries `iss=http://127.0.0.1:9123`. A client uses the MCP Python SDK's `validate_authorization_response_iss`. What happens?",
       "select": "single",
       "options": [
@@ -286,7 +286,7 @@
           "key": "c",
           "text": "Rejected with an `iss` mismatch, before the code is sent to any token endpoint.",
           "correct": true,
-          "feedback": "Correct. `snippets/issuer_slash.py` prints `Authorization response iss mismatch: http://127.0.0.1:9123 != http://127.0.0.1:9123/` for this pair."
+          "feedback": "Correct. `issuer_slash.py` prints `Authorization response iss mismatch: http://127.0.0.1:9123 != http://127.0.0.1:9123/` for this pair."
         },
         {
           "key": "d",
@@ -490,7 +490,7 @@
         "flow"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "Put the steps of the three-party flow in the order a client that knows only the server's endpoint performs them.",
       "items": [
         {
@@ -527,7 +527,7 @@
         "e"
       ],
       "partial_credit": true,
-      "explanation": "Section 4's walk of `snippets/three_party_flow.py`: the 401 names the protected resource metadata, which names the authorization server, whose metadata gives the endpoints; then authorize (checking `iss`), exchange the code, and repeat the request with the token.",
+      "explanation": "Section 4's walk of `three_party_flow.py`: the 401 names the protected resource metadata, which names the authorization server, whose metadata gives the endpoints; then authorize (checking `iss`), exchange the code, and repeat the request with the token.",
       "hints": [
         "Each step reads something the step before it returned.",
         "The authorization server's address comes from the resource server's metadata."

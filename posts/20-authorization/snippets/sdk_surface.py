@@ -1,8 +1,5 @@
 """Post 20, section 9: the SDK's server-side authorization surface, read from the installed package.
 
-Run from the series root:
-    uv run python posts/20-authorization/snippets/sdk_surface.py
-
 Prints the SDK version, the one method of the `TokenVerifier` protocol, the
 fields of `AccessToken`, the required fields of `AuthSettings`, the three
 constructor refusals of `MCPServer`, and the defaults that keep Dynamic Client

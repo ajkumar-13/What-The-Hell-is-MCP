@@ -1,8 +1,5 @@
 """Post 20, sections 9 and 12: a token verifier that checks the audience, and the SDK's second check.
 
-Run from the series root:
-    uv run python posts/20-authorization/snippets/my_verifier.py
-
 `MyVerifier` and the `MCPServer` just below are the two listings of section 9.
 `introspect`, further down, reads a dictionary that stands in for the JWT
 library or the introspection call a real verifier makes. The script sends four

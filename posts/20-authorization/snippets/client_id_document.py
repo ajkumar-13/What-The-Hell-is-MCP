@@ -1,8 +1,5 @@
 """Post 20, section 7: a Client ID Metadata Document, and the rules on its URL.
 
-Run from the series root:
-    uv run python posts/20-authorization/snippets/client_id_document.py
-
 Prints an example document for a client whose `client_id` is the HTTPS URL the
 document is served from, checks that the SDK's client-registration model
 accepts it, checks the `client_id` against the URL it would be fetched from,

@@ -1,9 +1,6 @@
 """Post 20, sections 4, 5, 6, 10 and 12: the challenge, the metadata document, and the four requests.
 
-Run from the series root:
-    uv run python posts/20-authorization/snippets/four_requests.py
-
-Builds the project's protected server (code/20-auth) in the static configuration
+Builds the project's protected server (posts/20-authorization/snippets/project/auth) in the static configuration
 and speaks to it in process over ASGI, so no socket is opened. Prints the 401
 challenge in full, the protected resource metadata document at the path-inserted
 well-known URL and the status at the root well-known URL, the four requests of
@@ -20,9 +17,9 @@ import sys
 import time
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-PROJECT = ROOT / "code" / "20-auth"
+PROJECT = ROOT / "posts" / "20-authorization" / "snippets" / "project" / "auth"
 sys.path[:0] = [str(PROJECT / "src"), str(PROJECT / "tests")]
 
 import jwt  # noqa: E402

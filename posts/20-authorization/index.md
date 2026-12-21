@@ -1,8 +1,8 @@
 # 20 - Authorization: OAuth 2.1 for MCP servers
 
-> **TL;DR.** A Model Context Protocol (MCP) server that needs authorization is an Open Authorization (OAuth) 2.1 resource server and nothing more exotic than that, so the whole job is validating a token it did not issue, for an audience that is itself. This post covers when the specification says *not* to add authorization, the handful of normative requirements a resource server owes, why Dynamic Client Registration is deprecated in favor of Client ID Metadata Documents, and the two attacks that explain the fiddly parts. Every response, header and status below is printed by a script in `snippets/` that runs the project in [code/20-auth/](../../code/20-auth/) in process against `mcp==2.3.0`, and the project's own suite asserts the values that come from the project.
+> **TL;DR.** A Model Context Protocol (MCP) server that needs authorization is an Open Authorization (OAuth) 2.1 resource server and nothing more exotic than that, so the whole job is validating a token it did not issue, for an audience that is itself. This post covers when the specification says *not* to add authorization, the handful of normative requirements a resource server owes, why Dynamic Client Registration is deprecated in favor of Client ID Metadata Documents, and the two attacks that explain the fiddly parts. Every response, header and status below is printed by a script in `snippets/` that runs the project in this post's project in the [code panel](codebox) in process against `mcp==2.3.0`, and the project's own suite asserts the values that come from the project.
 >
-> **Prerequisites:** [Post 19](../19-security/index.md).
+> **Prerequisites:** [Post 19 - Security: the attacks the protocol does not stop](mcp-019).
 > **Safe to skip?** Skip it if the reader can already publish Request for Comments (RFC) 9728 protected resource metadata, refuse a correctly signed token issued for another service, tell a `401` from a `403`, and say why an issuer must be compared byte for byte.
 >
 > **After reading, you will be able to:**
@@ -22,9 +22,9 @@
 
 Two servers from earlier in the series make the point.
 
-The system-information server in [code/05-first-server/](../../code/05-first-server/) is launched by the host as a child process and talks over standard input and output (stdio). The database analyst in [code/13-postgres-analyst/](../../code/13-postgres-analyst/) could run the same way, or it could run on a machine in a company's infrastructure and answer Hypertext Transfer Protocol (HTTP) requests from several people's laptops.
+The system-information server in [post 05](mcp-005)'s project is launched by the host as a child process and talks over standard input and output (stdio). The database analyst in [post 13](mcp-013)'s project could run the same way, or it could run on a machine in a company's infrastructure and answer Hypertext Transfer Protocol (HTTP) requests from several people's laptops.
 
-Only the second one needs what this post describes. The specification's Authorization page is unusually direct about it:
+Only the second one needs what this post describes. The specification's [Authorization page](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization) is unusually direct about it:
 
 > Authorization is **OPTIONAL** for MCP implementations. When supported:
 >
@@ -32,7 +32,7 @@ Only the second one needs what this post describes. The specification's Authoriz
 > * Implementations using an STDIO transport **SHOULD NOT** follow this specification, and instead retrieve credentials from the environment.
 > * Implementations using alternative transports **MUST** follow established security best practices for their protocol.
 
-The middle bullet is the one to read twice. A stdio server is spawned by the host, inherits the host's environment, and is reachable by nothing else. Bolting an OAuth flow onto it adds a browser round trip, a token store, and a refresh loop in exchange for no security boundary that did not already exist. The credential goes in an environment variable, read at startup. [Post 23](../23-multi-client/index.md) shows where each host lets one be set.
+The middle bullet is the one to read twice. A stdio server is spawned by the host, inherits the host's environment, and is reachable by nothing else. Bolting an OAuth flow onto it adds a browser round trip, a token store, and a refresh loop in exchange for no security boundary that did not already exist. The credential goes in an environment variable, read at startup. [Post 23](mcp-023) shows where each host lets one be set.
 
 So the question this post answers is narrower than "how does OAuth work": if an MCP server on the Streamable HTTP transport, reachable by more than one person, is an OAuth 2.1 resource server and nothing more exotic, what exactly does it owe, and what does it validate?
 
@@ -66,11 +66,11 @@ There are more normative statements in the authorization pages than anyone wants
 
 **Never forward the client's token.** Where the server calls an upstream application programming interface (API), the specification is explicit: "If the MCP server makes requests to upstream APIs, it may act as an OAuth client to them. The access token used at the upstream API is a separate token, issued by the upstream authorization server. The MCP server **MUST NOT** pass through the token it received from the MCP client."
 
-**Check every request, and let nothing stand in for the token.** "Note that authorization **MUST** be included in every HTTP request from client to server." Security Best Practices adds: "MCP servers that implement authorization **MUST** verify all inbound requests. MCP servers **MUST NOT** treat possession of a state handle as authentication."
+**Check every request, and let nothing stand in for the token.** "Note that authorization **MUST** be included in every HTTP request from client to server." [Security Best Practices](https://modelcontextprotocol.io/docs/2026-07-28/tutorials/security/security_best_practices) adds: "MCP servers that implement authorization **MUST** verify all inbound requests. MCP servers **MUST NOT** treat possession of a state handle as authentication."
 
 That last rule deserves a note. Revision 2026-07-28 removed protocol sessions outright, along with `Mcp-Session-Id` and the `initialize` handshake (Specification Enhancement Proposals SEP-2567 and SEP-2575), so there is no protocol session left to misuse; a reader meets those only in older code. The rule now bites on state a server or deployment keeps for itself: a handle a tool mints, a cookie a reverse proxy sets after the first authorized call, an in-memory map from connection to user, a cache keyed on client address. Every request carries its own token, so the server validates that token, every time.
 
-And two rules that are easy to get right and expensive to get wrong. Tokens travel in the `Authorization` header: "Access tokens **MUST NOT** be included in the URI query string." Separately, from the Streamable HTTP transport page, a server "**MUST** validate the `Origin` header on all incoming connections to prevent DNS rebinding attacks", where DNS is the Domain Name System, and where `Origin` is present and invalid, "servers **MUST** respond `403 Forbidden`". Section 10 shows that check armed on this project's server, and [post 21](../21-deploying/index.md) shows a deployment where it is silently off.
+And two rules that are easy to get right and expensive to get wrong. Tokens travel in the `Authorization` header: "Access tokens **MUST NOT** be included in the URI query string." Separately, from the Streamable HTTP transport page, a server "**MUST** validate the `Origin` header on all incoming connections to prevent DNS rebinding attacks", where DNS is the Domain Name System, and where `Origin` is present and invalid, "servers **MUST** respond `403 Forbidden`". Section 10 shows that check armed on this project's server, and [post 21](mcp-021) shows a deployment where it is silently off.
 
 ## 4. Protected resource metadata, and the chain it starts
 
@@ -80,7 +80,7 @@ The chain comes before the fields. A client that knows nothing but the endpoint 
 
 *Two ways in, one document, and a fallback the client is required to try.*
 
-The wire format first. `snippets/four_requests.py` builds the project's server in its static configuration (section 10) and sends it a POST with no token. The answer:
+The wire format first. [`four_requests.py`](codebox) builds the project's server in its static configuration (section 10) and sends it a POST with no token. The answer:
 
 ```http
 HTTP/1.1 401 Unauthorized
@@ -90,7 +90,7 @@ www-authenticate: Bearer error="invalid_token", error_description="Authenticatio
 {"error": "invalid_token", "error_description": "Authentication required"}
 ```
 
-The client reads `resource_metadata`, fetches it, and gets the document RFC 9728 defines, printed by the same script:
+The client reads `resource_metadata`, fetches it, and gets the document [RFC 9728](https://www.rfc-editor.org/rfc/rfc9728) defines, printed by the same script:
 
 ```json
 {
@@ -111,7 +111,7 @@ Four fields, four jobs. `resource` is the canonical identifier of the server its
 
 Note the well-known path. RFC 9728 inserts the well-known segment between the host and the resource path, so a server at `https://example.com/public/mcp` publishes at `https://example.com/.well-known/oauth-protected-resource/public/mcp`. A server at the root publishes at `https://example.com/.well-known/oauth-protected-resource`. Those are different Uniform Resource Locators (URLs), and a client that finds no header falls back to probing them in that order. On the demonstration server the script prints `200` for the path-inserted URL and `404` for the root URL, which is correct, and is why a client that probes only the root cannot discover a server that lives on a path.
 
-The rest of the chain is the client's business, and `snippets/three_party_flow.py` walks all of it against the project's toy authorization server. Its output (line 1 is the figure's first two exchanges, the request and its refusal):
+The rest of the chain is the client's business, and [`three_party_flow.py`](codebox) walks all of it against the project's toy authorization server. Its output (line 1 is the figure's first two exchanges, the request and its refusal):
 
 ```
 1. POST /mcp, no token                   -> 401, resource_metadata=http://127.0.0.1:8123/.well-known/oauth-protected-resource/mcp
@@ -128,7 +128,7 @@ The rest of the chain is the client's business, and `snippets/three_party_flow.p
 7. the same code, redeemed again        -> 400, error=invalid_grant
 ```
 
-The `resource` from step 2 goes out on steps 4 and 5 and comes back as the token's `aud`. That is the RFC 8707 chain section 5 depends on. Step 7 replays the code and is refused: a code is single use.
+The `resource` from step 2 goes out on steps 4 and 5 and comes back as the token's `aud`. That is the [RFC 8707](https://www.rfc-editor.org/rfc/rfc8707) chain section 5 depends on. Step 7 replays the code and is refused: a code is single use.
 
 ## 5. Validating the token, including the check everyone skips
 
@@ -138,11 +138,11 @@ The `resource` from step 2 goes out on steps 4 and 5 and comes back as the token
 
 Four of these five checks are the ones any bearer-token middleware already does. The exception is the fourth, the audience check, and it is the one the specification spends the most words on.
 
-Here is the failure it prevents. A company runs one identity provider. It issues tokens to a dozen internal services. A user authorizes a token for the calendar service, and something later presents that token to the MCP server. A server that validates only the signature and the expiry finds the token perfectly valid and serves the request. It has just accepted a credential that a user never granted it, and the Security Best Practices page names the consequence: "This breaks a fundamental OAuth security boundary, allowing attackers to reuse legitimate tokens across different services than intended."
+Here is the failure it prevents. A company runs one identity provider. It issues tokens to a dozen internal services. A user authorizes a token for the calendar service, and something later presents that token to the MCP server. A server that validates only the signature and the expiry finds the token perfectly valid and serves the request. It has just accepted a credential that a user never granted it, and the Security [Best Practices page](https://modelcontextprotocol.io/docs/2026-07-28/tutorials/security/security_best_practices) names the consequence: "This breaks a fundamental OAuth security boundary, allowing attackers to reuse legitimate tokens across different services than intended."
 
 The fix is to check that the token names this server. For a JavaScript Object Notation (JSON) Web Token (JWT) that is the `aud` claim; for an opaque token it is whatever the introspection endpoint returns as the audience or resource. Either way the value compared against is the `resource` published in the metadata, and the client is required to have asked for it: "MCP clients **MUST** implement Resource Indicators for OAuth 2.0 as defined in RFC 8707" and **MUST** include the `resource` parameter "in both authorization requests and token requests".
 
-`snippets/four_requests.py` signs three tokens with the toy authorization server's key, every one carrying the `system:read` scope and the right issuer, and sends them to the project's server in its JWT configuration:
+[`four_requests.py`](codebox) signs three tokens with the toy authorization server's key, every one carrying the `system:read` scope and the right issuer, and sends them to the project's server in its JWT configuration:
 
 ```
 aud = http://127.0.0.1:8123/mcp    200
@@ -152,7 +152,7 @@ aud right, expired a second ago    401
 
 The second token is the calendar token of the story: correctly signed, unexpired, carrying every scope required, and refused because it names another service.
 
-The second half of the same rule is about what the server does *after* the token is good. If it calls a third-party API, it needs its own token from that service's authorization server. The client's token is not that token, and forwarding it is the anti-pattern the specification calls token passthrough: "MCP servers **MUST NOT** accept any tokens that were not explicitly issued for the MCP server." [Post 19](../19-security/index.md) places token passthrough among the attack classes; the one-line version is that the downstream service logs a different identity from the MCP server that actually forwarded the request, and the MCP server cannot tell its clients apart.
+The second half of the same rule is about what the server does *after* the token is good. If it calls a third-party API, it needs its own token from that service's authorization server. The client's token is not that token, and forwarding it is the anti-pattern the specification calls token passthrough: "MCP servers **MUST NOT** accept any tokens that were not explicitly issued for the MCP server." [post 19](mcp-019) places token passthrough among the attack classes; the one-line version is that the downstream service logs a different identity from the MCP server that actually forwarded the request, and the MCP server cannot tell its clients apart.
 
 ## 6. Scopes, and the difference between 401 and 403
 
@@ -172,9 +172,9 @@ Minimization is the other half. Publishing every scope a server has in `scopes_s
 
 ## 7. Getting a client ID, and why DCR is now the fallback
 
-A client cannot start an OAuth flow without a `client_id`. Historically MCP clients got one through Dynamic Client Registration (DCR, RFC 7591): call the authorization server's `/register` endpoint, get credentials, proceed. That is now deprecated, and a reader meets it in older code and older authorization servers.
+A client cannot start an OAuth flow without a `client_id`. Historically MCP clients got one through Dynamic Client Registration (DCR, [RFC 7591](https://www.rfc-editor.org/rfc/rfc7591)): call the authorization server's `/register` endpoint, get credentials, proceed. That is now deprecated, and a reader meets it in older code and older authorization servers.
 
-The replacement is Client ID Metadata Documents (CIMD, SEP-991), and the idea is neat. Instead of registering, the client *hosts* its own metadata at a Hypertext Transfer Protocol Secure (HTTPS) URL and uses that URL as its `client_id`. The authorization server sees a URL-shaped identifier, fetches it, and reads the client's name and redirect URIs out of the document. `snippets/client_id_document.py` prints an example of one and checks it against the SDK's models:
+The replacement is Client ID Metadata Documents (CIMD, SEP-991), and the idea is neat. Instead of registering, the client *hosts* its own metadata at a Hypertext Transfer Protocol Secure (HTTPS) URL and uses that URL as its `client_id`. The authorization server sees a URL-shaped identifier, fetches it, and reads the client's name and redirect URIs out of the document. [`client_id_document.py`](codebox) prints an example of one and checks it against the SDK's models:
 
 ```json
 {
@@ -214,9 +214,9 @@ Two attacks explain most of the remaining requirements.
 
 **The mix-up attack.** A client talks to many authorization servers over its life. One of them is hostile. The hostile one tries to make the client hand it an authorization code that an honest server issued, which it can then redeem. The specification is blunt about why the obvious defense, Proof Key for Code Exchange (PKCE), is not enough: "PKCE alone does not prevent this attack because the client transmits the `code_verifier` to the attacker's token endpoint."
 
-The mitigation is issuer identification (RFC 9207, adopted for MCP by SEP-2468, under which authorization servers **SHOULD** send the parameter and clients **MUST** validate it). Before redirecting the user, the client records the `issuer` from the authorization server metadata it validated. The authorization server returns an `iss` parameter in the authorization response. The client compares the two before sending the code anywhere.
+The mitigation is issuer identification ([RFC 9207](https://www.rfc-editor.org/rfc/rfc9207), adopted for MCP by SEP-2468, under which authorization servers **SHOULD** send the parameter and clients **MUST** validate it). Before redirecting the user, the client records the `issuer` from the authorization server metadata it validated. The authorization server returns an `iss` parameter in the authorization response. The client compares the two before sending the code anywhere.
 
-The comparison has to be exact, and the specification spells out what "exact" excludes. Clients **MUST NOT** "apply scheme or host case folding, default-port elision, trailing-slash, or percent-encoding normalization" before comparing. `https://auth.example.com` and `https://auth.example.com/` are different issuers. So are `https://AUTH.example.com` and `https://auth.example.com`. This is simple string comparison in the RFC 3986 sense, and a URL parser that tidies its input breaks it. `snippets/issuer_slash.py` hands the SDK client's RFC 9207 check, `validate_authorization_response_iss`, three spellings against a published issuer of `https://auth.example.com`:
+The comparison has to be exact, and the specification spells out what "exact" excludes. Clients **MUST NOT** "apply scheme or host case folding, default-port elision, trailing-slash, or percent-encoding normalization" before comparing. `https://auth.example.com` and `https://auth.example.com/` are different issuers. So are `https://AUTH.example.com` and `https://auth.example.com`. This is simple string comparison in the [RFC 3986](https://www.rfc-editor.org/rfc/rfc3986) sense, and a URL parser that tidies its input breaks it. [`issuer_slash.py`](codebox) hands the SDK client's RFC 9207 check, `validate_authorization_response_iss`, three spellings against a published issuer of `https://auth.example.com`:
 
 ```
 'https://auth.example.com'     accepted
@@ -224,9 +224,9 @@ The comparison has to be exact, and the specification spells out what "exact" ex
 'https://AUTH.example.com'     rejected: Authorization response iss mismatch: https://AUTH.example.com != https://auth.example.com
 ```
 
-That precision leaks into server configuration too. The Python SDK sets `url_preserve_empty_path=True` on its settings model with a comment saying exactly why: a path-less issuer passed as a string must keep its canonical form, because "RFC 8414/9207 issuer comparison is exact string comparison, so a spurious trailing slash would break it."
+That precision leaks into server configuration too. The Python SDK sets `url_preserve_empty_path=True` on its settings model with a comment saying exactly why: a path-less issuer passed as a string must keep its canonical form, because "[RFC 8414](https://www.rfc-editor.org/rfc/rfc8414)/9207 issuer comparison is exact string comparison, so a spurious trailing slash would break it."
 
-**This is not hypothetical, and it cost this series a test.** The toy authorization server in [code/20-auth/](../../code/20-auth/) originally built its issuer string by hand, as `http://127.0.0.1:9123`, and put it on every redirect and in every token. Its routes, though, were handed the issuer as a pydantic `AnyHttpUrl`, and that type appends a slash to a URL with no path, so the metadata document advertised `http://127.0.0.1:9123/`. `snippets/issuer_slash.py` rebuilds that first version and runs the same SDK check on it:
+**This is not hypothetical, and it cost this series a test.** The toy authorization server in this post's project in the [code panel](codebox) originally built its issuer string by hand, as `http://127.0.0.1:9123`, and put it on every redirect and in every token. Its routes, though, were handed the issuer as a pydantic `AnyHttpUrl`, and that type appends a slash to a URL with no path, so the metadata document advertised `http://127.0.0.1:9123/`. [`issuer_slash.py`](codebox) rebuilds that first version and runs the same SDK check on it:
 
 ```
 str(AnyHttpUrl('http://127.0.0.1:9123'))           = 'http://127.0.0.1:9123/'
@@ -254,7 +254,7 @@ The requirement is per-client consent, owned by the proxy and checked before it 
 
 ## 9. Wiring it up, and what the SDK provides
 
-The Python SDK's server-side surface here is two names. `snippets/sdk_surface.py` reads them out of the installed package:
+The Python SDK's server-side surface here is two names. [`sdk_surface.py`](codebox) reads them out of the installed package:
 
 ```
 mcp 2.3.0
@@ -277,7 +277,7 @@ AuthSettings.validate_token_resource default: None
 
 `TokenVerifier` is a `Protocol` with exactly one method. Return an `AccessToken` and the request proceeds to the scope check; return `None` and the request is refused with `401`.
 
-The audience check is the verifier's to write, because nothing in the SDK's bearer authentication reads an access token's `aud` claim. Here is a verifier that does it, the first listing of `snippets/my_verifier.py`, where `introspect` (defined further down the script) reads a dictionary that stands in for the JWT library or the introspection call:
+The audience check is the verifier's to write, because nothing in the SDK's bearer authentication reads an access token's `aud` claim. Here is a verifier that does it, the first listing of [`my_verifier.py`](codebox), where `introspect` (defined further down the script) reads a dictionary that stands in for the JWT library or the introspection call:
 
 ```python
 from mcp.server.auth.provider import AccessToken, TokenVerifier
@@ -324,7 +324,7 @@ mcp = MCPServer(
 
 What those lines buy is most of section 3. The SDK installs bearer authentication middleware, wraps the MCP route so every request is checked, publishes the RFC 9728 document at the well-known path derived from `resource_server_url`, and attaches the `WWW-Authenticate` challenge to `401` and `403` responses with the metadata URL already filled in. That is the `401` and the metadata document quoted in section 4, which the project's server produces from the same settings: its `AuthSettings` also sets `validate_token_resource=True`, and its static verifier reports the server's own identifier as the resource of every token it knows.
 
-The middleware also adds two checks of its own on whatever the verifier returns. It refuses a token whose reported `expires_at` has passed, and, when `validate_token_resource=True`, a token whose reported `resource` is not `resource_server_url`. Left unset, the field defaults to `None`, behaves as `False`, and raises an `MCPDeprecationWarning` that says 3.0 will make `True` the default. `snippets/my_verifier.py` sends four tokens through `MyVerifier` and through three careless verifiers on the same settings:
+The middleware also adds two checks of its own on whatever the verifier returns. It refuses a token whose reported `expires_at` has passed, and, when `validate_token_resource=True`, a token whose reported `resource` is not `resource_server_url`. Left unset, the field defaults to `None`, behaves as `False`, and raises an `MCPDeprecationWarning` that says 3.0 will make `True` the default. [`my_verifier.py`](codebox) sends four tokens through `MyVerifier` and through three careless verifiers on the same settings:
 
 ```
 MyVerifier        for-us=200  for-calendar=401  for-us-expired=401  unknown=401
@@ -335,7 +335,7 @@ ReportsNoResource for-us=401  for-calendar=401  for-us-expired=401  unknown=401
 
 `MyVerifier` never looks at `exp`, and the expired token is refused anyway: that is the middleware. `TrustsTheToken` skips the audience check but reports the token's own `aud` as the resource, and the middleware's resource check catches the calendar token. `ClaimsItIsForUs` reports this server's identifier whatever the token says, and the calendar token gets through, because the SDK's check reads only what the verifier reports. `ReportsNoResource` is the mistake section 12 describes. The SDK's check is a second line, not a replacement for reading `aud`, and the SDK compares the two URLs leniently (its source comment: "Compare as URLs (so case and default-port spelling do not matter), a trailing slash aside."), unlike the issuer comparison of section 8.
 
-The constructor is strict, and its three refusal messages are worth knowing before meeting them in production. `snippets/sdk_surface.py` prints them:
+The constructor is strict, and its three refusal messages are worth knowing before meeting them in production. [`sdk_surface.py`](codebox) prints them:
 
 ```
 MCPServer constructor:
@@ -345,7 +345,7 @@ MCPServer constructor:
   provider without auth:            ValueError: Cannot specify auth_server_provider or token_verifier without auth settings
 ```
 
-**One gap to know about.** The specification says servers **SHOULD** include a `scope` parameter in the insufficient-scope challenge. Under `mcp==2.3.0` the header carries `error`, `error_description` and `resource_metadata`, and no `scope`; `snippets/four_requests.py` prints it and then `scope parameter present: False`:
+**One gap to know about.** The specification says servers **SHOULD** include a `scope` parameter in the insufficient-scope challenge. Under `mcp==2.3.0` the header carries `error`, `error_description` and `resource_metadata`, and no `scope`; [`four_requests.py`](codebox) prints it and then `scope parameter present: False`:
 
 ```http
 HTTP/1.1 403 Forbidden
@@ -354,11 +354,11 @@ www-authenticate: Bearer error="insufficient_scope", error_description="Required
 
 The required scope is in the human-readable description rather than the machine-readable parameter, so a client following the letter of the specification finds nothing to parse. A server that needs the parameter adds it in its own middleware. The project's `test_insufficient_scope_challenge_carries_no_scope_parameter` pins the gap, so a release that closes it fails the suite instead of quietly making this paragraph wrong.
 
-The SDK also still ships Dynamic Client Registration handlers, and in 2.3.0 they carry no deprecation marker: `snippets/sdk_surface.py` finds no occurrence of "deprecat" in the registration handler's source. They are mounted only when `ClientRegistrationOptions(enabled=True)` is passed, and the script prints `ClientRegistrationOptions().enabled = False`. Leave it that way.
+The SDK also still ships Dynamic Client Registration handlers, and in 2.3.0 they carry no deprecation marker: [`sdk_surface.py`](codebox) finds no occurrence of "deprecat" in the registration handler's source. They are mounted only when `ClientRegistrationOptions(enabled=True)` is passed, and the script prints `ClientRegistrationOptions().enabled = False`. Leave it that way.
 
 ## 10. Testing it, with four requests
 
-A resource server can be tested without an authorization server. It needs a `TokenVerifier` that accepts fixed strings, and four requests. The project's static configuration has `required_scopes=["system:read"]` and a verifier that accepts `good-token` with that scope and `weak-token` with none, and refuses everything else. `snippets/four_requests.py` sends the four, in process:
+A resource server can be tested without an authorization server. It needs a `TokenVerifier` that accepts fixed strings, and four requests. The project's static configuration has `required_scopes=["system:read"]` and a verifier that accepts `good-token` with that scope and `weak-token` with none, and refuses everything else. [`four_requests.py`](codebox) sends the four, in process:
 
 ```
 no Authorization header            401   Bearer error="invalid_token"
@@ -370,23 +370,15 @@ Authorization: Bearer good-token   200   (no challenge)
 
 Four assertions, and they cover the shape of everything in this post: the challenge is present and points somewhere real, an unknown token is refused, a valid token with thin scopes gets `403` rather than `401`, and a good token gets through. A fifth is for the audience: a token whose `aud` names a different service must get `401`, which section 5 printed. That test is the one that fails on a server nobody has audited.
 
-All five are in [tests/test_resource_server.py](../../code/20-auth/tests/test_resource_server.py), along with a sixth that is easy to forget: a *correctly* audienced token must still be accepted. Without it, the audience test would pass just as happily if the verifier refused everything, and a test that cannot tell the behavior it is checking from total failure is not a test.
+All five are in [`test_resource_server.py`](codebox), along with a sixth that is easy to forget: a *correctly* audienced token must still be accepted. Without it, the audience test would pass just as happily if the verifier refused everything, and a test that cannot tell the behavior it is checking from total failure is not a test.
 
-None of this needs a socket. `streamable_http_app()` returns a Starlette application, so the suite and the scripts drive the server in process over the Asynchronous Server Gateway Interface (ASGI), and the whole three-party exchange in [tests/test_flow.py](../../code/20-auth/tests/test_flow.py) runs with no browser and nothing to wait for.
+None of this needs a socket. `streamable_http_app()` returns a Starlette application, so the suite and the scripts drive the server in process over the Asynchronous Server Gateway Interface (ASGI), and the whole three-party exchange in [`test_flow.py`](codebox) runs with no browser and nothing to wait for.
 
-The same in-process route also shows the `Origin` check of section 3 is armed in this configuration. `streamable_http_app()` binds its protection to the loopback host by default, and a good token sent with `Origin: https://evil.example` prints `403   Invalid Origin header`. [Post 21](../21-deploying/index.md) measures the deployment where that protection is off. The well-known paths are covered too, because a client that probes only the root misses a server on a path: the tests fetch both and assert `200` and `404` respectively.
+The same in-process route also shows the `Origin` check of section 3 is armed in this configuration. `streamable_http_app()` binds its protection to the loopback host by default, and a good token sent with `Origin: https://evil.example` prints `403   Invalid Origin header`. [Post 21](mcp-021) measures the deployment where that protection is off. The well-known paths are covered too, because a client that probes only the root misses a server on a path: the tests fetch both and assert `200` and `404` respectively.
 
 ## 11. Make it run: the project and the scripts behind this post
 
-The project is the post's code, and its suite needs no network and no browser. From inside `code/20-auth/`:
-
-```bash
-uv sync --extra dev                  # once: the environment, with the test tools
-uv run --extra dev pytest            # 22 passed
-uv run python -m auth_demo           # resource server, static tokens, http://127.0.0.1:8123
-uv run python -m auth_demo --jwt     # the same, trusting the toy authorization server
-uv run python -m toy_as              # toy authorization server, http://127.0.0.1:9123
-```
+The project is the post's code, in the [code panel](codebox), and its suite needs no network and no browser. It runs the resource server with static tokens on http://127.0.0.1:8123, the same trusting the toy authorization server with `--jwt`, and the toy authorization server itself on http://127.0.0.1:9123.
 
 The end of a real run of the suite:
 
@@ -397,9 +389,9 @@ tests\test_resource_server.py ................                           [100%]
 ============================= 22 passed in 0.33s ==============================
 ```
 
-Twenty-two tests, sixteen in `tests/test_resource_server.py` and six in `tests/test_flow.py`, with no warnings; the count is the result, and the seconds vary by machine. One of them, `test_the_sdk_refuses_a_token_reported_for_another_resource`, gives the static verifier another service's resource and asserts the `401` that `validate_token_resource=True` produces. With `python -m auth_demo` running, the requests of section 10 can be sent by hand, which is the post's lab:
+Twenty-two tests, sixteen in [`test_resource_server.py`](codebox) and six in [`test_flow.py`](codebox), with no warnings; the count is the result, and the seconds vary by machine. One of them, `test_the_sdk_refuses_a_token_reported_for_another_resource`, gives the static verifier another service's resource and asserts the `401` that `validate_token_resource=True` produces. With the resource server running, the requests of section 10 can be sent by hand, which is the post's lab:
 
-```bash
+```bash lesson
 curl -i -X POST http://127.0.0.1:8123/mcp                                        # 401
 curl -i -X POST http://127.0.0.1:8123/mcp -H "Authorization: Bearer nope"        # 401
 curl -i -X POST http://127.0.0.1:8123/mcp -H "Authorization: Bearer weak-token"  # 403
@@ -407,24 +399,22 @@ curl -i http://127.0.0.1:8123/.well-known/oauth-protected-resource/mcp          
 curl -i http://127.0.0.1:8123/.well-known/oauth-protected-resource               # 404
 ```
 
-The wrong-audience request needs a signed token, which `snippets/four_requests.py` makes with the toy authorization server's signing key.
+The wrong-audience request needs a signed token, which [`four_requests.py`](codebox) makes with the toy authorization server's signing key.
 
-Six scripts under `snippets/` produce every response, header and status quoted above. Each runs from the series root with no arguments in a few seconds, imports the project from `code/20-auth/src` (and its test helpers from `code/20-auth/tests`) under the root environment, which pins `mcp[cli]==2.3.0` (and with it `httpx2`) and `pyjwt`, and serves nothing on a port:
+Six scripts under `snippets/` produce every response, header and status quoted above. Each runs with no arguments in a few seconds, imports this post's project (and its test helpers) in an environment which pins `mcp[cli]==2.3.0` (and with it `httpx2`) and `pyjwt`, and serves nothing on a port:
 
-```bash
-uv run python posts/20-authorization/snippets/four_requests.py       # sections 4, 5, 6, 10 and 12: challenges, metadata, the four requests, audience, Origin
-uv run python posts/20-authorization/snippets/three_party_flow.py    # sections 4 and 7: the whole exchange, hop by hop
-uv run python posts/20-authorization/snippets/client_id_document.py  # section 7: a Client ID Metadata Document and its URL rules
-uv run python posts/20-authorization/snippets/issuer_slash.py        # section 8: the trailing slash and the RFC 9207 check
-uv run python posts/20-authorization/snippets/sdk_surface.py         # section 9: TokenVerifier, AccessToken, AuthSettings, the constructor
-uv run python posts/20-authorization/snippets/my_verifier.py         # sections 9 and 12: the audience check and the SDK's second check
-```
+- [`four_requests.py`](codebox): sections 4, 5, 6, 10 and 12: challenges, metadata, the four requests, audience, Origin.
+- [`three_party_flow.py`](codebox): sections 4 and 7: the whole exchange, hop by hop.
+- [`client_id_document.py`](codebox): section 7: a Client ID Metadata Document and its URL rules.
+- [`issuer_slash.py`](codebox): section 8: the trailing slash and the RFC 9207 check.
+- [`sdk_surface.py`](codebox): section 9: TokenVerifier, AccessToken, AuthSettings, the constructor.
+- [`my_verifier.py`](codebox): sections 9 and 12: the audience check and the SDK's second check.
 
 Running the full flow against a real identity provider is left to that provider's documentation; the toy authorization server exists so the three-party exchange is reproducible on a laptop.
 
 ## 12. What can go wrong?
 
-**Leaving `validate_token_resource` unset with a verifier that trusts the token.** The server starts, and the only sign is a warning on standard error. `snippets/my_verifier.py` runs the careless `TrustsTheToken` verifier with the field left out:
+**Leaving `validate_token_resource` unset with a verifier that trusts the token.** The server starts, and the only sign is a warning on standard error. [`my_verifier.py`](codebox) runs the careless `TrustsTheToken` verifier with the field left out:
 
 ```
 TrustsTheToken again, with validate_token_resource left unset:
@@ -442,7 +432,7 @@ logged for ReportsNoResource, first of 1: WARNING mcp.server.auth.middleware.bea
 
 The verifier must set `AccessToken.resource` to the audience it confirmed; a table-lookup verifier, which has no `aud` to read, has to be told which resource to report, which is why the project's `build_static_server` passes `resource_url(host, port)` to its `StaticTokenVerifier`.
 
-**Testing by hand with a good token and no body.** A bare `curl -X POST` with `good-token` gets past authorization and is then refused by the transport: `snippets/four_requests.py` prints `400   Invalid Content-Type header`. That is a transport refusal, not an authorization one. A real request carries `Content-Type: application/json`, the `Accept`, `MCP-Protocol-Version` and `Mcp-Method` headers, and a body whose `params._meta` holds the protocol version and client capabilities, as [post 03](../03-wire-protocol/index.md) builds by hand.
+**Testing by hand with a good token and no body.** A bare `curl -X POST` with `good-token` gets past authorization and is then refused by the transport: [`four_requests.py`](codebox) prints `400   Invalid Content-Type header`. That is a transport refusal, not an authorization one. A real request carries `Content-Type: application/json`, the `Accept`, `MCP-Protocol-Version` and `Mcp-Method` headers, and a body whose `params._meta` holds the protocol version and client capabilities, as [post 03](mcp-003) builds by hand.
 
 ## Common pitfalls
 
@@ -455,19 +445,17 @@ The verifier must set `AccessToken.resource` to the audience it confirmed; a tab
 
 ## Further reading
 
-- Specification, *"Authorization"*, revision 2026-07-28, including its Client Registration, Authorization Server Discovery, and Security Considerations sections. Every requirement quoted in sections 1 to 8. <https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization>
-- Specification, *"Client registration"*, revision 2026-07-28. Client ID Metadata Documents, and Dynamic Client Registration as deprecated (section 7). <https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/client-registration>
-- Specification, *"Security Best Practices"*. Token passthrough, the confused deputy, state handle hijacking, and scope minimization. <https://modelcontextprotocol.io/docs/2026-07-28/tutorials/security/security_best_practices>
-- Specification, *"Transports: Streamable HTTP"*, revision 2026-07-28. The `Origin` rule of section 3. <https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http>
-- Specification, deprecated features registry. The window for Dynamic Client Registration. <https://modelcontextprotocol.io/specification/2026-07-28/deprecated>
-- RFC 9728, *OAuth 2.0 Protected Resource Metadata*; RFC 8707, *Resource Indicators for OAuth 2.0*; RFC 9207, *OAuth 2.0 Authorization Server Issuer Identification*; RFC 7591, *OAuth 2.0 Dynamic Client Registration Protocol*; RFC 7636, *Proof Key for Code Exchange (PKCE)*.
-- SEP-991, *OAuth Client ID Metadata Documents (CIMD)*; SEP-2468, *RFC 9207 issuer validation*.
-- MCP Python SDK, release 2.3.0. `TokenVerifier`, `AuthSettings`, the bearer middleware, and the client's issuer check. <https://github.com/modelcontextprotocol/python-sdk>
-- [code/20-auth/](../../code/20-auth/). The resource server, the toy authorization server, and the twenty-two tests run in section 11.
-
-Full citations are in [REFERENCES.md](../../REFERENCES.md).
+- Specification, [*"Authorization"*](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization), revision 2026-07-28, including its Client Registration, Authorization Server Discovery, and Security Considerations sections. Every requirement quoted in sections 1 to 8.
+- Specification, [*"Client registration"*](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/client-registration), revision 2026-07-28. Client ID Metadata Documents, and Dynamic Client Registration as deprecated (section 7).
+- Specification, [*"Security Best Practices"*](https://modelcontextprotocol.io/docs/2026-07-28/tutorials/security/security_best_practices). Token passthrough, the confused deputy, state handle hijacking, and scope minimization.
+- Specification, [*"Transports: Streamable HTTP"*](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http), revision 2026-07-28. The `Origin` rule of section 3.
+- Specification, [deprecated features registry](https://modelcontextprotocol.io/specification/2026-07-28/deprecated). The window for Dynamic Client Registration.
+- [RFC 9728](https://www.rfc-editor.org/rfc/rfc9728), *OAuth 2.0 Protected Resource Metadata*; [RFC 8707](https://www.rfc-editor.org/rfc/rfc8707), *Resource Indicators for OAuth 2.0*; [RFC 9207](https://www.rfc-editor.org/rfc/rfc9207), *OAuth 2.0 Authorization Server Issuer Identification*; [RFC 7591](https://www.rfc-editor.org/rfc/rfc7591), *OAuth 2.0 Dynamic Client Registration Protocol*; [RFC 7636](https://www.rfc-editor.org/rfc/rfc7636), *Proof Key for Code Exchange (PKCE)*.
+- SEP-991, *OAuth Client ID Metadata Documents (CIMD)*; SEP-2468, *[RFC 9207](https://www.rfc-editor.org/rfc/rfc9207) issuer validation*.
+- [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk), release 2.3.0. `TokenVerifier`, `AuthSettings`, the bearer middleware, and the client's issuer check.
+- this post's project in the [code panel](codebox). The resource server, the toy authorization server, and the twenty-two tests run in section 11.
 
 ## What to read next
 
-- **[Post 21 - Deploying to production: containers, scaling, and observability](../21-deploying/index.md):** the container that runs a server like this one, and the measured case where `Origin` validation is off.
-- **[Post 23 - Project 4: One server, every client](../23-multi-client/index.md):** one server configured in six hosts over both transports, and the point at which per-user data makes this post's resource server necessary.
+- **[Post 21 - Deploying to production: containers, scaling, and observability](mcp-021):** the container that runs a server like this one, and the measured case where `Origin` validation is off.
+- **[Post 23 - Project 4: One server, every client](mcp-023):** one server configured in six hosts over both transports, and the point at which per-user data makes this post's resource server necessary.
