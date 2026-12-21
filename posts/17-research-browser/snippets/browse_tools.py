@@ -1,9 +1,6 @@
 """Post 17, sections 2, 5, 8, 10 and 11: the browsing tools as a client sees them.
 
-Run from the series root:
-    uv run python posts/17-research-browser/snippets/browse_tools.py
-
-Imports the package under code/17-research-browser/src, installs the suite's
+Imports the package under posts/17-research-browser/snippets/project/research-browser/src, installs the suite's
 `FixtureFetcher` from tests/conftest.py in place of Chromium (no browser, no
 network: the committed fixtures stand in for three URLs under example.com), and
 connects an in-memory client. Prints the published surface, the browse_url
@@ -20,9 +17,9 @@ import logging
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-PROJECT = ROOT / "code" / "17-research-browser"
+PROJECT = ROOT / "posts" / "17-research-browser" / "snippets" / "project" / "research-browser"
 
 sys.path[:0] = [str(PROJECT / "src"), str(PROJECT / "tests")]
 

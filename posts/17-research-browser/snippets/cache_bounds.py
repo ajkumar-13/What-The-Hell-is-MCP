@@ -1,9 +1,6 @@
 """Post 17, section 6: the page cache's two bounds, and what the protocol caches.
 
-Run from the series root:
-    uv run python posts/17-research-browser/snippets/cache_bounds.py
-
-Imports `PageCache` from code/17-research-browser/src and the suite's
+Imports `PageCache` from posts/17-research-browser/snippets/project/research-browser/src and the suite's
 `FakeClock` and `make_extraction` from tests/test_cache.py, so time moves by
 hand and nothing sleeps. Prints the defaults, the age bound, the count bound,
 the stale-first eviction, the counters across a clear, and then, over an
@@ -19,9 +16,9 @@ import logging
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-PROJECT = ROOT / "code" / "17-research-browser"
+PROJECT = ROOT / "posts" / "17-research-browser" / "snippets" / "project" / "research-browser"
 
 sys.path[:0] = [str(PROJECT / "src"), str(PROJECT / "tests")]
 

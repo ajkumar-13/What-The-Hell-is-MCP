@@ -1,9 +1,6 @@
 """Post 17, section 3: the seam that keeps the browser out of the tests.
 
-Run from the series root:
-    uv run python posts/17-research-browser/snippets/fetcher_seam.py
-
-Imports the package under code/17-research-browser/src and never starts
+Imports the package under posts/17-research-browser/snippets/project/research-browser/src and never starts
 Chromium: it checks that importing the server did not import Playwright, lists
 what the `PageFetcher` protocol asks for, shows the refusal a session with no
 fetcher gives, and then runs the server's real lifespan over an in-memory client
@@ -19,9 +16,9 @@ import logging
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-PROJECT = ROOT / "code" / "17-research-browser"
+PROJECT = ROOT / "posts" / "17-research-browser" / "snippets" / "project" / "research-browser"
 
 sys.path[:0] = [str(PROJECT / "src"), str(PROJECT / "tests")]
 

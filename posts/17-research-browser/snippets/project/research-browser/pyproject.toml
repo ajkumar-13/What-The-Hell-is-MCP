@@ -2,7 +2,6 @@
 name = "mcp-research-browser"
 version = "0.2.0"
 description = "The deep research browser MCP server built across posts 17 and 18 of the series"
-readme = "README.md"
 requires-python = ">=3.10"
 
 # Pinned exactly. This project was written and tested against mcp 2.3.0, a

@@ -221,7 +221,7 @@
         "imports"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "Why does the research browser import `playwright.async_api` inside `PlaywrightFetcher.start()` rather than at the top of `browser.py`?",
       "select": "single",
       "options": [
@@ -250,7 +250,7 @@
           "feedback": "They are separate: `uv sync` installs the bindings and `playwright install chromium` downloads the browser, which is exactly why the error has to say which step is missing."
         }
       ],
-      "explanation": "Section 3: installing the Python package is only half the installation, and a server that cannot import its own modules cannot say what is missing. `snippets/fetcher_seam.py` prints that `playwright` is not in `sys.modules` after importing the server.",
+      "explanation": "Section 3: installing the Python package is only half the installation, and a server that cannot import its own modules cannot say what is missing. `fetcher_seam.py` prints that `playwright` is not in `sys.modules` after importing the server.",
       "hints": [
         "Ask what the server can still do when an import at module load fails."
       ]

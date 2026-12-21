@@ -1,8 +1,5 @@
 """Post 17, section 11: what a host sees when Chromium cannot be launched.
 
-Run from the series root:
-    uv run python posts/17-research-browser/snippets/launch_failure.py
-
 With no argument this is the client. It starts itself again with `--serve` as
 a stdio server, a flag that is not meant to be run by hand, writes one
 `server/discover` request to it, and prints the exit status, what came back on
@@ -22,9 +19,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-PROJECT = ROOT / "code" / "17-research-browser"
+PROJECT = ROOT / "posts" / "17-research-browser" / "snippets" / "project" / "research-browser"
 
 sys.path[:0] = [str(PROJECT / "src")]
 

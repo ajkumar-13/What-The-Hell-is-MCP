@@ -1,9 +1,6 @@
 """Post 17, sections 7 and 8: a screenshot as an image block, and the alternatives.
 
-Run from the series root:
-    uv run python posts/17-research-browser/snippets/screenshots.py
-
-Imports the package under code/17-research-browser/src, installs the suite's
+Imports the package under posts/17-research-browser/snippets/project/research-browser/src, installs the suite's
 `FixtureFetcher` from tests/conftest.py (its screenshot is a real 1x1 PNG, so no
 browser is started), and connects an in-memory client. Prints the published
 schema of `screenshot_page`, the blocks its result carries, and the structured
@@ -21,9 +18,9 @@ import logging
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-PROJECT = ROOT / "code" / "17-research-browser"
+PROJECT = ROOT / "posts" / "17-research-browser" / "snippets" / "project" / "research-browser"
 
 sys.path[:0] = [str(PROJECT / "src"), str(PROJECT / "tests")]
 

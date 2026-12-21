@@ -1,10 +1,7 @@
 """Post 17, sections 2, 4 and 5: what the extractor keeps from each committed page.
 
-Run from the series root:
-    uv run python posts/17-research-browser/snippets/extraction.py
-
-Imports `extract()` from code/17-research-browser/src and the fixtures and the
-`hydrate()` helper from code/17-research-browser/tests/conftest.py, as the
+Imports `extract()` from posts/17-research-browser/snippets/project/research-browser/src and the fixtures and the
+`hydrate()` helper from posts/17-research-browser/snippets/project/research-browser/tests/conftest.py, as the
 project's tests do. No browser and no network: the rendered row is `hydrate()`,
 the suite's deterministic stand-in for the page's own script. Prints the
 measured table, the ratios the post derives from it, where the bytes of the two
@@ -18,9 +15,9 @@ import logging
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-PROJECT = ROOT / "code" / "17-research-browser"
+PROJECT = ROOT / "posts" / "17-research-browser" / "snippets" / "project" / "research-browser"
 
 sys.path[:0] = [str(PROJECT / "src"), str(PROJECT / "tests")]
 
