@@ -2,7 +2,6 @@
 name = "mcp-k8s-responder"
 version = "0.1.0"
 description = "The Kubernetes DevOps first-responder MCP server built across posts 15 and 16 of the series"
-readme = "README.md"
 requires-python = ">=3.10"
 
 # Pinned exactly. This project was written and tested against mcp 2.3.0, a

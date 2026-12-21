@@ -1,9 +1,6 @@
 """Post 15, sections 1 and 4: the tools the first responder publishes, and where each lives.
 
-Run from the series root:
-    uv run python posts/15-devops-responder/snippets/tool_surface.py
-
-Imports the package under code/15-devops-responder/src and connects an
+Imports the package under posts/15-devops-responder/snippets/project/devops-responder/src and connects an
 in-memory client to it, as the project's tests do. No cluster is
 needed for tools/list. Prints every tool with its arguments, its annotations,
 whether it publishes an outputSchema and the module that defines it; then the
@@ -17,9 +14,9 @@ import inspect
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-PROJECT = ROOT / "code" / "15-devops-responder"
+PROJECT = ROOT / "posts" / "15-devops-responder" / "snippets" / "project" / "devops-responder"
 
 sys.path[:0] = [str(PROJECT / "src")]
 

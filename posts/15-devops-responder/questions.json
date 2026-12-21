@@ -116,7 +116,7 @@
         "errors"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "A contributor adds `class QuotaError(Exception)` to the project and raises `QuotaError(\"Namespace quota exceeded; ask for 2 replicas or fewer.\")` from inside a tool. A model calls that tool against a cluster where the quota is full. Under `mcp==2.3.0`, what does the model read?",
       "select": "single",
       "options": [
@@ -142,13 +142,13 @@
           "key": "d",
           "text": "Nothing: the client times out because the server's handler died.",
           "correct": false,
-          "feedback": "The server catches the exception and answers; `snippets/refusals.py` shows the reply arriving at once."
+          "feedback": "The server catches the exception and answers; `refusals.py` shows the reply arriving at once."
         }
       ],
-      "explanation": "Section 3 and section 10 show the contract: a `ToolError` raised in a tool reaches the model as an `isError` result carrying its message, and anything else is a crash whose message the model never sees. `snippets/refusals.py` raises the same refusal both ways and prints both results.",
+      "explanation": "Section 3 and section 10 show the contract: a `ToolError` raised in a tool reaches the model as an `isError` result carrying its message, and anything else is a crash whose message the model never sees. `refusals.py` raises the same refusal both ways and prints both results.",
       "hints": [
         "Look at which base class `ClusterError` has, and why the post says it chose it.",
-        "Compare the last two blocks `snippets/refusals.py` prints."
+        "Compare the last two blocks `refusals.py` prints."
       ]
     },
     {
@@ -215,7 +215,7 @@
         "oom"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "A pod's container is waiting with reason `CrashLoopBackOff` after 6 restarts, and its previous instance terminated with reason `OOMKilled` and exit code 137. Which verdict does `analyze()` return?",
       "select": "single",
       "options": [
@@ -229,7 +229,7 @@
           "key": "b",
           "text": "`oom_killed`, at high confidence.",
           "correct": true,
-          "feedback": "Correct. The order is specificity, not severity: the memory kill is the actionable reading, so it is checked first; `snippets/diagnosis.py` prints `oom_killed (high)` for this pod."
+          "feedback": "Correct. The order is specificity, not severity: the memory kill is the actionable reading, so it is checked first; `diagnosis.py` prints `oom_killed (high)` for this pod."
         },
         {
           "key": "c",
@@ -722,7 +722,7 @@
         "events"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "`describe_pod` comes back with `isError: false`, a full `containers` list, and `\"events\": []`, and the diagnosis has no finding whose `source` is `events`. What may the reader conclude?",
       "select": "single",
       "options": [
@@ -751,7 +751,7 @@
           "feedback": "The container states are read separately and can still show a crash loop; an empty event list says nothing about health."
         }
       ],
-      "explanation": "Sections 5 and 10: the helper that reads a pod's events returns `[]` on any `ClusterError`, so losing event access degrades the diagnosis instead of failing it. `snippets/refusals.py` shows the 403 case producing `isError: false` and `events: []` with nothing in the log, which is why the empty list is ambiguous.",
+      "explanation": "Sections 5 and 10: the helper that reads a pod's events returns `[]` on any `ClusterError`, so losing event access degrades the diagnosis instead of failing it. `refusals.py` shows the 403 case producing `isError: false` and `events: []` with nothing in the log, which is why the empty list is ambiguous.",
       "hints": [
         "Events expire, and reading them needs its own permission.",
         "Recall what the helper does when the events call raises."
@@ -772,7 +772,7 @@
         "read-only"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "The package has five modules: `app`, `cluster`, `inspect`, `diagnose` and `remediate`. Which one is the only module whose code can change the cluster?",
       "answer": {
         "model": "`remediate` (`remediate.py`)",
@@ -780,7 +780,7 @@
           "^(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|might be|not sure|unsure|i think|i guess)\\b)(?![\\s\\S]*\\b(?:not|never|isn't|is not)\\s+(?:the\\s+)?(?:module\\s+)?[\\\"'`]?(?:k8s_responder[./])?remediate)(?![\\s\\S]*\\bremediate(?:\\.py)?[\\\"'`]?\\s*(?:,|\\bor\\b|\\band\\b|/|\\+)\\s*[\\\"'`]?(?:k8s_responder[./])?(?:inspect|diagnose|cluster|app)\\b)(?![\\s\\S]*\\b(?:inspect|diagnose|cluster|app)(?:\\.py)?[\\\"'`]?\\s*(?:,|\\bor\\b|\\band\\b|/|\\+)\\s*[\\\"'`]?(?:k8s_responder[./])?remediate)(?![\\s\\S]*\\bremediate(?:\\.py)?[\\\"'`]?\\s+(?:is not|isn't|is never|cannot|can't|does not|doesn't)\\b)[\\s\\S]*\\bremediate\\b[\\s\\S]*$"
         ]
       },
-      "explanation": "Section 4's table: only `remediate.py` writes (restart, scale, rollback, post 16), and `snippets/tool_surface.py` finds `delete_namespaced` and `patch_namespaced` in its source and none in `inspect.py` or `diagnose.py`. The writing tools exist only because `__init__.py` imports it.",
+      "explanation": "Section 4's table: only `remediate.py` writes (restart, scale, rollback, post 16), and `tool_surface.py` finds `delete_namespaced` and `patch_namespaced` in its source and none in `inspect.py` or `diagnose.py`. The writing tools exist only because `__init__.py` imports it.",
       "hints": [
         "It is the module post 16 writes."
       ]

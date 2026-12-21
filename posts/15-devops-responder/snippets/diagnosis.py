@@ -1,8 +1,5 @@
 """Post 15, sections 5 and 7: correlating three sources into one verdict.
 
-Run from the series root:
-    uv run python posts/15-devops-responder/snippets/diagnosis.py
-
 Calls the real diagnose_pod and find_crash_loops tools
 over an in-memory client against the fixture of tests/conftest.py, then hands
 synthetic pods built with that file's helpers straight to the pure function
@@ -19,9 +16,9 @@ import json
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-PROJECT = ROOT / "code" / "15-devops-responder"
+PROJECT = ROOT / "posts" / "15-devops-responder" / "snippets" / "project" / "devops-responder"
 
 sys.path[:0] = [str(PROJECT / "src"), str(PROJECT / "tests")]
 

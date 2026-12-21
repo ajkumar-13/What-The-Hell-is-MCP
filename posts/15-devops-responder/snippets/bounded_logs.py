@@ -1,8 +1,5 @@
 """Post 15, section 6: get_logs, bounded in lines and in bytes, against the fake cluster.
 
-Run from the series root:
-    uv run python posts/15-devops-responder/snippets/bounded_logs.py
-
 Installs the fixture of tests/conftest.py as the cluster,
 and calls the real get_logs tool over an in-memory client:
 
@@ -22,9 +19,9 @@ import json
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-PROJECT = ROOT / "code" / "15-devops-responder"
+PROJECT = ROOT / "posts" / "15-devops-responder" / "snippets" / "project" / "devops-responder"
 
 sys.path[:0] = [str(PROJECT / "src"), str(PROJECT / "tests")]
 

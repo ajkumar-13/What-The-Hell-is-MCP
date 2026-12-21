@@ -1,8 +1,5 @@
 """Post 15, sections 3 and 10: what the model reads when a tool cannot answer.
 
-Run from the series root:
-    uv run python posts/15-devops-responder/snippets/refusals.py
-
 Prints the class chain of the project's ClusterError, then
 calls the real tools over an in-memory client in four situations: a pod that
 does not exist, a cluster that forbids reading events, no credentials at all
@@ -20,9 +17,9 @@ import sys
 import tempfile
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-PROJECT = ROOT / "code" / "15-devops-responder"
+PROJECT = ROOT / "posts" / "15-devops-responder" / "snippets" / "project" / "devops-responder"
 
 sys.path[:0] = [str(PROJECT / "src"), str(PROJECT / "tests")]
 

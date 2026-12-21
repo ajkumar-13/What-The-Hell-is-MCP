@@ -1,8 +1,5 @@
 """Post 15, section 2: one tools/call to the first responder, by hand, over stdio.
 
-Run from the series root:
-    uv run python posts/15-devops-responder/snippets/wire_by_hand.py
-
 The script starts itself again with `--serve`, as a stdio server that has the fake cluster of the
 project's tests/conftest.py installed in place of a real one, writes one
 JSON-RPC request line to that server's standard input, and reads one line back.
@@ -18,9 +15,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-PROJECT = ROOT / "code" / "15-devops-responder"
+PROJECT = ROOT / "posts" / "15-devops-responder" / "snippets" / "project" / "devops-responder"
 
 sys.path[:0] = [str(PROJECT / "src"), str(PROJECT / "tests")]
 

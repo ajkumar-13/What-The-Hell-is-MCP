@@ -1,8 +1,5 @@
 """Post 15, section 3: a blocking client on the event loop, and the one function that avoids it.
 
-Run from the series root:
-    uv run python posts/15-devops-responder/snippets/event_loop.py
-
 Imports the project's package and test fixture, then:
 
 1. Registers a deliberately wrong `list_pods` on a throwaway server, one that
@@ -27,9 +24,9 @@ import sys
 import time
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-PROJECT = ROOT / "code" / "15-devops-responder"
+PROJECT = ROOT / "posts" / "15-devops-responder" / "snippets" / "project" / "devops-responder"
 
 sys.path[:0] = [str(PROJECT / "src"), str(PROJECT / "tests")]
 
