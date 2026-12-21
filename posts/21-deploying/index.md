@@ -368,7 +368,7 @@ The instinct is to look at compute, because that line item carries the server's 
 
 **Every tool description is billed on every turn.** A host sends the model the tool catalog with each request, so a three-hundred-word description on a tool the model never picks is a tax paid continuously; that is an argument about money for the schema discipline of [post 06](mcp-006).
 
-**Every tool result is billed at whatever size it was returned.** [post 17](mcp-017) is about this lever: a resource link the host can choose to follow costs almost nothing, and the same content inlined costs its full length every turn it stays in context.
+**Every tool result is billed at whatever size it was returned.** [Post 17](mcp-017) is about this lever: a resource link the host can choose to follow costs almost nothing, and the same content inlined costs its full length every turn it stays in context.
 
 **Caching moves work off both.** A `tools/list` with a sensible `ttlMs` and a `"public"` scope stops a shared gateway asking again, and it stabilizes the bytes the host sends the model, which matters for prompt caching: a catalog that is byte-for-byte identical between turns can be cached by the model provider, and one that reorders itself cannot.
 

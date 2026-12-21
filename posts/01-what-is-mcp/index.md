@@ -256,7 +256,7 @@ Twenty-four posts in six parts. Read them in order if MCP is new; each part also
 | **V. Production** | 19 to 22 | The attacks the protocol does not stop, authorization with OAuth 2.1, deployment, and publishing. |
 | **VI. Interoperability and the frontier** | 23 and 24 | One server configured in six hosts, then extensions and MCP Apps. |
 
-**Two ways through Part I.** [post 03](mcp-003) and [post 04](mcp-004) are the longest in Part I, and both are reference-shaped: the wire format field by field, then the transports header by header. A reader who likes firm ground before building reads them in order and continues to [post 05](mcp-005).
+**Two ways through Part I.** [Post 03](mcp-003) and [post 04](mcp-004) are the longest in Part I, and both are reference-shaped: the wire format field by field, then the transports header by header. A reader who likes firm ground before building reads them in order and continues to [post 05](mcp-005).
 
 A reader who would rather have something running first treats section 3 above as the warm-up, reads [post 02](mcp-002) for the three roles, then goes straight to [post 05](mcp-005) and writes a server, coming back to post 03 and post 04 to learn what the library was doing behind the scenes, which is usually the first time something breaks. Neither route skips anything. They differ only in when the wire format arrives.
 

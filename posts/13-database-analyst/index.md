@@ -490,7 +490,7 @@ class QueryResult:
     error: str = ""
 ```
 
-**The class-body annotations are load-bearing.** [post 06](mcp-006) has the full failure and [post 12](mcp-012) has the test that catches it, which is why every tool in this project is asserted to publish an output schema. Returning a formatted string instead gives up both the schema and the structured object.
+**The class-body annotations are load-bearing.** [Post 06](mcp-006) has the full failure and [post 12](mcp-012) has the test that catches it, which is why every tool in this project is asserted to publish an output schema. Returning a formatted string instead gives up both the schema and the structured object.
 
 The other half of structured output is coercion. PostgreSQL hands back types JSON has no opinion about, and `jsonable()` in [`query.py`](codebox) maps each one. The interesting branch is the first after the primitives:
 
