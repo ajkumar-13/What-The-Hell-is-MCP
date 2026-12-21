@@ -1,7 +1,8 @@
 """The same tiny server, served over Streamable HTTP, and a demonstration of it.
 
-    uv run python posts/04-transports/snippets/http_hello.py           # the demonstration
-    uv run python posts/04-transports/snippets/http_hello.py --serve   # a real server on 127.0.0.1:8000/mcp
+Arguments:
+    (none)   the demonstration
+    --serve  a real server on 127.0.0.1:8000/mcp
 
 With no arguments the file starts itself as a server on a free loopback port,
 sends it hand-composed POSTs with nothing but httpx (no MCP client), prints

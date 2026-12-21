@@ -1,7 +1,8 @@
 """The same tiny server, served over stdio, and a demonstration of it.
 
-    uv run python posts/04-transports/snippets/stdio_hello.py           # the demonstration
-    uv run python posts/04-transports/snippets/stdio_hello.py --serve   # the server a host spawns
+Arguments:
+    (none)   the demonstration
+    --serve  the server a host spawns
 
 With no arguments the file spawns itself with --serve as a child process, twice:
 once driven by nothing but subprocess and json, one newline-delimited frame at

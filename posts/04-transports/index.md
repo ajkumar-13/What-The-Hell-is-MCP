@@ -2,7 +2,7 @@
 
 > **TL;DR.** The transport is the only layer of the Model Context Protocol (MCP) that knows about processes and sockets, and the specification defines two: stdio, where the host spawns the server as a child process and exchanges one JavaScript Object Notation (JSON) message per line over its pipes, and Streamable HTTP (Hypertext Transfer Protocol), where the server listens on one endpoint and answers each ordinary POST with one JSON object or an event stream scoped to that request. The messages are identical on both, so the choice follows the shape of the deployment, not any capability. On stdio a single stray write to standard output corrupts the frame stream, and although the SDK used here diverts writes made while it serves, a startup banner or text that Python buffered until exit still lands on the pipe; on HTTP every POST mirrors its revision and method, and for three methods a name, into headers that a load balancer routes on and the server must check against the body. Four scripts in `snippets/` reproduce every exchange quoted here that is not the specification's own example, including how a server of revision 2026-07-28 answers a client that still expects sessions.
 >
-> **Prerequisites:** [Post 03](../03-wire-protocol/index.md).
+> **Prerequisites:** [Post 03 - The wire protocol: JSON-RPC, discovery, and the stateless model](mcp-003).
 > **Safe to skip?** Skip it if the reader can already list every header a Streamable HTTP POST needs, say why one `print()` breaks a stdio server, and tell a modern server from a legacy one with a single probe.
 >
 > **After reading, you will be able to:**
@@ -20,11 +20,11 @@
 
 ## 1. The question: one message, two ways to move it
 
-This post asks how identical messages physically travel over stdio and over Streamable HTTP, and how the shape of a deployment should choose between them. Part II builds the first real server; this post reads both transports at the wire level first, and a reader who has not written a server yet loses nothing, since [post 05](../05-first-server/index.md) does not assume this post and this post does not assume post 05.
+This post asks how identical messages physically travel over stdio and over Streamable HTTP, and how the shape of a deployment should choose between them. Part II builds the first real server; this post reads both transports at the wire level first, and a reader who has not written a server yet loses nothing, since [post 05](mcp-005) does not assume this post and this post does not assume post 05.
 
 Consider one server and two deployments. On a laptop, a desktop host such as Claude Desktop starts it by running a command, which makes the server a child process with three pipes attached and no network anywhere. A colleague wants the same server available to a team from a browser-based host on another continent, which means a listening socket, a certificate, and a load balancer. Same file, same tools, same JSON.
 
-That gap is what a transport is for. [Post 03](../03-wire-protocol/index.md) covered the messages themselves: the JSON-RPC 2.0 envelope (JSON remote procedure call), `server/discover`, the `_meta` contract, `resultType`, and the split between protocol errors and tool execution errors. It said almost nothing about how the bytes get from one process to another, and this post is only that.
+That gap is what a transport is for. [Post 03](mcp-003) covered the messages themselves: the JSON-RPC 2.0 envelope (JSON remote procedure call), `server/discover`, the `_meta` contract, `resultType`, and the split between protocol errors and tool execution errors. It said almost nothing about how the bytes get from one process to another, and this post is only that.
 
 MCP defines two standard transports.
 
@@ -54,11 +54,11 @@ A parent process starts a child and keeps hold of the three streams every proces
 - The client **must not** write JSON-RPC responses.
 - The server **must not** write JSON-RPC requests to `stdout`.
 
-The last two restate [post 03](../03-wire-protocol/index.md)'s message-direction rules at the transport layer. Requests travel one way in this revision, so a server writes exactly three kinds of message: responses correlated by `id`; notifications relating to a request currently in flight, such as `notifications/progress` and `notifications/message`; and notifications belonging to an active `subscriptions/listen` request, which a client correlates using `_meta["io.modelcontextprotocol/subscriptionId"]`.
+The last two restate [post 03](mcp-003)'s message-direction rules at the transport layer. Requests travel one way in this revision, so a server writes exactly three kinds of message: responses correlated by `id`; notifications relating to a request currently in flight, such as `notifications/progress` and `notifications/message`; and notifications belonging to an active `subscriptions/listen` request, which a client correlates using `_meta["io.modelcontextprotocol/subscriptionId"]`.
 
 There is no header layer here. The specification puts it in one sentence: all request metadata for the stdio transport is carried inline in the JSON-RPC message body. Everything section 5 says about `MCP-Protocol-Version` and `Mcp-Method` does not apply.
 
-Here is the whole server, the top of [snippets/stdio_hello.py](snippets/stdio_hello.py):
+Here is the whole server, the top of [`stdio_hello.py`](codebox):
 
 ```python
 import argparse
@@ -145,7 +145,7 @@ Read literally it is obvious. In practice it collides with the most reflexive ac
 
 *Left, one line of prose in a stream that must contain only JSON. Right, the same diagnostic on the pipe that was built for it.*
 
-[snippets/stdout_trap.py](snippets/stdout_trap.py) is the server of section 2 with two bugs, one in each tool:
+[`stdout_trap.py`](codebox) is the server of section 2 with two bugs, one in each tool:
 
 ```python
 @mcp.tool()
@@ -265,7 +265,7 @@ Rule 5 has almost nothing to apply to. The specification notes that this revisio
 - On a long-lived stream, notably `subscriptions/listen`, servers are encouraged to emit an SSE comment line periodically as a keep-alive, meaning a line beginning with a colon. Clients must ignore those lines and must not treat them as malformed.
 - Resumable streams via `Last-Event-ID` **are not supported** (section 7).
 
-Here is a real one. [snippets/progress_stream.py](snippets/progress_stream.py) serves one tool, `slow_count`, which reports progress at each of its steps, and sends it a hand-composed `tools/call` with a `progressToken` in `_meta`. The response headers come first (the script leaves out `date` and `server`), then the raw stream, with the long `data:` lines broken after commas for width:
+Here is a real one. [`progress_stream.py`](codebox) serves one tool, `slow_count`, which reports progress at each of its steps, and sends it a hand-composed `tools/call` with a `progressToken` in `_meta`. The response headers come first (the script leaves out `date` and `server`), then the raw stream, with the long `data:` lines broken after commas for width:
 
 ```text
 HTTP 200
@@ -299,7 +299,7 @@ Four things in that capture are the specification made visible. `x-accel-bufferi
 
 The same SDK answers `tools/list`, and any call that finishes without sending a notification, with one plain JSON object and `Content-Type: application/json`. It commits to an event stream only when the handler emits a notification, or when the handler has run silently for 15 seconds, at which point it opens the stream so that a `: ping` comment line can keep an idle proxy from closing the connection. A client does not get to choose which, which is why the `Accept` header lists both.
 
-**The status codes**, from the Streamable HTTP page:
+**The status codes**, from the [Streamable HTTP page](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http):
 
 | Situation | Status | Body |
 |---|---|---|
@@ -317,7 +317,7 @@ The same SDK answers `tools/list`, and any call that finishes without sending a 
 
 The `404` deserves a note, because a `404` from an HTTP endpoint usually means "wrong address". Here it means "right endpoint, unknown method", and the JSON-RPC error body is what tells the two apart. The specification says so explicitly: the body distinguishes this case from a `404` returned by an older HTTP+SSE server that does not host a modern MCP endpoint.
 
-[snippets/http_hello.py](snippets/http_hello.py) is the server of section 2 on this transport, and the same tool. Run with no arguments, it starts itself as a server on a free loopback port, sends it hand-composed POSTs with `httpx` and no MCP client at all, prints what came back, and stops the server. Two rows of the table, from that run:
+[`http_hello.py`](codebox) is the server of section 2 on this transport, and the same tool. Run with no arguments, it starts itself as a server on a free loopback port, sends it hand-composed POSTs with `httpx` and no MCP client at all, prints what came back, and stops the server. Two rows of the table, from that run:
 
 ```text
 --- unknown method
@@ -352,7 +352,7 @@ INFO:     Application startup complete.
 INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
 ```
 
-Pointed at `http://127.0.0.1:8000/mcp`, the no-SDK client of [post 03](../03-wire-protocol/index.md), `raw_discover.py`, reads the server's discovery result and tool list with nothing but an HTTP client.
+Pointed at `http://127.0.0.1:8000/mcp`, the no-SDK client of [post 03](mcp-003), `raw_discover.py`, reads the server's discovery result and tool list with nothing but an HTTP client.
 
 ## 5. The headers, one by one
 
@@ -394,7 +394,7 @@ Mcp-Name: get_weather
 }
 ```
 
-Every routing-relevant value appears twice: once in a header a proxy can read cheaply, once in the body the server executes. That duplication is the design, and it is also its only real hazard, which is why validation is mandatory. The safe way to produce the headers is to derive them from the finished body rather than to write them separately. That is what `headers_for` in `http_hello.py` does, where `NAME_BEARING` maps the three name-bearing methods to the field `Mcp-Name` copies:
+Every routing-relevant value appears twice: once in a header a proxy can read cheaply, once in the body the server executes. That duplication is the design, and it is also its only real hazard, which is why validation is mandatory. The safe way to produce the headers is to derive them from the finished body rather than to write them separately. That is what `headers_for` in [`http_hello.py`](codebox) does, where `NAME_BEARING` maps the three name-bearing methods to the field `Mcp-Name` copies:
 
 ```python
 def headers_for(body: dict) -> dict[str, str]:
@@ -479,7 +479,7 @@ The markers are lowercase and case-sensitive and must appear exactly as shown. A
 | `"line1\nline2"` | contains a newline | `Mcp-Param-Text: =?base64?bGluZTEKbGluZTI=?=` |
 | `=?base64?literal?=` | matches the sentinel | `Mcp-Param-Val: =?base64?PT9iYXNlNjQ/bGl0ZXJhbD89?=` |
 
-The `encode` function in `http_hello.py`, a dozen lines of standard library, reproduces all five values:
+The `encode` function in [`http_hello.py`](codebox), a dozen lines of standard library, reproduces all five values:
 
 ```text
 --- header values through the Base64 sentinel rule
@@ -502,13 +502,13 @@ There is a defined recovery path, and it is more thoughtful than a retry loop. I
 
 *Any request can be answered by any replica, because nothing is left for the balancer to pin.*
 
-[Post 03](../03-wire-protocol/index.md) argued this from the message shape. Here it is from the transport, where it pays off. Four things compose.
+[Post 03](mcp-003) argued this from the message shape. Here it is from the transport, where it pays off. Four things compose.
 
 **There is no `Mcp-Session-Id`.** SEP-2567 removed it. There is no server-minted identifier for a balancer to pin a client to, because there is no server-side state for it to point at.
 
 **There is no `initialize`.** SEP-2575 removed the handshake. No request depends on the outcome of an earlier one, because every POST carries the protocol revision and the client's capabilities in its own `_meta`.
 
-**There is no cross-request state in flight.** MRTR ends each round trip with a real JSON-RPC result and the client re-sends everything on the retry, so the retry can land anywhere. That is SEP-2322, and [post 08](../08-elicitation-and-mrtr/index.md) is the whole story.
+**There is no cross-request state in flight.** MRTR ends each round trip with a real JSON-RPC result and the client re-sends everything on the retry, so the retry can land anywhere. That is SEP-2322, and [post 08](mcp-008) is the whole story.
 
 **The balancer no longer has to read the body.** That is SEP-2243, and section 5's headers are the mechanism. Routing on a header is cheap; routing on a JSON body means buffering, parsing, and re-serializing it at every hop.
 
@@ -523,7 +523,7 @@ tools                 ['whoami']
 response headers      date, server, content-length, content-type
 ```
 
-No session identifier, because there is no session. Nothing for a balancer to remember, and nothing for it to get wrong. [Post 21](../21-deploying/index.md) turns that into a deployment.
+No session identifier, because there is no session. Nothing for a balancer to remember, and nothing for it to get wrong. [Post 21](mcp-021) turns that into a deployment.
 
 ## 7. What was removed, and how to meet an older server
 
@@ -536,7 +536,7 @@ Revisions 2025-03-26 through 2025-11-25 also called their transport Streamable H
 | Server-initiated JSON-RPC requests on an SSE stream | MRTR, and an `InputRequiredResult` returned from the call |
 | `Last-Event-ID` and SSE event ids, for resumability and redelivery | Nothing. Re-issue the request with a new request id |
 
-The specification is unambiguous that none of these are part of this revision, and it tells a server that supports only this revision how to answer an older client that tries them. `GET` or `DELETE` to the MCP endpoint: answer `405 Method Not Allowed`. An `Mcp-Session-Id` header on a request: **ignore it**, and neither mint nor echo a session identifier. A `Last-Event-ID` header: **ignore it**, because streams are not resumable. All three, from the `http_hello.py` run:
+The specification is unambiguous that none of these are part of this revision, and it tells a server that supports only this revision how to answer an older client that tries them. `GET` or `DELETE` to the MCP endpoint: answer `405 Method Not Allowed`. An `Mcp-Session-Id` header on a request: **ignore it**, and neither mint nor echo a session identifier. A `Last-Event-ID` header: **ignore it**, because streams are not resumable. All three, from the [`http_hello.py`](codebox) run:
 
 ```text
 --- GET to the MCP endpoint
@@ -555,9 +555,9 @@ mcp-session-id echoed False
 
 The two headers were simply not there as far as the server was concerned, and nothing came back in their place. The `GET` and `DELETE` carried `MCP-Protocol-Version: 2026-07-28`; this SDK decides which era's code handles a request from that header alone, a point that matters at the end of this section.
 
-**Losing resumability has a cost, and it is worth designing for.** A broken response stream loses the in-flight request, and clients **must** re-issue it as a new request with a **new** request id. A long tool call over a flaky connection now starts again from the beginning. When that is unacceptable, the answer is the tasks extension, which turns long work into a pollable object with its own lifecycle, and that is [post 09](../09-tasks/index.md).
+**Losing resumability has a cost, and it is worth designing for.** A broken response stream loses the in-flight request, and clients **must** re-issue it as a new request with a **new** request id. A long tool call over a flaky connection now starts again from the beginning. When that is unacceptable, the answer is the tasks extension, which turns long work into a pollable object with its own lifecycle, and that is [post 09](mcp-009).
 
-**The `GET` stream became a POST.** Everything the standalone stream used to carry, list changes and resource updates, now arrives on the response stream of a `subscriptions/listen` request: an ordinary POST whose reply happens to stay open. Request-scoped notifications like `notifications/progress` never appear there; they flow on the response stream of the request they belong to. [Post 07](../07-resources-and-prompts/index.md) covers the method.
+**The `GET` stream became a POST.** Everything the standalone stream used to carry, list changes and resource updates, now arrives on the response stream of a `subscriptions/listen` request: an ordinary POST whose reply happens to stay open. Request-scoped notifications like `notifications/progress` never appear there; they flow on the response stream of the request they belong to. [Post 07](mcp-007) covers the method.
 
 **HTTP+SSE is deprecated.** The two-endpoint transport of revision 2024-11-05, with a `GET` endpoint that held the event stream open and a separate POST endpoint for messages, was replaced by Streamable HTTP in revision 2025-03-26 and is listed in the specification's deprecated features registry. It is still met in practice, because published servers outlive specifications.
 
@@ -613,9 +613,9 @@ Invalid Origin header
 
 The body is plain text rather than a JSON-RPC error, which the **may** permits.
 
-**Never put a token in a query string.** Servers **should** implement proper authentication for all connections, and OAuth 2.1 is [post 20](../20-authorization/index.md). The transport-level rule is simpler than any of that: credentials belong in the `Authorization` header, never in a uniform resource locator (URL). Query strings are written to access logs by the default log formats of common proxies and web servers, survive in browser history, and leak through the `Referer` header. A token in a header is not encrypted either, but it is not routinely written to disk by intermediaries that never meant to keep it. The same reasoning is why section 5 warns against marking secrets with `x-mcp-header`.
+**Never put a token in a query string.** Servers **should** implement proper authentication for all connections, and OAuth 2.1 is [post 20](mcp-020). The transport-level rule is simpler than any of that: credentials belong in the `Authorization` header, never in a uniform resource locator (URL). Query strings are written to access logs by the default log formats of common proxies and web servers, survive in browser history, and leak through the `Referer` header. A token in a header is not encrypted either, but it is not routinely written to disk by intermediaries that never meant to keep it. The same reasoning is why section 5 warns against marking secrets with `x-mcp-header`.
 
-One line for the other transport. A stdio server is not sandboxed. It runs as the user who started the host, with that user's environment, filesystem, and credentials, and the only thing between a malicious server and the machine is the host's permission gate. [Post 19](../19-security/index.md) is about what that gate does and does not stop.
+One line for the other transport. A stdio server is not sandboxed. It runs as the user who started the host, with that user's environment, filesystem, and credentials, and the only thing between a malicious server and the machine is the host's permission gate. [Post 19](mcp-019) is about what that gate does and does not stop.
 
 ## 9. Choosing between them
 
@@ -630,39 +630,21 @@ The rule is deployment shape, not preference, and one question settles the commo
 | The host runs in a browser | Streamable HTTP |
 | OAuth 2.1, rate limiting, or an audit trail at the edge | Streamable HTTP |
 | Scaling horizontally, or deploying without restarting hosts | Streamable HTTP |
-| Tests | Neither. Connect in memory, [post 12](../12-testing-and-debugging/index.md) |
+| Tests | Neither. Connect in memory, [post 12](mcp-012) |
 
 Two corrections to the reflex that "stdio is local, HTTP is remote".
 
-**Streamable HTTP on `127.0.0.1` is an excellent local choice**, and often the better one during development. Restarting a listening server does not require restarting the host, and it can be driven with `curl` or the no-SDK client of [post 03](../03-wire-protocol/index.md) while the real host is connected.
+**Streamable HTTP on `127.0.0.1` is an excellent local choice**, and often the better one during development. Restarting a listening server does not require restarting the host, and it can be driven with `curl` or the no-SDK client of [post 03](mcp-003) while the real host is connected.
 
 **stdio is not automatically safer.** It has no network exposure, which removes one attack class, but it hands the process the user's full local privilege, which adds another. Loopback HTTP with `Origin` validation is a defensible local posture too.
 
-The reason this choice stays cheap is that it is one line. `stdio_hello.py` and `http_hello.py` register the same tool and differ only in the `run()` call behind `--serve`, and the server in [code/05-first-server/](../../code/05-first-server/) runs either way from one file: `mcp.run("streamable-http", host=args.host, port=args.port)` when it is given `--http`, and a bare `mcp.run()` otherwise. Tools written against the protocol, with logging kept on standard error, leave the transport a deployment decision that can be revisited later.
+The reason this choice stays cheap is that it is one line. [`stdio_hello.py`](codebox) and [`http_hello.py`](codebox) register the same tool and differ only in the `run()` call behind `--serve`, and the server in [post 05](mcp-005)'s project runs either way from one file: `mcp.run("streamable-http", host=args.host, port=args.port)` when it is given `--http`, and a bare `mcp.run()` otherwise. Tools written against the protocol, with logging kept on standard error, leave the transport a deployment decision that can be revisited later.
 
 ## 10. Make it run: four scripts
 
-Every transcript in this post is printed by one of four scripts in `snippets/`. Each runs from the series root with no arguments, needs only the root `pyproject.toml` environment (the pinned `mcp[cli]==2.3.0` and `httpx`), starts whatever server it needs on standard input and output or on a free loopback port, stops it, and exits:
+Every transcript in this post is printed by one of four scripts in `snippets/`. They are [`stdio_hello.py`](codebox), [`stdout_trap.py`](codebox), [`http_hello.py`](codebox) and [`progress_stream.py`](codebox). Each runs with no arguments, needs only the pinned `mcp[cli]==2.3.0` and `httpx`, starts whatever server it needs on standard input and output or on a free loopback port, stops it, and exits.
 
-```text
-uv run python posts\04-transports\snippets\stdio_hello.py
-uv run python posts\04-transports\snippets\stdout_trap.py
-uv run python posts\04-transports\snippets\http_hello.py
-uv run python posts\04-transports\snippets\progress_stream.py
-```
-
-Each takes between about 3 and 10 seconds, most of it starting Python processes; `stdout_trap.py`, which starts five servers, is the slowest. The serving path of each file sits behind `--serve`, which the no-argument run never takes. These two commands run the post's server for real:
-
-```text
-uv run python posts\04-transports\snippets\stdio_hello.py --serve
-uv run python posts\04-transports\snippets\http_hello.py --serve
-```
-
-The first is the command a host's configuration names; post 05 covers that configuration. Started by hand in a terminal it writes nothing to standard output and waits for JSON-RPC lines on standard input, which is correct behavior for a stdio server, not a hang; end of file (Ctrl+D, or Ctrl+Z then Enter on Windows) stops it. The second listens on `http://127.0.0.1:8000/mcp` until Ctrl+C, and the no-SDK client of post 03 can be pointed at it from a second terminal:
-
-```text
-uv run python posts\03-wire-protocol\snippets\raw_discover.py http://127.0.0.1:8000/mcp
-```
+Each takes between about 3 and 10 seconds, most of it starting Python processes; [`stdout_trap.py`](codebox), which starts five servers, is the slowest. The serving path of each file sits behind `--serve`, which the no-argument run never takes. Run with `--serve`, the two `_hello` files are the post's server for real. `stdio_hello.py --serve` is the command a host's configuration names; post 05 covers that configuration. Started by hand in a terminal it writes nothing to standard output and waits for JSON-RPC lines on standard input, which is correct behavior for a stdio server, not a hang; end of file (Ctrl+D, or Ctrl+Z then Enter on Windows) stops it. `http_hello.py --serve` listens on `http://127.0.0.1:8000/mcp` until Ctrl+C, and the no-SDK client of [post 03](mcp-003), given that URL, can be pointed at it from a second terminal.
 
 | Section | Script | What it prints |
 |---|---|---|
@@ -673,7 +655,7 @@ uv run python posts\03-wire-protocol\snippets\raw_discover.py http://127.0.0.1:8
 
 ## 11. What can go wrong?
 
-Each failure below is printed by `http_hello.py`, which sends the faulty request on purpose.
+Each failure below is printed by [`http_hello.py`](codebox), which sends the faulty request on purpose.
 
 **The headers are written separately from the body, and drift.** A client that builds `Mcp-Name` from a stale variable, or forgets `Mcp-Method`, gets `-32020` either way, and the message names the header:
 
@@ -742,20 +724,18 @@ Invalid Host header
 
 ## Further reading
 
-- Specification, *Transports*, revision 2026-07-28: the Streamable HTTP page (the endpoint rule, the send and receive rules, the header set, the status-code table, cancellation by stream close, what earlier revisions had, and the HTTP probe) and the stdio page (the framing rules of section 2, the stdout requirement, shutdown, and the stdio probe). <https://modelcontextprotocol.io/specification/2026-07-28/basic/transports>
+- Specification, [*Transports*](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports), revision 2026-07-28: the Streamable HTTP page (the endpoint rule, the send and receive rules, the header set, the status-code table, cancellation by stream close, what earlier revisions had, and the HTTP probe) and the stdio page (the framing rules of section 2, the stdout requirement, shutdown, and the stdio probe).
 - Specification, *Versioning and compatibility*, revision 2026-07-28. The modern, legacy, and dual-era model, and the compatibility matrix of section 7.
-- Specification, *Deprecated features registry*, revision 2026-07-28. Where HTTP+SSE now lives. <https://modelcontextprotocol.io/specification/2026-07-28/deprecated>
+- Specification, [*Deprecated features registry*](https://modelcontextprotocol.io/specification/2026-07-28/deprecated), revision 2026-07-28. Where HTTP+SSE now lives.
 - SEP-2243, the `Mcp-Method` and `Mcp-Name` routing headers. `Mcp-Method`, `Mcp-Name`, the `x-mcp-header` annotation, `Mcp-Param-{Name}`, the Base64 sentinel, and the reasoning behind mandatory server-side validation.
 - SEP-2575, *Stateless MCP*, and SEP-2567, *Sessionless MCP*. Why the session and the handshake were removed, and the load-balancing argument of section 6.
-- Model Context Protocol, *"The 2026-07-28 MCP Specification Release Candidate"* (2026). The round-robin sentence quoted in section 6.
-- RFC 9110 section 5.1, *HTTP Semantics*. The field-name token syntax an `x-mcp-header` value must satisfy. <https://datatracker.ietf.org/doc/html/rfc9110#section-5.1>
-- MCP Python SDK, release 2.3.0. The server and clients of every snippet, the stdio transport's diversion of standard output in section 3, and the HTTP behavior quoted in sections 4 to 11. <https://github.com/modelcontextprotocol/python-sdk>
-
-Full citations are in [REFERENCES.md](../../REFERENCES.md).
+- Model Context Protocol, [*"The 2026-07-28 MCP Specification Release Candidate"*](https://blog.modelcontextprotocol.io/posts/2026-07-28-release-candidate/) (2026). The round-robin sentence quoted in section 6.
+- [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110) section 5.1, [*HTTP Semantics*](https://datatracker.ietf.org/doc/html/rfc9110#section-5.1). The field-name token syntax an `x-mcp-header` value must satisfy.
+- [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk), release 2.3.0. The server and clients of every snippet, the stdio transport's diversion of standard output in section 3, and the HTTP behavior quoted in sections 4 to 11.
 
 ---
 
 ## What to read next
 
-- **[Post 05 - Your first MCP server](../05-first-server/index.md):** the same two `run()` calls on a server that does something worth calling, connected to a real host.
-- **[Post 21 - Deploying to production: containers, scaling, and observability](../21-deploying/index.md):** the round-robin deployment that section 6 argues for, with containers and health checks.
+- **[Post 05 - Your first MCP server](mcp-005):** the same two `run()` calls on a server that does something worth calling, connected to a real host.
+- **[Post 21 - Deploying to production: containers, scaling, and observability](mcp-021):** the round-robin deployment that section 6 argues for, with containers and health checks.

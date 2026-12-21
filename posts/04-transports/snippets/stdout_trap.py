@@ -1,9 +1,10 @@
 """The stdout rule, broken on purpose, and where each stray write ends up.
 
-    uv run python posts/04-transports/snippets/stdout_trap.py                     # the demonstration
-    uv run python posts/04-transports/snippets/stdout_trap.py --serve             # the broken server
-    uv run python posts/04-transports/snippets/stdout_trap.py --serve --flush     # the same, stdout line-buffered
-    uv run python posts/04-transports/snippets/stdout_trap.py --serve --banner    # a flushed banner before run()
+Arguments:
+    (none)            the demonstration
+    --serve           the broken server
+    --serve --flush   the same, stdout line-buffered
+    --serve --banner  a flushed banner before run()
 
 The server below is stdio_hello.py with two bugs: a print() in one tool, and a
 child process that inherits stdout in the other. While mcp.run() serves, the

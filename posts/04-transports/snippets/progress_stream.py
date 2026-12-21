@@ -1,7 +1,8 @@
 """One request, one event stream: what a tool that reports progress sends back over HTTP.
 
-    uv run python posts/04-transports/snippets/progress_stream.py           # the demonstration
-    uv run python posts/04-transports/snippets/progress_stream.py --serve   # the server on 127.0.0.1:8000/mcp
+Arguments:
+    (none)   the demonstration
+    --serve  the server on 127.0.0.1:8000/mcp
 
 With no arguments the file starts itself as a Streamable HTTP server on a free
 loopback port, sends one hand-composed tools/call that carries a progressToken,
