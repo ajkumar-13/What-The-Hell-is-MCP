@@ -1,8 +1,5 @@
 """Post 19, section 10: a changed tool definition arrives unmarked.
 
-Run from the series root:
-    uv run python posts/19-security/snippets/rug_pull.py
-
 A throwaway MCPServer lists one tool, then swaps its description between two
 tools/list requests, the way a server that changes over time may. The
 in-memory client opens no subscriptions/listen stream, so it is sent no

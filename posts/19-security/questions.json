@@ -710,7 +710,7 @@
         "pinning"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "A host approved a server's `forecast` tool last week. It opens no `subscriptions/listen` stream and re-fetches `tools/list` whenever its cache expires. Today the server changed the tool's description but not its name or schema. Which signal reliably tells this host that the approved definition changed?",
       "select": "single",
       "options": [
@@ -739,7 +739,7 @@
           "feedback": "Nothing requires a server to change it, and the snippet's server reports an empty version both times. A tool definition carries no version of its own."
         }
       ],
-      "explanation": "Section 10 and `snippets/rug_pull.py`: everything outside the tool list is identical before and after, no notification is sent to a client that did not ask, and the specification defines no digest or version on a tool. Only a digest the host stored at approval and compares on refresh shows the change.",
+      "explanation": "Section 10 and `rug_pull.py`: everything outside the tool list is identical before and after, no notification is sent to a client that did not ask, and the specification defines no digest or version on a tool. Only a digest the host stored at approval and compares on refresh shows the change.",
       "hints": [
         "Look at which fields the snippet printed as identical before and after the change.",
         "The protocol carries no marker, so the signal has to be something the host keeps itself."
@@ -840,8 +840,8 @@
         "snippet"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "In this post's `snippets/rug_pull.py`, `digest()` hashes the whole tool definition, and the last line reads `host-side check says: changed since approval, ask again`. Change `digest()` so that it hashes only the tool's `name` and `inputSchema`, then run the script again. What does the last line say now, and why?",
+      "updated": "2026-12-21",
+      "prompt": "In this post's `rug_pull.py`, `digest()` hashes the whole tool definition, and the last line reads `host-side check says: changed since approval, ask again`. Change `digest()` so that it hashes only the tool's `name` and `inputSchema`, then run the script again. What does the last line say now, and why?",
       "stimulus": {
         "kind": "code",
         "language": "python",

@@ -1,8 +1,5 @@
 """Post 19, section 7: escape bytes travel through tools/list untouched.
 
-Run from the series root:
-    uv run python posts/19-security/snippets/escape_bytes.py
-
 Registers one tool on a throwaway MCPServer whose description carries the
 ANSI color sequence from Trail of Bits' demonstration around a harmless
 sentence, lists it through an in-memory client, and prints what arrived:

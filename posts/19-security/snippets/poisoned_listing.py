@@ -1,8 +1,5 @@
 """Post 19, section 4: a poisoned tool is a well-formed tool.
 
-Run from the series root:
-    uv run python posts/19-security/snippets/poisoned_listing.py
-
 Registers the shape of Invariant Labs' published tool poisoning example on a
 throwaway MCPServer (the payload text is elided, so nothing here can steer a
 model), connects an in-memory client to it, and prints the tools/list result
