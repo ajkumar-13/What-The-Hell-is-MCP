@@ -1,8 +1,5 @@
 """Post 09, sections 5 to 9: drive one task at a time, by hand.
 
-Run from the series root:
-    uv run python posts/09-tasks/snippets/tasks_by_hand.py
-
 Uses the demonstration server of tasks_extension.py (the real watch_cpu behind
 a hand-built tasks extension) and sends every request itself through the
 client's session, so nothing is resolved behind its back. It prints each

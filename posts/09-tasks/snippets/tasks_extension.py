@@ -1,15 +1,12 @@
 """Post 09, section 10: the tasks extension, hand-built on the SDK's seams.
 
-Run from the series root:
-    uv run python posts/09-tasks/snippets/tasks_extension.py
-
 This is not the tasks extension. It is the smallest program that shows the
 mcp 2.3.0 SDK can carry one: a server that decides per request whether to hand
 back a task, `tasks/get` and `tasks/cancel` methods that did not exist until
 this file defined them, and a client that resolves `resultType: "task"` back
 into an ordinary `CallToolResult` without its caller learning a task happened.
 
-The slow work is the real `watch_cpu` from code/05-first-server/, registered a
+The slow work is the real `watch_cpu` from posts/05-first-server/snippets/project/first-server/, registered a
 second time on a demonstration server that carries the extension. Everything
 runs in memory in one process, as that project's tests do: no subprocess, no
 socket. tasks_by_hand.py imports this module and drives the same server one
@@ -33,9 +30,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "code" / "05-first-server" / "src"))
+sys.path.insert(0, str(ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"))
 
 from mcp import Client  # noqa: E402
 from mcp.client import ClientExtension  # noqa: E402

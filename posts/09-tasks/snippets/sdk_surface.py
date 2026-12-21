@@ -1,8 +1,5 @@
 """Post 09, section 10: what the Python SDK ships for tasks, read from itself.
 
-Run from the series root:
-    uv run python posts/09-tasks/snippets/sdk_surface.py
-
 Prints, from the installed mcp and mcp-types packages: the parameters of
 MCPServer.tool, the task types mcp_types carries and the revision their own
 docstrings assign them to, the fields of ClientCapabilities, the code of the

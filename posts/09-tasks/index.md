@@ -2,7 +2,7 @@
 
 > **TL;DR.** Some tool calls take minutes, and the Model Context Protocol (MCP) tasks extension replaces "hold the connection open and hope" with an object that has an identifier, a lifecycle, and a cancel method. Task creation is **server-directed**: the client declares `io.modelcontextprotocol/tasks` in its per-request capabilities, and the server decides, request by request, whether to hand back a task instead of a result; the per-tool `execution.taskSupport` field that older tutorials teach belonged to revision 2025-11-25 and does not exist in 2026-07-28. This post reads the extensions framework and the whole task lifecycle on the wire, then builds a working task, with polling and cancellation, on the seams the Python software development kit (SDK) already ships, because the SDK ships no tasks implementation of its own.
 >
-> **Prerequisites:** [Post 08](../08-elicitation-and-mrtr/index.md).
+> **Prerequisites:** [Post 08 - Elicitation and MRTR: asking the user mid-call](mcp-008).
 > **Safe to skip?** Skip it if the reader can already say who decides that a `tools/call` becomes a task, which `resultType` a `tasks/get` result carries, and why a task's input requests are not multi round-trip requests.
 >
 > **After reading, you will be able to:**
@@ -52,7 +52,7 @@ There is also a security default worth internalizing before writing a line: both
 
 ### Where the declaration lives, and where the docs are wrong
 
-Extensions are advertised in an `extensions` field on capabilities, a map from extension identifier to a per-extension settings object. An empty object `{}` means "supported, no settings". [Post 03](../03-wire-protocol/index.md) covered why there is no `initialize` handshake in this revision, and the consequence lands here: the client's declaration goes in `_meta` on **every request**, and the server's goes in the `server/discover` result.
+Extensions are advertised in an `extensions` field on capabilities, a map from extension identifier to a per-extension settings object. An empty object `{}` means "supported, no settings". [Post 03](mcp-003) covered why there is no `initialize` handshake in this revision, and the consequence lands here: the client's declaration goes in `_meta` on **every request**, and the server's goes in the `server/discover` result.
 
 The official pages need careful reading. When this series checked them on 2026-07-26, `/extensions/overview`, SEP-2133 itself, and the client support matrix all still documented negotiation as something that happens during an `initialize` handshake, with a `2025-06-18` protocol revision in the examples. Those pages had not been updated for the stateless revision. The authoritative text is the extension-negotiation section of the specification's *Versioning and compatibility* page, which shows bare `capabilities` objects with no `initialize` wrapper. At that check, the tasks extension was the only extension document rewritten for per-request capabilities.
 
@@ -71,7 +71,7 @@ The specification file itself lives at `specification/draft/tasks.md` in that re
 
 ## 2. What a task is for, and the thing that is not a task
 
-Here is a tool that cannot be made fast, because being slow is the point of it. The complete file is [code/05-first-server/src/system_info/progress.py](../../code/05-first-server/src/system_info/progress.py), and it samples central processing unit (CPU) usage once a second for up to thirty seconds:
+Here is a tool that cannot be made fast, because being slow is the point of it. The complete file is [`progress.py`](codebox), and it samples central processing unit (CPU) usage once a second for up to thirty seconds:
 
 ```python
 async def watch_cpu(seconds: int = 5, ctx: Context = None) -> CpuWatch:  # type: ignore[assignment]
@@ -106,7 +106,7 @@ Thirty seconds is survivable. Now imagine the same shape around a video render, 
 
 *Neither row is faster. The lower one is the one that survives a deploy.*
 
-**Progress reporting and tasks are different mechanisms, and only one of them works everywhere today.** The `ctx.report_progress` call above is core protocol. When the client puts a `progressToken` in the request's `_meta`, the server may emit `notifications/progress` on that request's response stream, and `watch_cpu` does. It needs no extension, and the tool is registered and published like any other. [snippets/progress_today.py](snippets/progress_today.py) connects an in-memory client to the project, reads the listing, and calls the tool for three seconds with a progress callback, which is what makes the SDK client send a `progressToken`:
+**Progress reporting and tasks are different mechanisms, and only one of them works everywhere today.** The `ctx.report_progress` call above is core protocol. When the client puts a `progressToken` in the request's `_meta`, the server may emit `notifications/progress` on that request's response stream, and `watch_cpu` does. It needs no extension, and the tool is registered and published like any other. [`progress_today.py`](codebox) connects an in-memory client to the project, reads the listing, and calls the tool for three seconds with a progress callback, which is what makes the SDK client send a `progressToken`:
 
 ```text
 mcp 2.3.0, Python 3.12.12
@@ -188,7 +188,7 @@ That last clause deserves a second reading. It is not enough that the client dec
 
 ## 4. Either shape, on any tool call
 
-Because the server decides, a client that declares the extension **must** be prepared to handle either result shape on any `tools/call`. The discriminator is `resultType`, which [post 03](../03-wire-protocol/index.md) introduced and which every result in this revision carries. The extension adds one value to the core set:
+Because the server decides, a client that declares the extension **must** be prepared to handle either result shape on any `tools/call`. The discriminator is `resultType`, which [post 03](mcp-003) introduced and which every result in this revision carries. The extension adds one value to the core set:
 
 ```typescript
 // "task" is introduced by this extension.
@@ -265,7 +265,7 @@ interface Task {
 
 > This maintains a strong separation between protocol-level faults (which use the `failed` status) and other faults.
 
-That is the same split [post 06](../06-tools-in-depth/index.md) drew between a protocol error and a tool execution error, applied to task status. `failed` means the machinery broke. `completed` with `isError: true` means the machinery worked and the tool has bad news. A client that branches on `status == "failed"` to decide whether to show an error shows nothing at all for an ordinary tool failure.
+That is the same split [post 06](mcp-006) drew between a protocol error and a tool execution error, applied to task status. `failed` means the machinery broke. `completed` with `isError: true` means the machinery worked and the tool has bad news. A client that branches on `status == "failed"` to decide whether to show an error shows nothing at all for an ordinary tool failure.
 
 ## 6. Polling with `tasks/get`, and being told instead
 
@@ -302,7 +302,7 @@ The response carries the whole task, with whatever extra field the status implie
 
 **Polling discipline.** Clients **should** respect `pollIntervalMs`, and servers **may** rate limit clients that ignore it. Clients **should** keep polling until the task reaches a terminal status or they cancel it. And clients **should** persist task identifiers durably, so a crash or a restart does not orphan work the server is still doing. That last one is the practical difference between a task and an in-process promise: the promise dies with its process.
 
-This is also the answer to the debt [post 04](../04-transports/index.md) left open. Streams are not resumable in this revision, so a broken response stream loses the in-flight request and the client has to re-issue it under a brand new identifier, starting the work again. A task changes what breaking costs. The exchange that dies is a `tasks/get` lasting milliseconds, the work carries on at the server, and the retry is the same poll with the same `taskId`. Resumability came back, one layer up, as an identifier the client stores instead of an event identifier the transport replays.
+This is also the answer to the debt [post 04](mcp-004) left open. Streams are not resumable in this revision, so a broken response stream loses the in-flight request and the client has to re-issue it under a brand new identifier, starting the work again. A task changes what breaking costs. The exchange that dies is a `tasks/get` lasting milliseconds, the work carries on at the server, and the retry is the same poll with the same `taskId`. Resumability came back, one layer up, as an identifier the client stores instead of an event identifier the transport replays.
 
 **Time to live (TTL).** If `ttlMs` is not null, a client **may** treat `createdAt + ttlMs` as a backstop and give up after it. Servers **may** mark a task `failed` any time after the TTL elapses and delete it any time after that, and `ttlMs` itself **may** change over the task's lifetime. A purged task legitimately answers `-32602`, as the specification's example prints it:
 
@@ -324,7 +324,7 @@ The server acknowledges with the subset it agreed to, in a `notifications/subscr
 
 ## 7. `tasks/update` and `tasks/cancel`
 
-A task in `input_required` surfaces its questions on every `tasks/get`, in an `inputRequests` map whose shape is the same one [post 08](../08-elicitation-and-mrtr/index.md) used for MRTR: keys are server-assigned identifiers, values are bare request objects with a `method` and `params` and no envelope.
+A task in `input_required` surfaces its questions on every `tasks/get`, in an `inputRequests` map whose shape is the same one [post 08](mcp-008) used for MRTR: keys are server-assigned identifiers, values are bare request objects with a `method` and `params` and no envelope.
 
 ```json
 "inputRequests": {
@@ -367,7 +367,7 @@ The server acknowledges with an empty result and `resultType: "complete"`. Sever
 - **Partial answers are allowed.** A server **may** accept a subset; the task stays `input_required` until the rest arrive. It **should** ignore responses for keys that were never issued, already answered, or superseded.
 - **A task is not a higher-trust channel.** Clients **must** treat each entry exactly as they would the equivalent standalone request: same consent, same rendering, same suspicion. That phrase is the specification's own.
 
-One caution on the example above. The extension specification's worked flow answers an elicitation whose schema declares a `name` property with `"content": {"input": "Luca"}`, keyed by `input` rather than by the schema property. The core MRTR page keys `content` by the schema property, and that is almost certainly the correct form. The example above uses the MRTR form deliberately.
+One caution on the example above. The extension specification's worked flow answers an elicitation whose schema declares a `name` property with `"content": {"input": "Luca"}`, keyed by `input` rather than by the schema property. The core [MRTR page](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr) keys `content` by the schema property, and that is almost certainly the correct form. The example above uses the MRTR form deliberately.
 
 **Cancellation is a request, not a command.** `tasks/cancel` takes a `taskId`, returns an empty acknowledgment, and that is all it promises:
 
@@ -403,7 +403,7 @@ Tasks is the worked example of the design SEP-2567 prescribed when it deleted se
 
 **Task identifier entropy is security-critical.** With no session and possibly no authorization context, the identifier is the only boundary around the task. The specification is direct: a server **may** use task identifiers as bearer tokens for its stored state, and servers **must** generate them with sufficient entropy that a third party cannot enumerate or guess them. A sequential integer is a vulnerability, not an inconvenience.
 
-**`Mcp-Name: <taskId>` replaces sticky sessions.** Over Streamable HTTP, a client **must** set the `Mcp-Name` header to `params.taskId` on `tasks/get`, `tasks/update`, and `tasks/cancel`, so intermediaries can route the request to the instance holding the state, "which is typically required for correctness". `Mcp-Method` carries the method name, per the header conventions [post 04](../04-transports/index.md) covered.
+**`Mcp-Name: <taskId>` replaces sticky sessions.** Over Streamable HTTP, a client **must** set the `Mcp-Name` header to `params.taskId` on `tasks/get`, `tasks/update`, and `tasks/cancel`, so intermediaries can route the request to the instance holding the state, "which is typically required for correctness". `Mcp-Method` carries the method name, per the header conventions [post 04](mcp-004) covered.
 
 ```http
 POST /mcp HTTP/1.1
@@ -414,7 +414,7 @@ Mcp-Name: 786512e2-9e0d-44bd-8f29-789f320fe840
 
 This is worth pausing on as a piece of protocol design. Sticky routing did not disappear; it became an explicit, inspectable header that a load balancer can read without parsing a body, instead of an implicit cookie nobody could audit.
 
-**The capability must be re-asserted on every task request.** Not only on the initiating `tools/call`, but on `tasks/get`, `tasks/update`, and `tasks/cancel` too. A client that forgets gets a Missing Required Client Capability error whose `data` names exactly what was missing. Here is the demonstration server of section 10 answering a `tasks/get` from a client that did not declare the extension, as [snippets/tasks_by_hand.py](snippets/tasks_by_hand.py) prints it:
+**The capability must be re-asserted on every task request.** Not only on the initiating `tools/call`, but on `tasks/get`, `tasks/update`, and `tasks/cancel` too. A client that forgets gets a Missing Required Client Capability error whose `data` names exactly what was missing. Here is the demonstration server of section 10 answering a `tasks/get` from a client that did not declare the extension, as [`tasks_by_hand.py`](codebox) prints it:
 
 ```text
 == tasks/get from a client that did not declare the extension ==
@@ -428,7 +428,7 @@ data: {"requiredCapabilities": {"extensions": {"io.modelcontextprotocol/tasks": 
 
 Two things are true at once here.
 
-**The Python SDK ships no tasks implementation.** `@mcp.tool()` has no `execution` parameter, `MCPServer` never populates one, and nothing in `mcp==2.3.0` answers `tasks/get`, `tasks/update`, or `tasks/cancel` out of the box. What the types package does ship is the **2025-11-25** feature, labeled as such in its own docstrings. [snippets/sdk_surface.py](snippets/sdk_surface.py) reads it back from the installed packages:
+**The Python SDK ships no tasks implementation.** `@mcp.tool()` has no `execution` parameter, `MCPServer` never populates one, and nothing in `mcp==2.3.0` answers `tasks/get`, `tasks/update`, or `tasks/cancel` out of the box. What the types package does ship is the **2025-11-25** feature, labeled as such in its own docstrings. [`sdk_surface.py`](codebox) reads it back from the installed packages:
 
 ```text
 MCPServer.tool parameters: ['self', 'name', 'title', 'description', 'annotations', 'icons', 'meta', 'structured_output']
@@ -471,7 +471,7 @@ advertise: Advertising an extension you do not implement asserts wire support yo
 
 The third line is the docstring of the client-side `advertise(identifier)` shortcut, which declares an extension without implementing it, and its warning applies to every extension.
 
-So the extension can be built, and the check fits in one file. [snippets/tasks_extension.py](snippets/tasks_extension.py) puts a server-side extension around the real `watch_cpu`, registered a second time on a demonstration server, wires it to a client-side claim, and runs both ends in one process. The decision lives in the interceptor:
+So the extension can be built, and the check fits in one file. [`tasks_extension.py`](codebox) puts a server-side extension around the real `watch_cpu`, registered a second time on a demonstration server, wires it to a client-side claim, and runs both ends in one process. The decision lives in the interceptor:
 
 ```python
     async def intercept_tool_call(self, params: Any, ctx: Any, call_next: Any) -> Any:
@@ -516,7 +516,7 @@ The file cheats in two ways it admits to: the store is a dictionary and the work
 
 Tasks was also absent from the published client support matrix when this series checked it on 2026-07-26; the matrix tracked only MCP Apps and the two authorization extensions. This post therefore cannot say which hosts would understand a task if a server sent one, and neither could the documentation.
 
-The practical reading: build the slow tool now, report progress the way section 2 shows, design state around an explicit handle the server mints itself, and keep the extension behind a per-request check until the wire format settles. [Post 24](../24-mcp-apps-and-frontier/index.md) revisits the extension landscape once more of it has settled.
+The practical reading: build the slow tool now, report progress the way section 2 shows, design state around an explicit handle the server mints itself, and keep the extension behind a per-request check until the wire format settles. [Post 24](mcp-024) revisits the extension landscape once more of it has settled.
 
 ## 11. When a task is the wrong answer
 
@@ -524,7 +524,7 @@ The practical reading: build the slow tool now, report progress the way section 
 
 **When the only message is "still going".** That is progress reporting, and it works today.
 
-**When the answer is needed to continue a conversation.** A host that has to explain to a user that the result will arrive in four minutes has a user experience problem the protocol cannot solve for it. Sometimes the better tool returns a handle to a job the user can check later through a resource, which is a design [post 07](../07-resources-and-prompts/index.md) would recognize, and which needs no extension.
+**When the answer is needed to continue a conversation.** A host that has to explain to a user that the result will arrive in four minutes has a user experience problem the protocol cannot solve for it. Sometimes the better tool returns a handle to a job the user can check later through a resource, which is a design [post 07](mcp-007) would recognize, and which needs no extension.
 
 **When the state cannot be stored durably.** The durability rule is not advisory. A server that cannot guarantee that a `tasks/get` immediately after the create will resolve cannot correctly return a `CreateTaskResult`.
 
@@ -534,17 +534,9 @@ The practical reading: build the slow tool now, report progress the way section 
 
 ## 12. Make it run: a task by hand, and the SDK's surface
 
-Five scripts carry this post. All run from the series root, whose `pyproject.toml` pins `mcp[cli]==2.3.0`, and all except `sdk_surface.py` import the project under [code/05-first-server/](../../code/05-first-server/) in memory, as that project's tests do, with no subprocess and no socket:
+Five scripts carry this post. They are [`progress_today.py`](codebox), [`sdk_surface.py`](codebox), [`tasks_extension.py`](codebox), [`tasks_by_hand.py`](codebox) and [`what_can_go_wrong.py`](codebox). All run in an environment that pins `mcp[cli]==2.3.0`, and all except `sdk_surface.py` import [post 05](mcp-005)'s project in memory, as that project's tests do, with no subprocess and no socket.
 
-```text
-uv run python posts/09-tasks/snippets/progress_today.py
-uv run python posts/09-tasks/snippets/sdk_surface.py
-uv run python posts/09-tasks/snippets/tasks_extension.py
-uv run python posts/09-tasks/snippets/tasks_by_hand.py
-uv run python posts/09-tasks/snippets/what_can_go_wrong.py
-```
-
-The first prints the progress transcript of section 2 in about five seconds; the second prints the SDK's surface of section 10 without starting anything; the third prints the two-client run of section 10 in about nine seconds, because every sample of `watch_cpu` takes a real second. `sdk_surface.py` also prints the count section 1 relied on:
+The first prints the progress transcript of section 2 in about five seconds; the second prints the SDK's surface of section 10 without starting anything; the third prints the two-client run of section 10 in about nine seconds, because every sample of `watch_cpu` takes a real second. [`sdk_surface.py`](codebox) also prints the count section 1 relied on:
 
 ```text
 mcp 2.3.0, mcp-types 2.3.0
@@ -552,7 +544,7 @@ mcp 2.3.0, mcp-types 2.3.0
 'taskSupport' in the 2026-07-28 wire models: 0
 ```
 
-The fourth, `tasks_by_hand.py`, is the lab of this post. It uses the same demonstration server but sends every request itself through the client's session, so no claim resolves anything behind its back, and it prints each result in its wire spelling with the random identifier and the clock replaced by their kinds. Its polling loop is the whole client side of section 6:
+The fourth, [`tasks_by_hand.py`](codebox), is the lab of this post. It uses the same demonstration server but sends every request itself through the client's session, so no claim resolves anything behind its back, and it prints each result in its wire spelling with the random identifier and the clock replaced by their kinds. Its polling loop is the whole client side of section 6:
 
 ```python
         statuses: list[str] = []
@@ -589,7 +581,7 @@ The two result shapes a client must accept are already in the third script's out
 
 ## 13. What can go wrong?
 
-Two of these are triggered on purpose by `snippets/what_can_go_wrong.py`; the third is a design fault the demonstration server is written to avoid.
+Two of these are triggered on purpose by [`what_can_go_wrong.py`](codebox); the third is a design fault the demonstration server is written to avoid.
 
 **A 2025-11-25 tutorial is followed literally.** The decorator has no `execution` parameter, so the server fails at import rather than publishing anything:
 
@@ -608,7 +600,7 @@ UnexpectedToolError: Error executing tool watch_cpu
 
 The model would see only `Error executing tool watch_cpu`, because under `mcp==2.3.0` an exception other than `ToolError` is treated as a crash and its text stays on the server. The demonstration calls the function itself instead, with `ctx` left at `None`, and the same script shows that path returning a `CpuWatch` with one sample.
 
-**A background job dies without recording it.** If `run` let an exception escape, the asyncio task would end, nothing would ever set a terminal status, and every later `tasks/get` would still answer `working`. A client that polls until the status is terminal, as section 6 says it should, would then poll until `ttlMs` ran out, or forever if `ttlMs` is null. That is why `run` in `tasks_extension.py` catches every exception and records `failed` with a `-32603` error, the internal-error code the extension names for this case, and why a client should treat `createdAt + ttlMs` as the backstop the specification allows.
+**A background job dies without recording it.** If `run` let an exception escape, the asyncio task would end, nothing would ever set a terminal status, and every later `tasks/get` would still answer `working`. A client that polls until the status is terminal, as section 6 says it should, would then poll until `ttlMs` ran out, or forever if `ttlMs` is null. That is why `run` in [`tasks_extension.py`](codebox) catches every exception and records `failed` with a `-32603` error, the internal-error code the extension names for this case, and why a client should treat `createdAt + ttlMs` as the backstop the specification allows.
 
 ## Common pitfalls
 
@@ -630,9 +622,7 @@ The model would see only `Error executing tool watch_cpu`, because under `mcp==2
 - Extensions index and Extension Support Matrix. The status table of section 1 and the absence of tasks from the matrix.
 - MCP Python SDK, release 2.3.0. The extension seams and the types every transcript in sections 2, 9, 10, 12, and 13 was printed against.
 
-Full citations are in [REFERENCES.md](../../REFERENCES.md).
-
 ## What to read next
 
-- **[Post 10 - Building your own MCP client](../10-mcp-client/index.md):** the client side of these exchanges: one `Client` over three transports, results read by `isError` rather than by exceptions, and the `input_required` loop driven from the client, which is where a task-capable client would add its polling.
-- **[Post 24 - MCP Apps, extensions, and where the protocol goes next](../24-mcp-apps-and-frontier/index.md):** the rest of the extension landscape, including the one extension that is unambiguously stable, and what promotion into core takes.
+- **[Post 10 - Building your own MCP client](mcp-010):** the client side of these exchanges: one `Client` over three transports, results read by `isError` rather than by exceptions, and the `input_required` loop driven from the client, which is where a task-capable client would add its polling.
+- **[Post 24 - MCP Apps, extensions, and where the protocol goes next](mcp-024):** the rest of the extension landscape, including the one extension that is unambiguously stable, and what promotion into core takes.

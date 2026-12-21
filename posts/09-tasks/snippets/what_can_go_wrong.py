@@ -1,14 +1,11 @@
 """Post 09, section 13: two mistakes a first tasks implementation makes.
 
-Run from the series root:
-    uv run python posts/09-tasks/snippets/what_can_go_wrong.py
-
 1. Copying a 2025-11-25 tutorial: passing a per-tool `execution` setting to
    the SDK's tool decorator, which has no such parameter.
 2. Running a tool's work out of band through MCPServer.call_tool, with no
    request behind it, when the tool reports progress through its Context.
 
-Both run in memory against the real watch_cpu of code/05-first-server/; the
+Both run in memory against the real watch_cpu of posts/05-first-server/snippets/project/first-server/; the
 second takes about one second, the length of one sample.
 """
 
@@ -18,9 +15,9 @@ import asyncio
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "code" / "05-first-server" / "src"))
+sys.path.insert(0, str(ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"))
 
 from mcp.server.mcpserver import MCPServer  # noqa: E402
 

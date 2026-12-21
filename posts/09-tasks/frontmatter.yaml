@@ -21,3 +21,4 @@ outcomes:
     text: "Tell a task apart from a multi round-trip request and choose the one an interaction needs."
   - id: o4
     text: "Report progress from a slow tool with `notifications/progress`, and stand up the tasks extension on the seams the Python SDK ships."
+code_from: [mcp-005]

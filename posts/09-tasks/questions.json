@@ -272,8 +272,8 @@
         "sdk"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "In `snippets/tasks_extension.py`, the background job for a task calls `watch_cpu` directly with `ctx` left at `None`, so the tool never calls `ctx.report_progress`. Why is losing those progress notifications correct for a task rather than a shortcut?",
+      "updated": "2026-12-21",
+      "prompt": "In `tasks_extension.py`, the background job for a task calls `watch_cpu` directly with `ctx` left at `None`, so the tool never calls `ctx.report_progress`. Why is losing those progress notifications correct for a task rather than a shortcut?",
       "select": "single",
       "options": [
         {
