@@ -1,8 +1,5 @@
 """Post 05, section 10: `mcp install` pointed at a package, in a throwaway home directory.
 
-Run from the series root:
-    uv run python posts/05-first-server/snippets/mcp_install_sandbox.py
-
 The SDK's `mcp install` writes into Claude Desktop's configuration under the
 user's home directory. This script never touches the real one: it creates a
 temporary home, creates the empty Claude configuration directory that the
@@ -22,7 +19,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-TARGET = ROOT / "code" / "05-first-server" / "src" / "system_info" / "__main__.py"
+TARGET = ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src" / "system_info" / "__main__.py"
 MCP_CLI = [sys.executable, "-c", "from mcp.cli import app; app()"]
 
 

@@ -4,7 +4,7 @@
 # ---------------------------
 # GitHub Actions only reads workflows from `.github/workflows/` at the ROOT of a
 # repository. It is kept here so that this project directory is a complete,
-# self-contained example. If you split `code/05-first-server/` out into its own
+# self-contained example. If you split `posts/05-first-server/snippets/project/first-server/` out into its own
 # repository, this file is already in the right place and you can delete the
 # `working-directory` and `packages-dir` prefixes below. If you keep it inside
 # the series repository, copy it to `.github/workflows/publish-system-info.yml`
@@ -40,7 +40,7 @@ jobs:
 
     defaults:
       run:
-        working-directory: code/05-first-server
+        working-directory: posts/05-first-server/snippets/project/first-server
 
     steps:
       - name: Check out the repository
@@ -91,7 +91,7 @@ jobs:
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
-          packages-dir: code/05-first-server/dist
+          packages-dir: posts/05-first-server/snippets/project/first-server/dist
 
       # ---- Step 3: the registry entry --------------------------------------
 

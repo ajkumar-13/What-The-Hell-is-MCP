@@ -1,8 +1,5 @@
 """Post 05, section 8: a configuration file that starts with a byte order mark.
 
-Run from the series root:
-    uv run python posts/05-first-server/snippets/bom_check.py
-
 Writes the same small host configuration three ways into a temporary directory
 (UTF-8, UTF-8 with a byte order mark, and UTF-16 with one, the two marked forms
 Windows PowerShell 5.1 produces), prints the first bytes of each, and parses

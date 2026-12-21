@@ -1,9 +1,6 @@
 """Post 05, section 7: the finished server over Streamable HTTP, read with no SDK.
 
-Run from the series root:
-    uv run python posts/05-first-server/snippets/http_discover.py
-
-Starts `python -m system_info --http` from code/05-first-server/src on
+Starts `python -m system_info --http` from posts/05-first-server/snippets/project/first-server/src on
 127.0.0.1 and a free port, runs post 03's raw_discover.py against it (the
 client that speaks the protocol with nothing but an HTTP library), sends one
 tools/list with an empty params object and one request for a method that does
@@ -22,7 +19,7 @@ from pathlib import Path
 import httpx
 
 ROOT = Path(__file__).resolve().parents[3]
-SRC = ROOT / "code" / "05-first-server" / "src"
+SRC = ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"
 RAW_DISCOVER = ROOT / "posts" / "03-wire-protocol" / "snippets" / "raw_discover.py"
 
 META = {

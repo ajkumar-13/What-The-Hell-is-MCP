@@ -10,12 +10,12 @@ server-side primitive the series teaches appears here once:
 
 | File | Primitive | Post |
 |---|---|---|
-| `src/system_info/app.py` | the server instance, stderr logging | [05](../../posts/05-first-server/index.md) |
-| `src/system_info/request_state.py` | the shared `requestState` key, read from a file when one is named | [21](../../posts/21-deploying/index.md) |
-| `src/system_info/tools.py` | tools, structured output, annotations | [05](../../posts/05-first-server/index.md), [06](../../posts/06-tools-in-depth/index.md) |
-| `src/system_info/resources.py` | static and templated resources, a prompt, completions | [07](../../posts/07-resources-and-prompts/index.md) |
-| `src/system_info/interactive.py` | elicitation through `Resolve`, over MRTR | [08](../../posts/08-elicitation-and-mrtr/index.md) |
-| `src/system_info/progress.py` | long work and progress reporting | [09](../../posts/09-tasks/index.md) |
+| `src/system_info/app.py` | the server instance, stderr logging | 05 |
+| `src/system_info/request_state.py` | the shared `requestState` key, read from a file when one is named | 21 |
+| `src/system_info/tools.py` | tools, structured output, annotations | 05, 06 |
+| `src/system_info/resources.py` | static and templated resources, a prompt, completions | 07 |
+| `src/system_info/interactive.py` | elicitation through `Resolve`, over MRTR | 08 |
+| `src/system_info/progress.py` | long work and progress reporting | 09 |
 
 ## Requirements
 
@@ -54,8 +54,7 @@ fails with `-32602 Invalid or expired requestState`. Generate the file once
 with `python -c "import secrets; print(secrets.token_hex(32))" >
 request_state.key` (the SDK wants at least 32 bytes); a trailing newline is
 ignored, and an empty or unreadable file stops the server at startup.
-[`../21-deploy/compose.yaml`](../21-deploy/compose.yaml) mounts it as a
-compose secret.
+Post 21's `compose.yaml` mounts it as a compose secret.
 
 ## Test
 
@@ -88,7 +87,7 @@ The command a host needs to spawn:
 ```json
 {
   "command": "uv",
-  "args": ["--directory", "/absolute/path/to/05-first-server", "run", "python", "-m", "system_info"]
+  "args": ["--directory", "/absolute/path/to/first-server", "run", "python", "-m", "system_info"]
 }
 ```
 

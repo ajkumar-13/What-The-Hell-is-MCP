@@ -1,8 +1,5 @@
 """Post 05, section 8: what a stray print() does to a real client over stdio.
 
-Run from the series root:
-    uv run python posts/05-first-server/snippets/stray_print.py
-
 With no argument this file is the client. It starts itself again twice as a
 stdio child process, through the SDK's own stdio_client, each time as a server
 with one stray print(): first inside the tool, then at import time, before

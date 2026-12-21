@@ -1,8 +1,5 @@
 """Post 05, sections 3, 5 and 10: what the SDK says when a first server is written wrong.
 
-Run from the series root:
-    uv run python posts/05-first-server/snippets/sdk_errors.py
-
 Each case is attempted against the installed mcp==2.3.0 and the exception it
 raises is printed as `Type: message`, or "no error" when there is none. Nothing is served and nothing is left
 running: the server objects below are built and thrown away.

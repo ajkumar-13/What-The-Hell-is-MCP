@@ -1,9 +1,6 @@
 """Post 05, sections 4 and 5: the tool surface the first server publishes.
 
-Run from the series root:
-    uv run python posts/05-first-server/snippets/tool_surface.py
-
-Imports the project under code/05-first-server/ and connects an in-memory
+Imports the project under posts/05-first-server/snippets/project/first-server/ and connects an in-memory
 client to it, exactly as that project's tests/test_server.py does: no
 subprocess, no socket, the real protocol path. Prints the versions it ran
 against, the server's self-reported identity, the get_system_info entry of
@@ -19,9 +16,9 @@ import sys
 from importlib.metadata import version
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "code" / "05-first-server" / "src"))
+sys.path.insert(0, str(ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"))
 
 from mcp import Client  # noqa: E402
 

@@ -214,8 +214,8 @@
         "errors"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "`snippets/stdio_by_hand.py` writes the five requests below to the first server, one per line, and reads one response line for each. How many of the five responses are JSON-RPC error objects, that is, carry a top-level `error` member rather than a `result`?",
+      "updated": "2026-12-21",
+      "prompt": "`stdio_by_hand.py` writes the five requests below to the first server, one per line, and reads one response line for each. How many of the five responses are JSON-RPC error objects, that is, carry a top-level `error` member rather than a `result`?",
       "stimulus": {
         "kind": "code",
         "language": "text",
@@ -441,7 +441,7 @@
         "sdk-divergence"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "Over stdio, a client sends `tools/call` for a tool named `get_sysinfo`, which the server does not have, with complete `_meta`. Which describes what `mcp==2.3.0` writes back?",
       "select": "single",
       "options": [
@@ -470,7 +470,7 @@
           "feedback": "Every request gets a response with its id. Silence would leave the client waiting until it times out."
         }
       ],
-      "explanation": "`snippets/stdio_by_hand.py` sends exactly this request and reads back `{\"result\": {\"content\": [{\"text\": \"Unknown tool: get_sysinfo\", ...}], \"isError\": true, ...}}`. The Tools page lists an unknown tool among protocol errors with a `-32602` example, so this is a divergence the post names; for invalid arguments the page and the SDK agree on `isError: true`.",
+      "explanation": "`stdio_by_hand.py` sends exactly this request and reads back `{\"result\": {\"content\": [{\"text\": \"Unknown tool: get_sysinfo\", ...}], \"isError\": true, ...}}`. The Tools page lists an unknown tool among protocol errors with a `-32602` example, so this is a divergence the post names; for invalid arguments the page and the SDK agree on `isError: true`.",
       "hints": [
         "Separate the method from the tool name: which one is unknown here?",
         "Then recall the line the hand-driven run printed for the misspelled name."
@@ -620,7 +620,7 @@
         "configuration"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "A colleague runs `uv run mcp install src/system_info/__main__.py` on the first server's package. The command exits with code 0 and prints nothing, but no working `system-info` server ever appears in Claude Desktop. Explain what the command wrote and why, where the real error surfaces, and what the colleague should do instead.",
       "kind": "explain",
       "solution": "`mcp install` takes one file, loads it as a standalone module with the file's directory on the import path, and looks for a global named `mcp`, `server` or `app` to read the server's name from. `__main__.py` begins with `from . import mcp`, a relative import, and a file loaded on its own has no parent package, so the load raises `ImportError: attempted relative import with no known parent package`.\n\nThe command catches that import failure and falls back to the file's stem for the name. It writes an entry called `__main__` whose command is `uv run --frozen --with mcp[cli]==2.3.0 mcp run <absolute path to __main__.py>`, and exits successfully, so the terminal shows nothing wrong.\n\nThe real error surfaces only when the host runs that entry: `mcp run` imports the file the same way, hits the same `ImportError`, and exits with code 1. That traceback lands in the host's log for that server, which is the one place nobody is watching.\n\nThe fix is to write the configuration by hand: an entry keyed `system-info` whose `command` is the absolute path to `uv` and whose `args` are `--directory`, the absolute project path, `run`, `python`, `-m`, `system_info`. That runs the package as a package, inside the project's synced environment, and also avoids `uv run --with` resolving packages at launch.",
@@ -643,7 +643,7 @@
         }
       ],
       "answer_length": "two or three paragraphs",
-      "explanation": "This is the failure `snippets/mcp_install_sandbox.py` reproduces in a throwaway home directory: exit 0, an entry named `__main__`, and an `ImportError` only when the entry's own command runs. `mcp install` is built for single-file servers; a package needs its configuration written by hand.",
+      "explanation": "This is the failure `mcp_install_sandbox.py` reproduces in a throwaway home directory: exit 0, an entry named `__main__`, and an `ImportError` only when the entry's own command runs. `mcp install` is built for single-file servers; a package needs its configuration written by hand.",
       "hints": [
         "Look at the first import in `__main__.py` and ask what happens when that file is loaded without its package.",
         "Then ask what name the command can use when it cannot import the server object, and when the import is attempted again."

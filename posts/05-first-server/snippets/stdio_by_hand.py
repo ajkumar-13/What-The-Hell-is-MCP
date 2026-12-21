@@ -1,9 +1,6 @@
 """Post 05, section 7: drive the first server by hand over standard input and output.
 
-Run from the series root:
-    uv run python posts/05-first-server/snippets/stdio_by_hand.py
-
-Starts `python -m system_info` from code/05-first-server/src as a child process,
+Starts `python -m system_info` from posts/05-first-server/snippets/project/first-server/src as a child process,
 exactly the command a desktop host runs, then writes one JSON-RPC request per
 line to its standard input and reads one line back from its standard output for
 each. No SDK client is involved on this side: the requests are dictionaries and
@@ -20,7 +17,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-SRC = ROOT / "code" / "05-first-server" / "src"
+SRC = ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"
 
 META = {
     "io.modelcontextprotocol/protocolVersion": "2026-07-28",
