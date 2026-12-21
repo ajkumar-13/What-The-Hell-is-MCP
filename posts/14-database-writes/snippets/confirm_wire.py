@@ -1,9 +1,6 @@
 """Post 14, section 4: what write_database publishes and what it puts on the wire to ask a human.
 
-Run from the series root:
-    uv run python posts/14-database-writes/snippets/confirm_wire.py
-
-Imports the project under code/13-postgres-analyst/ with both database URLs
+Imports the project under posts/13-database-analyst/snippets/project/postgres-analyst/ with both database URLs
 empty and ENABLE_WRITES=true, and connects in-memory clients to it. Prints the
 input properties and annotations tools/list publishes for write_database; the
 input_required result of the first leg of a call, taken with
@@ -18,7 +15,7 @@ it accepts the lifespan's CREATE statements, answers a DELETE with
 4242 is not in sql/001-seed.sql), and hands back 1 as the audit row's id. Last,
 the approved write once more with no write pool at all.
 
-The series root's environment pins the project's asyncpg, sqlglot and
+The environment pins the project's asyncpg, sqlglot and
 python-dotenv beside the SDK, so this runs there as it is.
 """
 
@@ -28,9 +25,9 @@ import os
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-PROJECT = ROOT / "code" / "13-postgres-analyst"
+PROJECT = ROOT / "posts" / "13-database-analyst" / "snippets" / "project" / "postgres-analyst"
 
 import asyncio  # noqa: E402
 import json  # noqa: E402

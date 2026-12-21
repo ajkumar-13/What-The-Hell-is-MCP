@@ -1,9 +1,6 @@
 """Post 14, sections 2 and 3: the pool accessors, the fallback that was removed, and the gates before any question.
 
-Run from the series root:
-    uv run python posts/14-database-writes/snippets/write_gates.py
-
-Imports the project under code/13-postgres-analyst/ with both database URLs
+Imports the project under posts/13-database-analyst/snippets/project/postgres-analyst/ with both database URLs
 empty and connects an in-memory client to it, as the project's
 tests/test_server.py does. Prints the first docstring line of each connection
 accessor, what the removed fallback line resolves to when only DATABASE_URL is
@@ -15,7 +12,7 @@ opened in place of asyncpg's, because the resolver never asks when there is no
 write pool, and a count of zero would then show nothing about the validator or
 the dry run. No statement reaches it.
 
-The series root's environment pins the project's asyncpg, sqlglot and
+The environment pins the project's asyncpg, sqlglot and
 python-dotenv beside the SDK, so this runs there as it is.
 """
 
@@ -25,9 +22,9 @@ import os
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-PROJECT = ROOT / "code" / "13-postgres-analyst"
+PROJECT = ROOT / "posts" / "13-database-analyst" / "snippets" / "project" / "postgres-analyst"
 
 import asyncio  # noqa: E402
 import json  # noqa: E402

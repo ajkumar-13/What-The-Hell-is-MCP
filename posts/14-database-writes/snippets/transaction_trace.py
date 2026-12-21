@@ -1,10 +1,7 @@
 """Post 14, sections 2, 5, 6, 7 and 9: the write path's transactions, recorded, and the audit trail it leaves.
 
-Run from the series root:
-    uv run python posts/14-database-writes/snippets/transaction_trace.py
-
 No PostgreSQL is involved. A recording stub stands in for the two asyncpg
-pools of code/13-postgres-analyst/: it writes down every acquire, BEGIN,
+pools of posts/13-database-analyst/snippets/project/postgres-analyst/: it writes down every acquire, BEGIN,
 execute, fetchval, COMMIT and ROLLBACK in order, answers each statement with
 the command tag a freshly seeded database returns for it, raises the errors a
 scenario asks for, keeps the audit rows in a list, and discards the rows a
@@ -18,7 +15,7 @@ and the audit resource read back afterwards; how the resource renders a
 statement carrying a pipe and a newline; and what MCPServer does with an
 MCP_-prefixed variable in the environment.
 
-The series root's environment pins the project's asyncpg, sqlglot and
+The environment pins the project's asyncpg, sqlglot and
 python-dotenv beside the SDK, so this runs there as it is.
 """
 
@@ -28,9 +25,9 @@ import os
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-PROJECT = ROOT / "code" / "13-postgres-analyst"
+PROJECT = ROOT / "posts" / "13-database-analyst" / "snippets" / "project" / "postgres-analyst"
 
 import asyncio  # noqa: E402
 import datetime as dt  # noqa: E402

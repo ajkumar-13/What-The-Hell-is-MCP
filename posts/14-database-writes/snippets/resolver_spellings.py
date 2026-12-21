@@ -1,8 +1,5 @@
 """Post 14, section 4: three ways to annotate a resolved approval, and the stand-in a resolver can return.
 
-Run from the series root:
-    uv run python posts/14-database-writes/snippets/resolver_spellings.py
-
 Registers small tools on a throwaway MCPServer, one per spelling of the
 approval parameter, and calls each through an in-memory client whose user
 accepts, declines, or cancels. Prints what the tool body received, or what the

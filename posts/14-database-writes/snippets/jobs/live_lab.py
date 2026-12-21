@@ -1,14 +1,11 @@
 """Post 14, section 8: the write path against a real PostgreSQL. A job: the validator does not run it.
 
-Setup, once, from inside code/13-postgres-analyst/:
-    docker compose up -d          # PostgreSQL 17 on 127.0.0.1:5432, seeded, both roles created
-    cp .env.example .env          # then set ENABLE_WRITES=true in .env
-
-Run from the series root:
-    uv run python posts/14-database-writes/snippets/jobs/live_lab.py
+It needs the database of post 13's project: its docker-compose.yml starts PostgreSQL 17 on
+127.0.0.1:5432, seeded and with both roles created, and its .env, copied from .env.example,
+must set ENABLE_WRITES=true.
 
 It connects an in-memory client to the project's server, which opens real
-pools against the URLs in code/13-postgres-analyst/.env (app.py calls
+pools against the URLs in posts/13-database-analyst/snippets/project/postgres-analyst/.env (app.py calls
 load_dotenv()), and sends one UPDATE through a dry run and then through
 accept, decline, cancel, and an accept with confirm false. It then sends a
 DELETE that the database refuses (users 1 has orders, so the foreign key
@@ -25,7 +22,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
 ROOT = Path(__file__).resolve().parents[4]
-PROJECT = ROOT / "code" / "13-postgres-analyst"
+PROJECT = ROOT / "posts" / "13-database-analyst" / "snippets" / "project" / "postgres-analyst"
 
 import asyncio  # noqa: E402
 import json  # noqa: E402
@@ -63,7 +60,7 @@ async def call(sql: str, action: str, content: dict | None = None, dry_run: bool
 
 async def main() -> None:
     if not (os.getenv("DATABASE_URL") and os.getenv("DATABASE_WRITE_URL") and writes_enabled()):
-        sys.exit("Set DATABASE_URL, DATABASE_WRITE_URL and ENABLE_WRITES=true (code/13-postgres-analyst/.env) first.")
+        sys.exit("Set DATABASE_URL, DATABASE_WRITE_URL and ENABLE_WRITES=true (posts/13-database-analyst/snippets/project/postgres-analyst/.env) first.")
 
     print(f"== {UPDATE} ==")
     await call(UPDATE, "accept", {"confirm": True}, dry_run=True)

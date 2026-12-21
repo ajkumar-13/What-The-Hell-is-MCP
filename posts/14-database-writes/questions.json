@@ -116,7 +116,7 @@
         "annotation"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "A tool declares `ap: Annotated[ElicitationResult[Approval] | None, Resolve(ask)]`, and the user declines the question. What does the model receive under `mcp==2.3.0`?",
       "select": "single",
       "options": [
@@ -145,7 +145,7 @@
           "feedback": "The SDK prints `Error executing tool ...: Resolver for parameter 'ap' could not resolve: elicitation was decline`; a person saying no became a tool error."
         }
       ],
-      "explanation": "Section 4's table, printed by `snippets/resolver_spellings.py`: the optional inner spelling unwraps an accept to the bare model and turns a decline or a cancel into an `isError` result. Only `Annotated[ElicitationResult[T], Resolve(f)]` keeps the three outcomes as values the tool can branch on.",
+      "explanation": "Section 4's table, printed by `resolver_spellings.py`: the optional inner spelling unwraps an accept to the bare model and turns a decline or a cancel into an `isError` result. Only `Annotated[ElicitationResult[T], Resolve(f)]` keeps the three outcomes as values the tool can branch on.",
       "hints": [
         "Find where the `| None` sits: inside `Annotated` or around it.",
         "Inside, the tool registers; ask what the SDK does when it cannot produce a non-optional value."
@@ -166,7 +166,7 @@
         "roles"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "A server runs the earlier line `write_url = os.getenv(\"DATABASE_WRITE_URL\", os.getenv(\"DATABASE_URL\"))` with `ENABLE_WRITES=true` and only `DATABASE_URL` set, naming `mcp_readonly`, and is launched so that a user can approve an `UPDATE`. What happens?",
       "select": "single",
       "options": [
@@ -195,7 +195,7 @@
           "feedback": "Approval does not grant privileges, and `mcp_readonly` runs every transaction read-only; in any case the server stops at startup before a tool can be called."
         }
       ],
-      "explanation": "Section 2: with only `DATABASE_URL` set the fallback resolves to the read-only role's URL, as `snippets/write_gates.py` prints, so the write pool logs in as `mcp_readonly`. With writes enabled and a write pool open, the lifespan calls `ensure_audit_table()` through that pool, and the read-only role refuses `CREATE TABLE` in a read-only transaction. The exception propagates out of the lifespan and the server never starts: a confusing failure far from the line that caused it.",
+      "explanation": "Section 2: with only `DATABASE_URL` set the fallback resolves to the read-only role's URL, as `write_gates.py` prints, so the write pool logs in as `mcp_readonly`. With writes enabled and a write pool open, the lifespan calls `ensure_audit_table()` through that pool, and the read-only role refuses `CREATE TABLE` in a read-only transaction. The exception propagates out of the lifespan and the server never starts: a confusing failure far from the line that caused it.",
       "hints": [
         "Evaluate the fallback expression with only one variable set.",
         "Then follow the lifespan: what does the server do through the write pool before any tool is called?"
@@ -503,7 +503,7 @@
         "trace"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "Put the calls of an approved write whose statement fails, and whose failure is recorded, in the order `write_database` makes them.",
       "items": [
         {
@@ -539,7 +539,7 @@
         "e",
         "c"
       ],
-      "explanation": "Section 5's failure trace, recorded by `snippets/transaction_trace.py`: acquire, `BEGIN`, execute, `ROLLBACK`, acquire again, and the failure insert. The second acquire comes after the rollback because the first transaction, and anything written inside it, is gone.",
+      "explanation": "Section 5's failure trace, recorded by `transaction_trace.py`: acquire, `BEGIN`, execute, `ROLLBACK`, acquire again, and the failure insert. The second acquire comes after the rollback because the first transaction, and anything written inside it, is gone.",
       "hints": [
         "The failure row cannot be written until the server knows the statement failed and the transaction is over."
       ]
@@ -746,14 +746,14 @@
         "stand-in"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "Post 08's `terminate_process` resolver always returns an `Elicit`. This post's `_confirm_write` sometimes returns `DeclinedElicitation()` instead. Explain what the tool body receives in that case under `mcp==2.3.0`, why `write_database` is still correct, and what an author must do before adding a no-ask branch to post 08's resolver.",
       "kind": "connect",
       "answer_length": "one or two paragraphs",
       "connects": [
         "mcp-008"
       ],
-      "solution": "A resolver that returns a value instead of an `Elicit` is treated as already resolved: no question goes on the wire, and the tool body receives an `AcceptedElicitation` whose `.data` is the returned `DeclinedElicitation`. `snippets/resolver_spellings.py` prints `body got AcceptedElicitation[Any], data=DeclinedElicitation(action='decline'), isinstance(ap, DeclinedElicitation)=False`. So the stand-in does not arrive as a decline; a body that branched on `isinstance(approval, DeclinedElicitation)` would fall through to the accept branch and read `approval.data.confirm` from an object that has no such field.\n\n`write_database` is correct because every condition under which `_confirm_write` returns the stand-in (writes switched off, a statement the validator refuses, a dry run, no write pool) is checked again in the body, in that order, and returns before the body inspects `approval`. The resolver and the body agree on the no-ask cases, so the stand-in is never read.\n\nPost 08's tool always asks, so its body can branch on the three outcomes directly. An author adding a no-ask branch there (for example, skipping the question for a process id that does not exist) must make the body detect the same condition and return before it looks at `approval`, or else unwrap the stand-in explicitly; otherwise the synthetic skip is read as a real accept.",
+      "solution": "A resolver that returns a value instead of an `Elicit` is treated as already resolved: no question goes on the wire, and the tool body receives an `AcceptedElicitation` whose `.data` is the returned `DeclinedElicitation`. `resolver_spellings.py` prints `body got AcceptedElicitation[Any], data=DeclinedElicitation(action='decline'), isinstance(ap, DeclinedElicitation)=False`. So the stand-in does not arrive as a decline; a body that branched on `isinstance(approval, DeclinedElicitation)` would fall through to the accept branch and read `approval.data.confirm` from an object that has no such field.\n\n`write_database` is correct because every condition under which `_confirm_write` returns the stand-in (writes switched off, a statement the validator refuses, a dry run, no write pool) is checked again in the body, in that order, and returns before the body inspects `approval`. The resolver and the body agree on the no-ask cases, so the stand-in is never read.\n\nPost 08's tool always asks, so its body can branch on the three outcomes directly. An author adding a no-ask branch there (for example, skipping the question for a process id that does not exist) must make the body detect the same condition and return before it looks at `approval`, or else unwrap the stand-in explicitly; otherwise the synthetic skip is read as a real accept.",
       "rubric": [
         {
           "criterion": "States that the body receives an `AcceptedElicitation` wrapping the `DeclinedElicitation`, so `isinstance` against `DeclinedElicitation` is false",
@@ -774,7 +774,7 @@
       ],
       "explanation": "Section 4 prints the stand-in caveat and shows the ordering in `write_database` that makes it harmless. Post 08's resolver always elicits, so the hazard appears only when a no-ask branch is added without the matching check in the body.",
       "hints": [
-        "Run or read `snippets/resolver_spellings.py`'s last line.",
+        "Run or read `resolver_spellings.py`'s last line.",
         "Compare the four no-ask conditions in `_confirm_write` with the first four checks in `write_database`'s body."
       ]
     }

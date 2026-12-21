@@ -21,3 +21,4 @@ outcomes:
     text: "Choose the annotation of a resolved approval parameter that keeps accept, decline, and cancel apart."
   - id: o4
     text: "Recognize the pool and fallback mistakes that quietly turn a write boundary back into nothing."
+code_from: [mcp-013]
