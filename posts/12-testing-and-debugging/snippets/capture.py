@@ -1,14 +1,11 @@
 """Post 12, section 10: generate the published surface of a server as Markdown, to commit and diff.
 
-Run from the series root:
-    uv run python posts/12-testing-and-debugging/snippets/capture.py
-    uv run python posts/12-testing-and-debugging/snippets/capture.py > surface.md
-
-Imports the first-server project under code/05-first-server/, opens an
+Imports the first-server project under posts/05-first-server/snippets/project/first-server/, opens an
 in-memory client, and prints a Markdown table of every tool it publishes (the
 input properties, whether an output schema exists, and two annotations), then
 the resources, resource templates and prompts. Nothing in the output depends on
-the machine's live state, so two runs on unchanged code print the same bytes.
+the machine's live state, so two runs on unchanged code print the same bytes, and the output
+can be redirected to a file such as surface.md.
 """
 
 from __future__ import annotations
@@ -17,9 +14,9 @@ import asyncio
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "code" / "05-first-server" / "src"))
+sys.path.insert(0, str(ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"))
 
 from mcp import Client  # noqa: E402
 

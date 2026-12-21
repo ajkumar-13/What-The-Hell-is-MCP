@@ -22,3 +22,4 @@ outcomes:
   - id: o4
     text: "Read a wire trace and find the two places a failed tool call hides."
 recommended: [mcp-006]
+code_from: [mcp-005, mcp-010, mcp-023]

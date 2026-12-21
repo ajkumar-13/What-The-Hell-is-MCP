@@ -1,11 +1,8 @@
 """Post 12, section 4: a yield fixture that hands over a client, and the fix.
 
-Run from the series root:
-    uv run python posts/12-testing-and-debugging/snippets/yield_fixture.py
-
 Writes three tiny test files into a temporary directory and runs pytest on
 each in a child process, with the first-server project under
-code/05-first-server/ on the import path. The first file opens the client in a
+posts/05-first-server/snippets/project/first-server/ on the import path. The first file opens the client in a
 yield fixture; the second opens it inside each test body; the third has an
 assert that fails inside the client block. It prints pytest's summary for each
 run, the full message of the first teardown error and the assertion pytest
@@ -22,7 +19,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-SRC = ROOT / "code" / "05-first-server" / "src"
+SRC = ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"
 
 CONFIG = """\
 [pytest]

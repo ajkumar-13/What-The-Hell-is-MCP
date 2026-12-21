@@ -1,9 +1,6 @@
 """Post 12, section 4: an exception that leaves `async with Client(...)` arrives wrapped.
 
-Run from the series root:
-    uv run python posts/12-testing-and-debugging/snippets/exception_group.py
-
-Imports the first-server project under code/05-first-server/ and connects an
+Imports the first-server project under posts/05-first-server/snippets/project/first-server/ and connects an
 in-memory client. Inside the block it raises ZeroDivisionError, then reports
 which `except` clause caught it, how deep the wrapping goes, and what a
 recursive unwrap finds.
@@ -15,9 +12,9 @@ import asyncio
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "code" / "05-first-server" / "src"))
+sys.path.insert(0, str(ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"))
 
 from mcp import Client  # noqa: E402
 
@@ -25,7 +22,7 @@ from system_info import mcp  # noqa: E402
 
 
 def flatten(exc: BaseException) -> list[BaseException]:
-    """Unwrap nested ExceptionGroups, as code/10-mcp-client/tests/test_client.py does."""
+    """Unwrap nested ExceptionGroups, as posts/10-mcp-client/snippets/project/mcp-client/tests/test_client.py does."""
     nested = getattr(exc, "exceptions", None)
     if nested is None:
         return [exc]

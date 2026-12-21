@@ -1,9 +1,6 @@
 """Post 12, section 3: one Client class, three targets, chosen by the argument's type.
 
-Run from the series root:
-    uv run python posts/12-testing-and-debugging/snippets/targets.py
-
-Connects the SDK's Client to the server under code/05-first-server/ three
+Connects the SDK's Client to the server under posts/05-first-server/snippets/project/first-server/ three
 ways: the server object in memory, the same server launched as a subprocess
 over stdio, and the same server started here over Streamable HTTP on a free
 loopback port. For each it prints the server's name, the revision in force and
@@ -20,9 +17,9 @@ import sys
 import time
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-SRC = ROOT / "code" / "05-first-server" / "src"
+SRC = ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"
 sys.path.insert(0, str(SRC))
 
 from mcp import Client, StdioServerParameters  # noqa: E402

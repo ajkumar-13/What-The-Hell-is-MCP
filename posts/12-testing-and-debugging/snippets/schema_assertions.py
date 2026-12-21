@@ -1,9 +1,6 @@
 """Post 12, section 5: the published-surface assertions, against a good server and three bad ones.
 
-Run from the series root:
-    uv run python posts/12-testing-and-debugging/snippets/schema_assertions.py
-
-Runs the output-schema assertion of code/05-first-server/tests/test_server.py,
+Runs the output-schema assertion of posts/05-first-server/snippets/project/first-server/tests/test_server.py,
 and the exact-set check on the published input schema, against the project's
 server in memory, then against three small servers built here: one that
 registers nothing, one whose return class has no class-body annotations, and
@@ -17,9 +14,9 @@ import asyncio
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "code" / "05-first-server" / "src"))
+sys.path.insert(0, str(ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"))
 
 from mcp import Client  # noqa: E402
 from mcp.server.mcpserver import MCPServer  # noqa: E402
@@ -78,7 +75,7 @@ def summary() -> TextContent:
 
 async def main() -> None:
     print("== every tool publishes an output schema ==")
-    await check("code/05-first-server (system-info)", mcp)
+    await check("the post 05 server (system-info)", mcp)
     await check("a server that registered nothing", empty)
     await check("a return class with no annotations", silent)
     await check("a tool returning a content block", prose)

@@ -1,9 +1,6 @@
 """Post 12, sections 3 and 7: a wire trace of the first server, and the two places a failure hides.
 
-Run from the series root:
-    uv run python posts/12-testing-and-debugging/snippets/wire_trace.py
-
-Starts the server under code/05-first-server/ over Streamable HTTP on a free
+Starts the server under posts/05-first-server/snippets/project/first-server/ over Streamable HTTP on a free
 loopback port, as a subprocess, and stops it before exiting. Part one lets the
 SDK's own Client make two tools/call requests through an HTTP client that
 records what crosses the wire: one well formed call that finds nothing, and
@@ -28,7 +25,7 @@ import httpx
 import httpx2
 
 ROOT = Path(__file__).resolve().parents[3]
-SRC = ROOT / "code" / "05-first-server" / "src"
+SRC = ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"
 
 from mcp import Client  # noqa: E402
 from mcp.client.streamable_http import streamable_http_client  # noqa: E402

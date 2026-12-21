@@ -18,7 +18,7 @@
         "client"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "A test does `async with Client(mcp) as c:` where `mcp` is an `MCPServer` object, and calls `c.list_tools()`. What does the SDK's `Client` do with that argument?",
       "select": "single",
       "options": [
@@ -47,7 +47,7 @@
           "feedback": "The request still travels the server's request path: schema generation, argument validation and result assembly all happen, which is why level 2 tests catch schema bugs."
         }
       ],
-      "explanation": "`Client` dispatches on the type of its argument. A server object is connected in-process through a pair of direct dispatchers, so the test exercises the genuine request handling with no subprocess, socket, or framing. `snippets/targets.py` prints the same server and the same revision through all three kinds of argument.",
+      "explanation": "`Client` dispatches on the type of its argument. A server object is connected in-process through a pair of direct dispatchers, so the test exercises the genuine request handling with no subprocess, socket, or framing. `targets.py` prints the same server and the same revision through all three kinds of argument.",
       "hints": [
         "The SDK chooses a connection from the type of the object it is handed."
       ]
@@ -67,7 +67,7 @@
         "task-group"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "A test file opens `Client(mcp)` inside an async yield fixture and yields it to two tests. pytest's summary reads `2 passed, 2 errors`, and both errors are `RuntimeError: Attempted to exit cancel scope in a different task than it was entered in`. What is wrong?",
       "select": "single",
       "options": [
@@ -96,7 +96,7 @@
           "feedback": "Without an async mode the async tests would not pass at all. Here they passed and only teardown failed."
         }
       ],
-      "explanation": "The client owns an `anyio` task group, and a task group must be exited by the task that entered it. A yield fixture exits the context in a different task after the test has run, so every test passes and then errors in teardown. `snippets/yield_fixture.py` reproduces the summary and shows `2 passed` once the client is opened inside each test body.",
+      "explanation": "The client owns an `anyio` task group, and a task group must be exited by the task that entered it. A yield fixture exits the context in a different task after the test has run, so every test passes and then errors in teardown. `yield_fixture.py` reproduces the summary and shows `2 passed` once the client is opened inside each test body.",
       "hints": [
         "Look at which phase of each test reported the error.",
         "Ask which task enters the `async with` and which task leaves it."
@@ -117,7 +117,7 @@
         "host-code"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "Host code reads:\n\n```python\ntry:\n    async with Client(mcp) as c:\n        await c.list_tools()\n        raise ValueError(\"bad config\")\nexcept ValueError:\n    recover()\n```\n\nRun on Python 3.12 with `mcp==2.3.0`, what happens?",
       "select": "single",
       "options": [
@@ -131,7 +131,7 @@
           "key": "b",
           "text": "An `ExceptionGroup` escapes and `recover()` never runs, because the error arrives inside two group layers.",
           "correct": true,
-          "feedback": "`snippets/exception_group.py` shows the same shape with `ZeroDivisionError`: an `ExceptionGroup` inside an `ExceptionGroup` around the original error."
+          "feedback": "`exception_group.py` shows the same shape with `ZeroDivisionError`: an `ExceptionGroup` inside an `ExceptionGroup` around the original error."
         },
         {
           "key": "c",
@@ -149,7 +149,7 @@
       "explanation": "An exception leaving `async with Client(...)` passes through the client's task groups and arrives wrapped twice. A plain `except ValueError` never fires; the code must catch the group and flatten it, or use `except* ValueError` on Python 3.11 and later.",
       "hints": [
         "The client owns a task group, and task groups re-raise what escapes them in a particular container.",
-        "Count how many containers `snippets/exception_group.py` reports above the original error."
+        "Count how many containers `exception_group.py` reports above the original error."
       ]
     },
     {
@@ -217,7 +217,7 @@
         "content-blocks"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "A server adds a tool annotated `-> TextContent` that deliberately returns a sentence for the model. Under `mcp==2.3.0`, `test_every_tool_publishes_an_output_schema` now fails with `summary has no output schema`. What is the right change?",
       "select": "single",
       "options": [
@@ -246,7 +246,7 @@
           "feedback": "That turns the test back into the silence it exists to break: a missing schema would again raise nothing anyone sees."
         }
       ],
-      "explanation": "Since SDK release 2.1.0 a tool annotated to return a content block publishes no `outputSchema` unless it passes `structured_output=True`. That is a choice, not the silent bug the test exists for, so the tool belongs on a named exemption list while the assertion keeps failing on any other tool without a schema, as `snippets/schema_assertions.py` shows for a return class with no annotations.",
+      "explanation": "Since SDK release 2.1.0 a tool annotated to return a content block publishes no `outputSchema` unless it passes `structured_output=True`. That is a choice, not the silent bug the test exists for, so the tool belongs on a named exemption list while the assertion keeps failing on any other tool without a schema, as `schema_assertions.py` shows for a return class with no annotations.",
       "hints": [
         "Ask whether the missing schema here is a bug or a design decision.",
         "Keep the test strict for the case it was written for."
@@ -267,7 +267,7 @@
         "capabilities"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "Besides supplying the answers, what does passing an `elicitation_callback` to `Client` declare to the server on every request?",
       "answer": {
         "model": "The elicitation capability: the client's `clientCapabilities` in `_meta` then include `elicitation` (form mode), so a server may ask it questions.",
@@ -275,7 +275,7 @@
           "^(?![\\s\\S]*(?:\\b(?:not|never|no|without|nothing)\\b|n't)(?:\\W+\\w+){0,3}?\\W+(?:declar\\w*|support\\w*|elicit\\w*))(?![\\s\\S]*\\bno\\s+capabilit)(?![\\s\\S]*\\b(?:sampling|roots|tools|logging)\\s+capabilit)(?![\\s\\S]*\\bserver(?:'s)?\\s+(?:own\\s+)?(?:elicitation\\s+)?capabilit)(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|might be|not sure|unsure|i think|i guess)\\b)(?=[\\s\\S]*\\belicit\\w*)(?=[\\s\\S]*\\b(?:capabilit\\w*|supports?|can\\s+(?:handle|answer|render|do)|able\\s+to)\\b|\\W*(?:the\\s+)?elicitation\\W*$)[\\s\\S]*$"
         ]
       },
-      "explanation": "Passing a callback is what declares the elicitation capability. A client without one sends an empty `clientCapabilities`, and a tool that needs to ask refuses before asking, with `-32021` and `data` naming `{\"elicitation\": {\"form\": {}}}`, as `snippets/mrtr_without_human.py` prints.",
+      "explanation": "Passing a callback is what declares the elicitation capability. A client without one sends an empty `clientCapabilities`, and a tool that needs to ask refuses before asking, with `-32021` and `data` naming `{\"elicitation\": {\"form\": {}}}`, as `mrtr_without_human.py` prints.",
       "hints": [
         "Look at the `clientCapabilities` key in a trace from a client built without a callback."
       ]
@@ -476,7 +476,7 @@
         "wire-trace"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "Match each request the first server rejects to the JSON-RPC error code it answers with under `mcp==2.3.0`.",
       "answer": {
         "a": "q",
@@ -528,7 +528,7 @@
           "text": "`-32602`"
         }
       ],
-      "explanation": "A header that contradicts the body is `-32020` (`HeaderMismatch`); a needed capability the client did not declare is `-32021` (`MissingRequiredClientCapability`); a missing `_meta` is `-32602` (`Invalid params`); an unknown method is `-32601` (`Method not found`), at HTTP 404. `-32002` is the older resource-not-found code that `-32602` replaced, and `-32603` is an internal error. `snippets/wire_trace.py` and `snippets/mrtr_without_human.py` print all four.",
+      "explanation": "A header that contradicts the body is `-32020` (`HeaderMismatch`); a needed capability the client did not declare is `-32021` (`MissingRequiredClientCapability`); a missing `_meta` is `-32602` (`Invalid params`); an unknown method is `-32601` (`Method not found`), at HTTP 404. `-32002` is the older resource-not-found code that `-32602` replaced, and `-32603` is an internal error. `wire_trace.py` and `mrtr_without_human.py` print all four.",
       "hints": [
         "Two of the codes come from the range the specification reserves for MCP itself.",
         "The other two are standard JSON-RPC 2.0 codes; one of them is about parameters."
@@ -655,7 +655,7 @@
         "sdk"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "Following the Tools page, which lists an unknown tool among the protocol errors with an example code of `-32602`, a test asserts that `await c.call_tool(\"no_such_tool\", {})` on an in-memory `Client(mcp)` raises `MCPError`. Under `mcp==2.3.0`, what happens to the test?",
       "select": "single",
       "options": [
@@ -669,7 +669,7 @@
           "key": "b",
           "text": "It fails: the call returns a `complete` result with `is_error` true and the text `Unknown tool: no_such_tool`.",
           "correct": true,
-          "feedback": "`snippets/result_flags.py` prints `no_such_tool: raised nothing; result_type='complete' is_error=True`. The test must assert on `is_error`."
+          "feedback": "`result_flags.py` prints `no_such_tool: raised nothing; result_type='complete' is_error=True`. The test must assert on `is_error`."
         },
         {
           "key": "c",
@@ -687,7 +687,7 @@
       "explanation": "The Tools page puts an unknown tool on the protocol-error side, but `mcp==2.3.0` raises `ToolError` for a missing name and so answers with an `isError: true` result, exactly like a schema-failing argument. A test written from the specification alone fails against this SDK, which is why the post's tests assert on `is_error` and on `read_result`.",
       "hints": [
         "The SDK treats an unknown name the way it treats arguments that fail the schema.",
-        "Check whether anything raised in `snippets/result_flags.py`."
+        "Check whether anything raised in `result_flags.py`."
       ]
     },
     {
@@ -739,7 +739,7 @@
         "testing"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "`test_every_tool_publishes_an_output_schema` begins with `assert tools, \"server registered no tools\"` before looping over the tools. What does that line add?",
       "select": "single",
       "options": [
@@ -747,7 +747,7 @@
           "key": "a",
           "text": "It fails a server that registered nothing, which the loop alone would pass because it never runs.",
           "correct": true,
-          "feedback": "A `for` loop over an empty list asserts nothing; `snippets/schema_assertions.py` shows the empty server failing on exactly this line."
+          "feedback": "A `for` loop over an empty list asserts nothing; `schema_assertions.py` shows the empty server failing on exactly this line."
         },
         {
           "key": "b",

@@ -1,9 +1,6 @@
 """Post 12, section 7: failures that arrive as successful results, and the isError field.
 
-Run from the series root:
-    uv run python posts/12-testing-and-debugging/snippets/result_flags.py
-
-Imports the first-server project under code/05-first-server/ and calls two
+Imports the first-server project under posts/05-first-server/snippets/project/first-server/ and calls two
 tools in memory in ways that fail: a misspelled tool name and a `limit` that is
 not an integer. For each it prints what the SDK returned and whether anything
 raised. Then it builds CallToolResult objects directly to show what the
@@ -17,9 +14,9 @@ import json
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "code" / "05-first-server" / "src"))
+sys.path.insert(0, str(ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"))
 
 from mcp import Client  # noqa: E402
 from mcp_types import CallToolResult  # noqa: E402
