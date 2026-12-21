@@ -1,8 +1,5 @@
 """Post 06, section 7: what a failing tool sends, and what the server logs.
 
-Run from the series root:
-    uv run python posts/06-tools-in-depth/snippets/error_paths.py
-
 Registers three throwaway tools on an in-memory server: one that refuses an
 out-of-range argument with ToolError, one that crashes with an exception it did
 not anticipate, and one that raises MCPError. Calls each, prints the result or

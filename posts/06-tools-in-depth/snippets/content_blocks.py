@@ -1,8 +1,5 @@
 """Post 06, section 6: content blocks.
 
-Run from the series root:
-    uv run python posts/06-tools-in-depth/snippets/content_blocks.py
-
 Prints the five members of the protocol's ContentBlock union as the installed
 mcp_types package defines them, the image block the SDK's Image helper
 produces for a one-pixel PNG, and the result of a tool that returns a short

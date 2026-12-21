@@ -67,7 +67,7 @@
         "silent-failure"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "A tool is registered with `@mcp.tool()`, no flags, and annotated `-> Snapshot`, where `Snapshot` sets `self.cpu_percent` and `self.memory_percent` inside `__init__` and has no annotations in its class body. What does `mcp==2.3.0` do?",
       "select": "single",
       "options": [
@@ -93,7 +93,7 @@
           "key": "d",
           "text": "It logs a warning and publishes the result wrapped as `{\"result\": ...}`, as for a primitive.",
           "correct": false,
-          "feedback": "Wrapping is for primitives and generics such as `str` or `list[str]`. For this class the SDK publishes nothing, and `snippets/silent_schema.py` counts zero SDK log records at INFO or above."
+          "feedback": "Wrapping is for primitives and generics such as `str` or `list[str]`. For this class the SDK publishes nothing, and `silent_schema.py` counts zero SDK log records at INFO or above."
         }
       ],
       "explanation": "Section 5 shows the SDK calling `get_type_hints()` on the return class; a class with no class-body annotations has none, the model stays `None`, and the tool registers without an output schema. The call then returns `\"<__main__.Snapshot object at 0x...>\"` as text, with no exception, warning, or log line.",
@@ -218,7 +218,7 @@
         "no-parameters"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "`get_system_info` takes no parameters. Which statement about its `inputSchema` is correct for revision 2026-07-28 and `mcp==2.3.0`?",
       "select": "single",
       "options": [
@@ -244,7 +244,7 @@
           "key": "d",
           "text": "The SDK publishes an object schema with empty `properties`: legal, but not the recommended form.",
           "correct": true,
-          "feedback": "`snippets/input_schema.py` prints `{\"type\": \"object\", \"properties\": {}, \"title\": \"get_system_infoArguments\"}`: permissive, legal, and short of the `additionalProperties: false` form the Tools page recommends."
+          "feedback": "`input_schema.py` prints `{\"type\": \"object\", \"properties\": {}, \"title\": \"get_system_infoArguments\"}`: permissive, legal, and short of the `additionalProperties: false` form the Tools page recommends."
         }
       ],
       "explanation": "Section 3 quotes the Tools page's two valid forms for a parameterless tool, with `additionalProperties: false` recommended and the plain object schema permitted, and prints what the SDK publishes for `get_system_info`, which is the permissive kind.",
@@ -268,7 +268,7 @@
         "wrapping"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "A tool is registered with `@mcp.tool()` on a function annotated `-> list[str]` that returns `[\"a\", \"b\"]`. In one sentence: what shape does the published `outputSchema` describe, and what `structuredContent` does a call carry?",
       "answer": {
         "model": "An object with one required property, `result`, holding the array of strings, so the call carries `{\"result\": [\"a\", \"b\"]}` rather than a top-level array.",
@@ -276,7 +276,7 @@
           "^(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|might|not sure|unsure|i think|i guess)\\b)(?![\\s\\S]*\\b(?:no|null|none)\\s+(?:output\\s*)?schema)(?![\\s\\S]*output\\s*schema\\s*(?:is\\s*|=\\s*|:\\s*)?(?:null|none)\\b)(?![\\s\\S]*\\b(?:no|not|never|without)\\s+(?:a\\s+|any\\s+|the\\s+)?(?:wrap\\w*|result\\b))(?![\\s\\S]*(?<!not\\s)(?<!not\\sa\\s)(?<!n't\\sa\\s)(?<!never\\sa\\s)(?<!than\\sa\\s)(?<!of\\sa\\s)(?<!no\\s)(?<!than\\s)\\b(?:top-level|top\\slevel|bare|plain|raw)\\s+(?:json\\s+)?(?:array|list))(?=[\\s\\S]*\\bresult\\b)(?=[\\s\\S]*(?:\\{\\s*\\\"?result\\\"?\\s*:|\\bresult\\b[^.]{0,40}\\b(?:key|field|property|wrapp\\w*|object)|\\b(?:wrap\\w*|under|inside|in|into)\\b[^.]{0,30}\\bresult\\b|\\bobject\\b[^.]{0,60}\\bresult\\b))(?=[\\s\\S]*(?:\\{\\s*\\\"?result\\\"?\\s*:\\s*\\[|structured\\s*_?content\\b[^.;]{0,80}\\bresult\\b|\\bresult\\b[^.;]{0,80}\\[\\s*\\\"?a\\\"?\\s*,\\s*\\\"?b\\\"?\\s*\\]|\\bcarr\\w*\\b[^.;]{0,60}\\bresult\\b))[\\s\\S]{10,}$"
         ]
       },
-      "explanation": "Section 4's table, measured by `snippets/output_schema.py`, wraps `list[...]` returns: the schema is an object with a required `result` property, and the call carries `{\"result\": [\"a\", \"b\"]}`. A top-level array is legal in the protocol but needs a hand-built `CallToolResult`.",
+      "explanation": "Section 4's table, measured by `output_schema.py`, wraps `list[...]` returns: the schema is an object with a required `result` property, and the call carries `{\"result\": [\"a\", \"b\"]}`. A top-level array is legal in the protocol but needs a hand-built `CallToolResult`.",
       "hints": [
         "Lists, unions and primitives share one treatment in the SDK's table."
       ]
@@ -694,7 +694,7 @@
         "validation"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "A tool is annotated `-> Annotated[CallToolResult, Reading]`, where `Reading` is a dataclass with required fields `value` and `units`, and its body returns a hand-built result whose `structured_content` is `{\"value\": 21.5}`. What does an SDK client receive under `mcp==2.3.0`?",
       "select": "single",
       "options": [
@@ -723,7 +723,7 @@
           "feedback": "The SDK reports a failed output check as a tool result with `isError: true`, not as a protocol error."
         }
       ],
-      "explanation": "Section 12 shows both checks. `snippets/output_schema.py` prints `isError: true, text: 'Error executing tool reading'` and `server log: ERROR Tool 'reading' raised an unexpected exception` for exactly this tool; the client's `RuntimeError` appears only when the published schema itself stops fitting data the server considers valid.",
+      "explanation": "Section 12 shows both checks. `output_schema.py` prints `isError: true, text: 'Error executing tool reading'` and `server log: ERROR Tool 'reading' raised an unexpected exception` for exactly this tool; the client's `RuntimeError` appears only when the published schema itself stops fitting data the server considers valid.",
       "hints": [
         "Ask which side holds the `Reading` model at the moment the result is built.",
         "The client skips its check for a result already marked `isError`."

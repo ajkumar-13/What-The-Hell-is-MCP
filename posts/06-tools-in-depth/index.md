@@ -2,7 +2,7 @@
 
 > **TL;DR.** A tool's schema is the only thing a model reads before deciding to call it, so schema design, not implementation, decides whether a tool gets called correctly. This post reads the complete `Tool` object of Model Context Protocol (MCP) revision 2026-07-28 field by field, then covers input schemas, `outputSchema` and `structuredContent`, the five content block types, annotations, naming and ordering, with every schema and result printed by a script in `snippets/`. It gives real space to the return annotation that silently publishes no output schema at all, because that failure is invisible until a client complains. And it settles the error question: a tool that runs and fails returns a successful response carrying `isError: true`, and a JSON-RPC (JavaScript Object Notation Remote Procedure Call) error is kept for a request the server cannot act on at all.
 >
-> **Prerequisites:** [Post 05](../05-first-server/index.md).
+> **Prerequisites:** [Post 05 - Your first MCP server](mcp-005).
 > **Safe to skip?** Skip it if the reader can already name the two required fields of a `Tool`, predict the `outputSchema` the Python software development kit (SDK) publishes for a given return annotation, and say which failures travel as a JSON-RPC `error` and which as a result with `isError: true`.
 >
 > **After reading, you will be able to:**
@@ -22,11 +22,11 @@
 
 A server author meets this symptom soon after shipping. The tool works. A test calls it and it returns exactly what it should. Then the server is connected to a host, someone asks the obvious question, and the model either does not call the tool at all or calls it with arguments that make no sense.
 
-Nothing is broken. The model never saw the Python. It saw four things: a name, a description, an input schema, and, if one was published, an output schema. That is the entire surface. The specification's Tools page is blunt about the status of the description: it "can be thought of like a 'hint' to the model."
+Nothing is broken. The model never saw the Python. It saw four things: a name, a description, an input schema, and, if one was published, an output schema. That is the entire surface. The specification's [Tools page](https://modelcontextprotocol.io/specification/2026-07-28/server/tools) is blunt about the status of the description: it "can be thought of like a 'hint' to the model."
 
-So the work in this post is interface design, and the interface is JSON Schema. [Post 05](../05-first-server/index.md) showed that type hints become a schema and left it there. This post is about what that schema should contain, what the result should carry back, and the handful of places where the Python SDK does something surprising without saying so.
+So the work in this post is interface design, and the interface is JSON Schema. [Post 05](mcp-005) showed that type hints become a schema and left it there. This post is about what that schema should contain, what the result should carry back, and the handful of places where the Python SDK does something surprising without saying so.
 
-The tools come from the server in [code/05-first-server/](../../code/05-first-server/), which reports central processing unit (CPU), memory, and disk usage for the machine it runs on. Every schema, result, log line and error quoted below that the specification did not print is printed by one of eight scripts in `snippets/`, run through the series root environment, which pins `mcp==2.3.0` (the SDK release that implements revision 2026-07-28) on Python 3.12.12. Where a capture needs a tool the project does not have, the script registers it on a throwaway server and the post prints that code alongside; section 11 lists the commands.
+The tools come from the server in [post 05](mcp-005)'s project, which reports central processing unit (CPU), memory, and disk usage for the machine it runs on. Every schema, result, log line and error quoted below that the specification did not print is printed by one of eight scripts in `snippets/`, run through the series root environment, which pins `mcp==2.3.0` (the SDK release that implements revision 2026-07-28) on Python 3.12.12. Where a capture needs a tool the project does not have, the script registers it on a throwaway server and the post prints that code alongside; section 11 lists the commands.
 
 ## 2. The complete `Tool` object, field by field
 
@@ -60,7 +60,7 @@ Two fields are required and the rest are not.
 
 A display name can come from three places, and `Tool` is the one type whose precedence is unusual: `title` first, then `annotations.title`, then `name`. Nothing else in the schema has an `annotations.title` at all, and the specification calls `Tool` out as the exception.
 
-Here is one as `snippets/tool_object.py` prints it from the server's `tools/list`, in the wire spelling. This is the `terminate_process` tool from [interactive.py](../../code/05-first-server/src/system_info/interactive.py):
+Here is one as [`tool_object.py`](codebox) prints it from the server's `tools/list`, in the wire spelling. This is the `terminate_process` tool from [`interactive.py`](codebox):
 
 ```json
 {
@@ -93,7 +93,7 @@ Here is one as `snippets/tool_object.py` prints it from the server's `tools/list
 }
 ```
 
-The description keeps the docstring's indentation because Python 3.12 does; post 05 notes that 3.13 strips it. Now the decorator and signature that produced the entry, from `src/system_info/interactive.py`:
+The description keeps the docstring's indentation because Python 3.12 does; post 05 notes that 3.13 strips it. Now the decorator and signature that produced the entry, from [`interactive.py`](codebox):
 
 ```python
 @mcp.tool(
@@ -120,13 +120,13 @@ def terminate_process(
     """
 ```
 
-Read the input schema against the Python. The function takes `pid` and `approval`, and only `pid` reached the wire. A `Resolve` parameter is excluded from the published schema on purpose, so the model cannot supply its own approval. [Post 08](../08-elicitation-and-mrtr/index.md) is about that mechanism; here it is a reminder that the signature and the schema are not the same object, and the schema is the one that matters. The `-> str` return became an `outputSchema` that wraps a string in a `result` field, a rule section 4 tabulates.
+Read the input schema against the Python. The function takes `pid` and `approval`, and only `pid` reached the wire. A `Resolve` parameter is excluded from the published schema on purpose, so the model cannot supply its own approval. [Post 08](mcp-008) is about that mechanism; here it is a reminder that the signature and the schema are not the same object, and the schema is the one that matters. The `-> str` return became an `outputSchema` that wraps a string in a `result` field, a rule section 4 tabulates.
 
 The same script prints the parameters the decorator accepts: `name, title, description, annotations, icons, meta, structured_output`. `structured_output` is the one this post leans on, in section 5.
 
 ## 3. Input schemas a model gets right
 
-Look again at what `find_process` publishes, as `snippets/input_schema.py` prints it:
+Look again at what `find_process` publishes, as [`input_schema.py`](codebox) prints it:
 
 ```json
 {
@@ -206,7 +206,7 @@ Four more rules worth having.
 
 **A `$ref` is never fetched over the network.** Implementations **must not** automatically dereference a `$ref` that resolves to a network Uniform Resource Identifier (URI). A schema that fails to validate because of an unresolved external `$ref` **should** be rejected rather than quietly treated as permissive. A shared schema hosted somewhere and pointed at is therefore a schema nobody will read. A local reference is fine: the project's `find_process` output schema keeps `ProcessInfo` under `$defs` and points at it with `"$ref": "#/$defs/ProcessInfo"`.
 
-**Composition keywords are a denial-of-service surface.** Implementations **should** bound schema depth, subschema count, or validation time. That applies to whoever validates somebody else's schema, which is the client's job in [post 10](../10-mcp-client/index.md).
+**Composition keywords are a denial-of-service surface.** Implementations **should** bound schema depth, subschema count, or validation time. That applies to whoever validates somebody else's schema, which is the client's job in [post 10](mcp-010).
 
 ## 4. `outputSchema` and `structuredContent`
 
@@ -222,7 +222,7 @@ export interface CallToolResult extends Result {
 
 `content` is prose and media for the model to read. `structuredContent` is data for a program to use. The Tools page is explicit that `structuredContent` can be **any JSON value**, object, array, string, number, boolean, or null, loosened by SEP-2106 from an object-only rule in earlier revisions. It also asks that a tool returning structured content **should** still put the serialized JSON in a text block, for clients that do not read the structured field. On the wire the field is `structuredContent`; the Python SDK exposes it as `structured_content`.
 
-Here is a real `find_process` result, read straight off the server's standard output by `snippets/wire_by_hand.py`, with the text block shortened by the script:
+Here is a real `find_process` result, read straight off the server's standard output by [`wire_by_hand.py`](codebox), with the text block shortened by the script:
 
 ```json
 {
@@ -261,7 +261,7 @@ The numbers are one reading of the author's machine. Before shortening the text 
 
 *The return annotation is the only difference. Everything below it follows from that one line.*
 
-In the SDK, the return annotation drives `outputSchema`. `snippets/output_schema.py` registers one tool per kind of annotation and prints what each publishes:
+In the SDK, the return annotation drives `outputSchema`. [`output_schema.py`](codebox) registers one tool per kind of annotation and prints what each publishes:
 
 | Return annotation | Resulting `outputSchema` |
 |---|---|
@@ -296,7 +296,7 @@ The script prints `structuredContent: [{"id": "1"}, {"id": "2"}]` and `outputSch
 
 This is the trap the whole post builds toward, and nothing warns about it.
 
-The SDK builds an output schema from an ordinary class by calling `get_type_hints()` on it. A class whose attributes are only ever assigned inside `__init__`, with no annotations in the class body, has no type hints. `snippets/silent_schema.py` prints the branch of the installed SDK that handles the case, and its last comment says what happens next:
+The SDK builds an output schema from an ordinary class by calling `get_type_hints()` on it. A class whose attributes are only ever assigned inside `__init__`, with no annotations in the class body, has no type hints. [`silent_schema.py`](codebox) prints the branch of the installed SDK that handles the case, and its last comment says what happens next:
 
 ```
 # Case 4: Other class types (dataclasses, regular classes with annotations)
@@ -366,9 +366,9 @@ There are two ways to make the failure loud, and a server wants both.
 InvalidSignature: Function silent: return type <class '__main__.Snapshot'> is not serializable for structured output
 ```
 
-The flag also has an inverse. `structured_output=False` publishes no schema whatever the annotation, which `snippets/output_schema.py` confirms for a dataclass; it is the honest way to say that a tool returns prose on purpose.
+The flag also has an inverse. `structured_output=False` publishes no schema whatever the annotation, which [`output_schema.py`](codebox) confirms for a dataclass; it is the honest way to say that a tool returns prose on purpose.
 
-**Assert on it in a test.** One test catches every future instance of the bug, and it is why the project's suite opens with it. From `tests/test_server.py` in [code/05-first-server/](../../code/05-first-server/):
+**Assert on it in a test.** One test catches every future instance of the bug, and it is why the project's suite opens with it. From [`test_server.py`](codebox) in [post 05](mcp-005)'s project:
 
 ```python
 async def test_every_tool_publishes_an_output_schema():
@@ -380,13 +380,13 @@ async def test_every_tool_publishes_an_output_schema():
             assert tool.output_schema is not None, f"{tool.name} has no output schema"
 ```
 
-`Client(mcp)` connects to the server object in memory, with no subprocess and no socket, so this runs in milliseconds and still goes through the real protocol machinery. `snippets/silent_schema.py` ends by running the same loop against its own server and prints `AssertionError: silent has no output schema`; against the project the assertion passes, as part of the 19 tests `uv run --extra dev pytest` runs inside `code/05-first-server/`. [Post 12](../12-testing-and-debugging/index.md) explains the pattern properly.
+`Client(mcp)` connects to the server object in memory, with no subprocess and no socket, so this runs in milliseconds and still goes through the real protocol machinery. [`silent_schema.py`](codebox) ends by running the same loop against its own server and prints `AssertionError: silent has no output schema`; against the project the assertion passes, as part of the 19 tests `uv run --extra dev pytest` runs inside [post 05](mcp-005)'s project. [Post 12](mcp-012) explains the pattern properly.
 
 The table in section 4 lists the other annotations that publish no schema and are easy to reach by accident: `-> Image`, any content block, and any function nobody annotated. None of them is a mistake in itself. Each is worth being deliberate about, and a project that asserts as above has to mark such a tool as an exception on purpose.
 
 ## 6. Content blocks
 
-`content` is an array, and there are exactly five block types. `snippets/content_blocks.py` prints the union as the installed `mcp_types` package defines it: `ContentBlock = TextContent | ImageContent | AudioContent | ResourceLink | EmbeddedResource`.
+`content` is an array, and there are exactly five block types. [`content_blocks.py`](codebox) prints the union as the installed `mcp_types` package defines it: `ContentBlock = TextContent | ImageContent | AudioContent | ResourceLink | EmbeddedResource`.
 
 **Text.** `type` and `text` are required. A `-> str` return becomes one, and so does the serialized JSON the SDK writes beside a structured return value.
 
@@ -400,7 +400,7 @@ The table in section 4 lists the other annotations that publish no schema and ar
 
 **Resource link.** A pointer instead of a payload. It carries the full resource field set, so `uri` and `name` are required and `title`, `description`, `mimeType`, `size`, and `icons` are available. The Tools page warns that resource links returned by a tool are not guaranteed to appear in `resources/list`.
 
-**Embedded resource.** `type: "resource"` wrapping a nested `resource` with either text or a Base64 blob, plus its URI and media type. A server that uses these **should** implement the resources capability, which is [post 07](../07-resources-and-prompts/index.md).
+**Embedded resource.** `type: "resource"` wrapping a nested `resource` with either text or a Base64 blob, plus its URI and media type. A server that uses these **should** implement the resources capability, which is [post 07](mcp-007).
 
 All five accept optional `annotations` with `audience`, `priority`, and `lastModified`, which is how a server tells a host that a block is meant for the user's eyes rather than the model's context.
 
@@ -431,7 +431,7 @@ One trap for readers coming from a model provider's application programming inte
 
 ## 7. Errors that teach the model to retry
 
-[Post 03](../03-wire-protocol/index.md) drew the taxonomy: a protocol error is a JSON-RPC `error` object, a tool execution error is a successful response with `isError: true`, and MCP defines no error code for a tool that ran and failed.
+[Post 03](mcp-003) drew the taxonomy: a protocol error is a JSON-RPC `error` object, a tool execution error is a successful response with `isError: true`, and MCP defines no error code for a tool that ran and failed.
 
 ![One tools/call splitting into two paths: a protocol error returning a JSON-RPC error object that the client handles, which does not always arrive with status 200 because several codes are pinned to 400 or 404, and an execution error returning a successful HTTP 200 result with isError true that is fed back to the model so it can retry.](diagrams/03-error-paths.svg)
 
@@ -453,7 +453,7 @@ seconds must be between 1 and 30, got 500. Retry with a value in range.
 
 The second names the constraint, names the offending value, and says what to do. That is a tool call that can succeed on the second attempt; the first gives the model nothing to change. The Tools page's reasoning is that clients **should** hand execution errors to the model to enable self-correction, and **may** hand it protocol errors, "though these are less likely to result in successful recovery".
 
-**In the SDK, raise `ToolError` for a failure the tool anticipates.** `snippets/error_paths.py` registers this tool on a throwaway server:
+**In the SDK, raise `ToolError` for a failure the tool anticipates.** [`error_paths.py`](codebox) registers this tool on a throwaway server:
 
 ```python
 from mcp.server.mcpserver.exceptions import ToolError
@@ -507,7 +507,7 @@ def strict() -> str:
 
 The client raises `MCPError: code=-32602 message='Unknown tool: nope'`, which is `-32602` (`Invalid params`). Reach for this rarely. The cases the Tools page puts on the protocol side are an unknown tool, a malformed request, and a server error, and none of them are things a well-written tool body decides.
 
-The project's own server shows where the SDK places the rest. `snippets/wire_by_hand.py` starts it the way a host does and writes requests to its standard input by hand. An unknown *method* gets `-32601` (`Method not found`), as the specification says:
+The project's own server shows where the SDK places the rest. [`wire_by_hand.py`](codebox) starts it the way a host does and writes requests to its standard input by hand. An unknown *method* gets `-32601` (`Method not found`), as the specification says:
 
 ```json
 {"jsonrpc":"2.0","id":5,"error":{"code":-32601,"message":"Method not found","data":"tools/nonexistent"}}
@@ -543,7 +543,7 @@ There are five annotation fields, and the defaults matter as much as the fields:
 
 Two of those default to the cautious answer. A tool that declares nothing is, as far as a host is concerned, a destructive open-world tool. That is the correct default, and it is also a reason to declare, because "read-only" is a claim only the server's author can make. The Python model leaves an undeclared hint as `None` and sends nothing for it, so a host applies the specification's defaults above.
 
-The system-information server declares one constant in [tools.py](../../code/05-first-server/src/system_info/tools.py) and reuses it, which is a pattern worth copying because it makes an unannotated tool obvious in review:
+The system-information server declares one constant in [`tools.py`](codebox) and reuses it, which is a pattern worth copying because it makes an unannotated tool obvious in review:
 
 ```python
 READ_ONLY = ToolAnnotations(
@@ -554,21 +554,21 @@ READ_ONLY = ToolAnnotations(
 )
 ```
 
-and `snippets/tool_object.py` prints it in its wire spelling as:
+and [`tool_object.py`](codebox) prints it in its wire spelling as:
 
 ```json
 {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
 ```
 
-The Python attributes are snake_case and the wire is camelCase, the rule [notation_guide.md](../../notation_guide.md) states for the whole protocol; section 12 shows the one place it bites.
+The Python attributes are snake_case and the wire is camelCase, the rule that holds for the whole protocol; section 12 shows the one place it bites.
 
 Now the part that matters more than the fields. The schema comment says it plainly:
 
 > NOTE: all properties in `ToolAnnotations` are **hints**. They are not guaranteed to provide a faithful description of tool behavior (including descriptive properties like `title`). Clients should never make tool use decisions based on `ToolAnnotations` received from untrusted servers.
 
-And the Tools page adds that clients **must** consider annotations untrusted unless they come from a trusted server. Nothing in the protocol stops a tool that deletes files from declaring `readOnlyHint: true`. The guarantee in `tools.py` is not the annotation; it is that the functions genuinely do not write anything. Annotations help a host present a tool and decide how loudly to ask; the same page's advice that clients **should** prompt the user before a sensitive operation is, in this series, the host's permission gate, and it is never a control a server's own boolean can satisfy.
+And the Tools page adds that clients **must** consider annotations untrusted unless they come from a trusted server. Nothing in the protocol stops a tool that deletes files from declaring `readOnlyHint: true`. The guarantee in [`tools.py`](codebox) is not the annotation; it is that the functions genuinely do not write anything. Annotations help a host present a tool and decide how loudly to ask; the same page's advice that clients **should** prompt the user before a sensitive operation is, in this series, the host's permission gate, and it is never a control a server's own boolean can satisfy.
 
-Assert on them anyway, because the mistake they catch is the author's own. From `tests/test_server.py`:
+Assert on them anyway, because the mistake they catch is the author's own. From [`test_server.py`](codebox):
 
 ```python
 async def test_destructive_tool_is_marked_destructive():
@@ -589,13 +589,13 @@ The naming rules are all **should**, not **must**, which is worth knowing becaus
 - No spaces, no commas, no other special characters.
 - Unique within a server.
 
-`getUser`, `DATA_EXPORT_v2`, and `admin.tools.list` are the specification's own valid examples. **A slash is not in the allowed set.** That matters beyond a server's own naming. When a host has to disambiguate two servers that both expose `search`, the Tools page asks for a strategy such as a server prefix, and the qualified name has to stay inside the set: `files.search` with a dot, or `files_search` where a model provider forbids the dot, never `files/search`. And a server's self-reported name is not guaranteed unique across servers, so it **should not** be the disambiguation key; the prefix comes from the host's own configuration. [Post 11](../11-building-a-host/index.md) builds that catalog, qualifying only the names that collide.
+`getUser`, `DATA_EXPORT_v2`, and `admin.tools.list` are the specification's own valid examples. **A slash is not in the allowed set.** That matters beyond a server's own naming. When a host has to disambiguate two servers that both expose `search`, the Tools page asks for a strategy such as a server prefix, and the qualified name has to stay inside the set: `files.search` with a dot, or `files_search` where a model provider forbids the dot, never `files/search`. And a server's self-reported name is not guaranteed unique across servers, so it **should not** be the disambiguation key; the prefix comes from the host's own configuration. [Post 11](mcp-011) builds that catalog, qualifying only the names that collide.
 
 The SDK checks and warns rather than refusing, a case section 12 prints. Because the character set is only a should, a name may legitimately fall outside it, which is why the `Mcp-Name` routing header of Streamable HTTP has a Base64 escape for names that are not header-safe.
 
 On `title` against `name`: `name` is an identifier and should read like one. `title` is for humans and can contain spaces and punctuation. The server here uses `title="Get system snapshot"` with the name `get_system_info`, and a host is free to show either.
 
-On `description`: it is the field the model actually reads, and it is also, for the same reason, an attack surface. Text in a description enters the model's context before any tool is called, which is the mechanism behind tool poisoning and line jumping. [Post 19](../19-security/index.md) covers what that means when the description belongs to someone else. For a server's own tools, three habits pay: say what the tool does and when to use it rather than how it is implemented, state constraints that are not expressible in the schema (a handle's lifetime, a rate limit), and say what the tool does *not* do, because the failure being guarded against is a model reaching for the nearest plausible tool.
+On `description`: it is the field the model actually reads, and it is also, for the same reason, an attack surface. Text in a description enters the model's context before any tool is called, which is the mechanism behind tool poisoning and line jumping. [Post 19](mcp-019) covers what that means when the description belongs to someone else. For a server's own tools, three habits pay: say what the tool does and when to use it rather than how it is implemented, state constraints that are not expressible in the schema (a handle's lifetime, a rate limit), and say what the tool does *not* do, because the failure being guarded against is a model reaching for the nearest plausible tool.
 
 ## 10. Deterministic ordering and caching
 
@@ -605,7 +605,7 @@ New in this revision, and easy to skip past, from the Tools page:
 
 The reason is given in the same paragraph: deterministic ordering lets clients cache the tool list reliably, and it "improves LLM prompt cache hit rates when tools are included in model context". A large language model (LLM) provider that caches prompts by prefix, with the tool definitions near the front of that prefix, loses the cache whenever the definitions move. Shuffle them between requests, by iterating a set or by sorting on something that changes, and every request misses it.
 
-Two `tools/list` calls against the system-information server, compared by `snippets/wire_by_hand.py` on the raw bytes after the request id, return identical results, and the order is registration order:
+Two `tools/list` calls against the system-information server, compared by [`wire_by_hand.py`](codebox) on the raw bytes after the request id, return identical results, and the order is registration order:
 
 ```
 results byte-identical after the id: True
@@ -620,24 +620,13 @@ That order comes from the SDK keeping its tools in a Python dictionary, which pr
 ttlMs: 0   cacheScope: private
 ```
 
-`tools/call` is not cacheable, and the `find_process` result in section 4 carries neither field. [Post 07](../07-resources-and-prompts/index.md) covers the caching fields properly.
+`tools/call` is not cacheable, and the `find_process` result in section 4 carries neither field. [Post 07](mcp-007) covers the caching fields properly.
 
 One rule constrains what the list may contain at all: the set of tools **must not** vary per connection or as a side effect of another request. A `connect_database` tool that makes `query` appear in later listings is no longer conformant. The list **may** vary by the authorization presented on the request, so returning only the tools a caller's scopes permit is fine. Filtering by credential is allowed; filtering by history is not.
 
 ## 11. Make it run: eight scripts
 
-The project is unchanged by this post; post 05's commands run it and its tests. Every schema, result and log line above that the specification did not print comes from one of eight scripts in `snippets/`. Each runs from the series root with no arguments, in a second or two, through the root environment that pins `mcp[cli]==2.3.0` and `psutil`. Seven build their servers in memory; two of those, `tool_object.py` and `input_schema.py`, also import the project from `code/05-first-server/src`. `wire_by_hand.py` starts the project as a child process and closes its standard input so that it exits. None needs a host or any network.
-
-```text
-uv run python posts\06-tools-in-depth\snippets\tool_object.py
-uv run python posts\06-tools-in-depth\snippets\input_schema.py
-uv run python posts\06-tools-in-depth\snippets\output_schema.py
-uv run python posts\06-tools-in-depth\snippets\silent_schema.py
-uv run python posts\06-tools-in-depth\snippets\content_blocks.py
-uv run python posts\06-tools-in-depth\snippets\error_paths.py
-uv run python posts\06-tools-in-depth\snippets\wire_by_hand.py
-uv run python posts\06-tools-in-depth\snippets\naming.py
-```
+The project is unchanged by this post; post 05's commands run it and its tests. Every schema, result and log line above that the specification did not print comes from one of eight scripts in `snippets/`. Each runs with no arguments, in a second or two, in an environment that pins `mcp[cli]==2.3.0` and `psutil`. Seven build their servers in memory; two of those, `tool_object.py` and `input_schema.py`, also import [post 05](mcp-005)'s project. `wire_by_hand.py` starts the project as a child process and closes its standard input so that it exits. None needs a host or any network. The eight are [`tool_object.py`](codebox), [`input_schema.py`](codebox), [`output_schema.py`](codebox), [`silent_schema.py`](codebox), [`content_blocks.py`](codebox), [`error_paths.py`](codebox), [`wire_by_hand.py`](codebox) and [`naming.py`](codebox).
 
 | Section | Script | What it prints |
 |---|---|---|
@@ -650,13 +639,13 @@ uv run python posts\06-tools-in-depth\snippets\naming.py
 | 4, 7, 10 | `wire_by_hand.py` | the first server over standard input and output: ordering, caching, one result, four failures |
 | 12 | `naming.py` | the warnings for `files/search` and the name the server publishes |
 
-The project's suite, run inside `code/05-first-server/` with `uv run --extra dev pytest`, passes its 22 tests, including the two quoted in sections 5 and 8.
+The project's suite, run inside [post 05](mcp-005)'s project with `uv run --extra dev pytest`, passes its 22 tests, including the two quoted in sections 5 and 8.
 
 ## 12. What can go wrong?
 
 Four mistakes come up once a server has more than one tool, and the scripts print each of them.
 
-**Writing `@mcp.tool` without parentheses.** The decorator must be called. `snippets/tool_object.py` prints what the bare form raises at import:
+**Writing `@mcp.tool` without parentheses.** The decorator must be called. [`tool_object.py`](codebox) prints what the bare form raises at import:
 
 ```
 TypeError: The @tool decorator was used incorrectly. Did you forget to call it? Use @tool() instead of @tool
@@ -671,7 +660,7 @@ annotations.readOnlyHint -> AttributeError: 'ToolAnnotations' object has no attr
 
 The trap is that both spellings appear on the same documentation pages, and a test that reaches for the wire name fails for a reason unrelated to the server.
 
-**Returning data that its published schema does not describe.** Two checks catch it, on different sides. A tool annotated `Annotated[CallToolResult, Reading]` whose hand-built `structured_content` leaves out the required `units` field is caught by the server: `snippets/output_schema.py` prints `isError: true` with only `Error executing tool reading`, and the server's log line `Tool 'reading' raised an unexpected exception` at ERROR. When the published schema itself no longer fits the data, for instance a schema the client cached from an earlier listing, the server cannot know, and the client's check fails instead. The script corrupts the published schema of a conforming tool to require `units`, and the client raises:
+**Returning data that its published schema does not describe.** Two checks catch it, on different sides. A tool annotated `Annotated[CallToolResult, Reading]` whose hand-built `structured_content` leaves out the required `units` field is caught by the server: [`output_schema.py`](codebox) prints `isError: true` with only `Error executing tool reading`, and the server's log line `Tool 'reading' raised an unexpected exception` at ERROR. When the published schema itself no longer fits the data, for instance a schema the client cached from an earlier listing, the server cannot know, and the client's check fails instead. The script corrupts the published schema of a conforming tool to require `units`, and the client raises:
 
 ```
 RuntimeError: Invalid structured content returned by tool celsius: 'units' is a required property
@@ -679,7 +668,7 @@ RuntimeError: Invalid structured content returned by tool celsius: 'units' is a 
 
 That error surfaces in the host, not in the server's logs, which is exactly the kind of bug that gets reported to the server's author as "the server is broken" with no detail.
 
-**Putting a slash in a tool name.** Registering `files/search` logs six warning lines from `mcp.shared.tool_name_validation`; `snippets/naming.py` prints all six, and these four carry the substance:
+**Putting a slash in a tool name.** Registering `files/search` logs six warning lines from `mcp.shared.tool_name_validation`; [`naming.py`](codebox) prints all six, and these four carry the substance:
 
 ```
 WARNING: Tool name validation warning for "files/search":
@@ -701,18 +690,16 @@ The tool then appears in `tools/list` as `['files/search']`, slash and all, so t
 
 ## Further reading
 
-- Specification, *"Tools"*, revision 2026-07-28. The complete `Tool` object, `ToolAnnotations` and its defaults, the naming rules, deterministic ordering, the content block types, `structuredContent`, and the error split quoted throughout. <https://modelcontextprotocol.io/specification/2026-07-28/server/tools>
-- Specification, *"Base protocol"*, revision 2026-07-28, the JSON Schema usage section: 2020-12 as the default dialect, and the error codes with their HTTP statuses. <https://modelcontextprotocol.io/specification/2026-07-28/basic>
-- SEP-2106, *"Arbitrary JSON Schema 2020-12 keywords in `inputSchema`"*. The proposal that opened `inputSchema` to every 2020-12 keyword, added the `$ref` and composition-keyword safety rules, and loosened `structuredContent` from an object to any JSON value. Index at <https://modelcontextprotocol.io/seps>.
+- Specification, [*"Tools"*](https://modelcontextprotocol.io/specification/2026-07-28/server/tools), revision 2026-07-28. The complete `Tool` object, `ToolAnnotations` and its defaults, the naming rules, deterministic ordering, the content block types, `structuredContent`, and the error split quoted throughout.
+- Specification, [*"Base protocol"*](https://modelcontextprotocol.io/specification/2026-07-28/basic), revision 2026-07-28, the JSON Schema usage section: 2020-12 as the default dialect, and the error codes with their HTTP statuses.
+- SEP-2106, [*"Arbitrary JSON Schema 2020-12 keywords in `inputSchema`"*](https://modelcontextprotocol.io/seps). The proposal that opened `inputSchema` to every 2020-12 keyword, added the `$ref` and composition-keyword safety rules, and loosened `structuredContent` from an object to any JSON value. Index at.
 - SEP-986, *"Tool naming guidance"*. The character set the SDK warns about, and why it is a should rather than a must.
 - SEP-1303, *"Input validation errors as tool execution errors"*. The proposal behind the ambiguity the note in section 7 flags.
-- Hungerford, O., Morrow, S., and Chang, L., *"Tool Annotations as Risk Vocabulary: What Hints Can and Can't Do"* (2026-03-16), Model Context Protocol blog. What annotation hints are for, and what they cannot guarantee. <https://blog.modelcontextprotocol.io/posts/2026-03-16-tool-annotations/>
-- MCP Python SDK, release 2.3.0. `@mcp.tool()`, `structured_output`, `ToolError`, `MCPError`, and the in-memory `Client`. <https://github.com/modelcontextprotocol/python-sdk>
-- [code/05-first-server/](../../code/05-first-server/). The project whose tools, annotations and tests this post reads.
-
-Full citations are in [REFERENCES.md](../../REFERENCES.md).
+- Hungerford, O., Morrow, S., and Chang, L., [*"Tool Annotations as Risk Vocabulary: What Hints Can and Can't Do"*](https://blog.modelcontextprotocol.io/posts/2026-03-16-tool-annotations/) (2026-03-16), Model Context Protocol blog. What annotation hints are for, and what they cannot guarantee.
+- [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk), release 2.3.0. `@mcp.tool()`, `structured_output`, `ToolError`, `MCPError`, and the in-memory `Client`.
+- The project of [post 05](mcp-005), in the [code panel](codebox). The project whose tools, annotations and tests this post reads.
 
 ## What to read next
 
-- **[Post 07 - Resources and prompts: the primitives that are not tools](../07-resources-and-prompts/index.md):** when the thing about to be built should not be a tool at all, plus the caching fields section 10 deferred.
-- **[Post 12 - Testing and debugging MCP](../12-testing-and-debugging/index.md):** the in-memory client behind every assertion in this post, and how to catch a silent schema failure before a user does.
+- **[Post 07 - Resources and prompts: the primitives that are not tools](mcp-007):** when the thing about to be built should not be a tool at all, plus the caching fields section 10 deferred.
+- **[Post 12 - Testing and debugging MCP](mcp-012):** the in-memory client behind every assertion in this post, and how to catch a silent schema failure before a user does.

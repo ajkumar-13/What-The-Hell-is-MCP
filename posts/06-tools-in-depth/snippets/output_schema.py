@@ -1,8 +1,5 @@
 """Post 06, section 4: which return annotations publish an outputSchema, and who checks it.
 
-Run from the series root:
-    uv run python posts/06-tools-in-depth/snippets/output_schema.py
-
 Registers one throwaway tool per kind of return annotation on an in-memory
 server and prints what each publishes as outputSchema. Then calls a tool that
 builds a top-level array by hand, and shows the two checks a published schema

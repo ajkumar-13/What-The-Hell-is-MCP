@@ -1,9 +1,6 @@
 """Post 06, sections 4, 7 and 10: the first server's tool traffic, read off the wire.
 
-Run from the series root:
-    uv run python posts/06-tools-in-depth/snippets/wire_by_hand.py
-
-Starts `python -m system_info` from code/05-first-server/src as a child process,
+Starts `python -m system_info` from posts/05-first-server/snippets/project/first-server/src as a child process,
 the command a desktop host runs, writes one JSON-RPC request per line to its
 standard input and reads one line back from its standard output for each. No
 SDK client is involved on this side. Prints two tools/list results compared
@@ -22,7 +19,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-SRC = ROOT / "code" / "05-first-server" / "src"
+SRC = ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"
 
 META = {
     "io.modelcontextprotocol/protocolVersion": "2026-07-28",

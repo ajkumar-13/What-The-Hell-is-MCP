@@ -21,3 +21,4 @@ outcomes:
     text: "Publish an outputSchema deliberately from a return annotation, and prove with an in-memory test that every tool publishes one."
   - id: o4
     text: "Route any tool failure to a JSON-RPC error object or to a result with isError true, and write the message a model needs to retry."
+code_from: [mcp-005]

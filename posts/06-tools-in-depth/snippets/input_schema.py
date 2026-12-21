@@ -1,8 +1,5 @@
 """Post 06, section 3: input schemas, as published and as redesigned.
 
-Run from the series root:
-    uv run python posts/06-tools-in-depth/snippets/input_schema.py
-
 Prints the inputSchema the project's find_process and get_system_info publish,
 then registers a redesigned find_process on a throwaway in-memory server and
 prints its schema and what the SDK answers when a call breaks a bound or the
@@ -17,9 +14,9 @@ import sys
 from pathlib import Path
 from typing import Annotated, Literal
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "code" / "05-first-server" / "src"))
+sys.path.insert(0, str(ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"))
 
 from mcp import Client  # noqa: E402
 from mcp.server.mcpserver import MCPServer  # noqa: E402

@@ -1,8 +1,5 @@
 """Post 06, section 9: what the SDK does with a tool name outside the advised set.
 
-Run from the series root:
-    uv run python posts/06-tools-in-depth/snippets/naming.py
-
 Registers a tool named files/search on a throwaway in-memory server, prints the
 warning lines the SDK logs at registration, and lists the server to show the
 name it publishes. Nothing is served over a transport and nothing is left

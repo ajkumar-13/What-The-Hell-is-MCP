@@ -1,8 +1,5 @@
 """Post 06, section 5: the return type that publishes no outputSchema, silently.
 
-Run from the series root:
-    uv run python posts/06-tools-in-depth/snippets/silent_schema.py
-
 Prints the branch of the installed SDK that decides the matter, registers two
 tools whose return classes differ only in where the attribute names are
 written, lists and calls them on an in-memory server, shows the registration
