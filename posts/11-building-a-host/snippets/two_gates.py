@@ -1,11 +1,8 @@
 """Post 11, section 7: one destructive call, two independent gates.
 
-Run from the series root:
-    uv run python posts/11-building-a-host/snippets/two_gates.py
-
-Runs the command line of code/10-mcp-client/ (mcp_host.cli.main) in this
+Runs the command line of posts/10-mcp-client/snippets/project/mcp-client/ (mcp_host.cli.main) in this
 process with a temporary servers file whose one entry starts the server
-under code/05-first-server/ as a stdio subprocess with this interpreter, as
+under posts/05-first-server/snippets/project/first-server/ as a stdio subprocess with this interpreter, as
 post 10's cli_run.py does. It runs `call terminate_process` for PID 999999,
 which is not running, three times, with the answers already waiting on
 standard input (so, as with piped input, they are not echoed): approve at
@@ -22,10 +19,10 @@ import sys
 import tempfile
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-SRC = ROOT / "code" / "05-first-server" / "src"
-sys.path.insert(0, str(ROOT / "code" / "10-mcp-client" / "src"))
+SRC = ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"
+sys.path.insert(0, str(ROOT / "posts" / "10-mcp-client" / "snippets" / "project" / "mcp-client" / "src"))
 
 from mcp_host.cli import main  # noqa: E402
 

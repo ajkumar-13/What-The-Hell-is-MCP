@@ -22,3 +22,4 @@ outcomes:
   - id: o4
     text: "Point at the exact place in the loop where a prompt-injection payload enters."
 recommended: [mcp-002]
+code_from: [mcp-010]

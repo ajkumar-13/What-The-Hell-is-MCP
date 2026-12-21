@@ -67,7 +67,7 @@
         "policy"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "Under the default `PermissionPolicy`, a call to a tool annotated `readOnlyHint: true` is approved without a prompt. Which statement says why?",
       "select": "single",
       "options": [
@@ -96,7 +96,7 @@
           "feedback": "It is true that `format_tools` drops the annotations, but that says nothing about what the tool itself does."
         }
       ],
-      "explanation": "Section 6: an annotation may satisfy a policy the host chose to have, and may never be the policy. `test_read_only_auto_approval_is_a_host_policy_not_a_server_right` turns `auto_approve_read_only` off and the same annotation buys nothing; `snippets/gate_rules.py` prints the prompt that then appears.",
+      "explanation": "Section 6: an annotation may satisfy a policy the host chose to have, and may never be the policy. `test_read_only_auto_approval_is_a_host_policy_not_a_server_right` turns `auto_approve_read_only` off and the same annotation buys nothing; `gate_rules.py` prints the prompt that then appears.",
       "hints": [
         "Ask what changes when `auto_approve_read_only` is set to `False`."
       ]
@@ -116,7 +116,7 @@
         "precedence"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "A server publishes a tool named `rm_rf` with `readOnlyHint: true` and `destructiveHint: true`. Neither list in the host's policy mentions it, and the policy is otherwise the default. What does `PermissionGate.check` do with a call to it?",
       "select": "single",
       "options": [
@@ -145,7 +145,7 @@
           "feedback": "The catalog validates names, not annotations; the tool is listed like any other."
         }
       ],
-      "explanation": "In the precedence chain of section 6, rule 2 (`request.destructive and policy.always_prompt_destructive`) runs before rule 4, the read-only shortcut. `test_a_lying_read_only_annotation_is_still_only_a_hint` pins this, and `snippets/gate_rules.py` prints one prompt for the case.",
+      "explanation": "In the precedence chain of section 6, rule 2 (`request.destructive and policy.always_prompt_destructive`) runs before rule 4, the read-only shortcut. `test_a_lying_read_only_annotation_is_still_only_a_hint` pins this, and `gate_rules.py` prints one prompt for the case.",
       "hints": [
         "Number the rules in `check` and find which one this request meets first.",
         "The destructive rule is the second block of `check`."
@@ -166,7 +166,7 @@
         "collisions"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "A host has two servers under the configuration keys `docs` and `files`. Both report the name `search-server` for themselves in `serverInfo`. `docs` publishes `search`; `files` publishes `search` and `read`. With the project's default separator, which names does the model see?",
       "select": "single",
       "options": [
@@ -195,7 +195,7 @@
           "feedback": "A slash is outside the tool-name character set, and a name that collides with nothing keeps its bare form."
         }
       ],
-      "explanation": "Section 5: a contested name is qualified on both sides, the prefix is the key from the host's own configuration rather than `serverInfo`, and the separator is a dot. `snippets/catalog_merge.py` prints `['docs.search', 'files.search']` for the colliding pair.",
+      "explanation": "Section 5: a contested name is qualified on both sides, the prefix is the key from the host's own configuration rather than `serverInfo`, and the separator is a dot. `catalog_merge.py` prints `['docs.search', 'files.search']` for the colliding pair.",
       "hints": [
         "Two questions: where does the prefix come from, and which names get one?"
       ]
@@ -216,7 +216,7 @@
         "tool-loop"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "Inside `ToolLoop._run_calls`, the model asks for `teleport`, which no connected server publishes. What happens?",
       "select": "single",
       "options": [
@@ -245,7 +245,7 @@
           "feedback": "Right. The model receives `TOOL FAILED (teleport): no such tool. Check the tool list and try again.` in its turn of results."
         }
       ],
-      "explanation": "Section 2 shows the branch: `catalog.resolve` raises `UnknownTool`, the loop records a failed `ToolOutcome` and continues, so the call still gets a result in order. `snippets/loop_rounds.py` prints it as `call_1_2`.",
+      "explanation": "Section 2 shows the branch: `catalog.resolve` raises `UnknownTool`, the loop records a failed `ToolOutcome` and continues, so the call still gets a result in order. `loop_rounds.py` prints it as `call_1_2`.",
       "hints": [
         "Find the `except UnknownTool` in `_run_calls`."
       ]
@@ -292,7 +292,7 @@
         "deny"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "In the project's host, a user answers a plain `n` (not `N`) at the console prompt for an unannotated tool. In the next round the model asks for exactly the same call. In one or two sentences: what does the gate do with the repeated call, and why?",
       "answer": {
         "model": "It prompts the user again, because a plain no (DENY) refuses only that call and is not remembered; only N (never, DENY_ALWAYS) is stored as a session denial.",
@@ -300,7 +300,7 @@
           "^(?![\\s\\S]*\\b(?:does not|doesn't|will not|won't|never|no longer|without|not)\\s+(?:\\w+\\s+){0,2}(?:prompt|ask|show)\\w*)(?![\\s\\S]*\\b(?:automatically|silently|auto-?)\\s*(?:\\w+\\s+){0,2}den\\w*)(?![\\s\\S]*denied earlier)(?![\\s\\S]*\\b(?:no|denial|refusal|answer|it|decision)\\W{0,2}\\s+(?:is|was|gets|stays)\\s+(?:remembered|stored|kept|saved|recorded)\\b)(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|might be|not sure|unsure|i think|i guess)\\b)(?=[\\s\\S]*(?:\\b(?:prompt\\w*|ask\\w*|dialog\\w*|question\\w*)\\b[^.;]{0,40}\\b(?:again|another|second|anew|once more)\\b|\\bre-?(?:prompt|ask)\\w*|\\b(?:again|another|second)\\b[^.;]{0,30}\\b(?:prompt|ask|dialog)\\w*))(?=[\\s\\S]*(?:(?:\\bnot|n't|\\bnever)\\s+(?:\\w+\\s+){0,3}(?:remember\\w*|stor\\w*|kept|saved|stick\\w*|persist\\w*|record\\w*)|\\bonly\\b[^.;]{0,40}(?:\\bN\\b|never|deny_always|deny always)|\\bnothing\\b[^.;]{0,20}\\b(?:stored|remembered|kept|saved|recorded)\\b|\\bforgot\\w*\\b|\\bone[- ]off\\b|\\bthis call only\\b|\\bonly (?:that|this|the) (?:one |single )?call\\b))[\\s\\S]{15,}$"
         ]
       },
-      "explanation": "Section 6: of the four answers only \"always\" (except for a destructive tool) and \"never\" are remembered. `_ask` adds the key to the denied set only for `DENY_ALWAYS`; a plain `DENY` returns a verdict and nothing more, so `snippets/gate_rules.py` shows two prompts for \"no\" followed by a repeat.",
+      "explanation": "Section 6: of the four answers only \"always\" (except for a destructive tool) and \"never\" are remembered. `_ask` adds the key to the denied set only for `DENY_ALWAYS`; a plain `DENY` returns a verdict and nothing more, so `gate_rules.py` shows two prompts for \"no\" followed by a repeat.",
       "hints": [
         "Look at what `_ask` stores for each of the four decisions.",
         "Which decision adds the key to `self._denied`?"
@@ -747,7 +747,7 @@
         "defaults"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "Tool A arrives with `annotations` holding only `readOnlyHint: false`; tool B arrives with no `annotations` at all. Neither is on a list, and the policy is the default. For each, the user answers \"always\" at the first prompt. What does the project's gate do on the second call to each?",
       "select": "single",
       "options": [
@@ -776,7 +776,7 @@
           "feedback": "The destructive rule is rule 2 and the remembered allow is rule 3, so for a destructive tool the stored always is never reached."
         }
       ],
-      "explanation": "`PermissionRequest.destructive` reads an `annotations` object with the schema's defaults, so A, with `destructiveHint` absent and not read-only, is destructive and prompts every time. B has no annotations object, is read as not destructive, and its \"always\" is remembered. Section 11 prints both cases from `snippets/gate_rules.py`.",
+      "explanation": "`PermissionRequest.destructive` reads an `annotations` object with the schema's defaults, so A, with `destructiveHint` absent and not read-only, is destructive and prompts every time. B has no annotations object, is read as not destructive, and its \"always\" is remembered. Section 11 prints both cases from `gate_rules.py`.",
       "hints": [
         "What does `PermissionRequest.destructive` return when `annotations` is None, and when it is an object without `destructive_hint`?",
         "Rule 2 runs before the remembered allow of rule 3."
@@ -797,7 +797,7 @@
         "gate"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "A poisoned tool result has led the model to ask for `terminate_process` with `{\"pid\": 4242}`. When `gate.check` runs, what does the console prompt put in front of the user?",
       "select": "single",
       "options": [
@@ -826,7 +826,7 @@
           "feedback": "The gate is shown one call; the history stays with the provider."
         }
       ],
-      "explanation": "Section 8: the gate sees `{'pid': 4242}`, not the sentence that caused it. `snippets/injection_points.py` prints the request the prompter was given: tool, server, arguments, and the first line of `terminate_process`'s own description.",
+      "explanation": "Section 8: the gate sees `{'pid': 4242}`, not the sentence that caused it. `injection_points.py` prints the request the prompter was given: tool, server, arguments, and the first line of `terminate_process`'s own description.",
       "hints": [
         "Look at the fields of `PermissionRequest`."
       ]

@@ -1,14 +1,11 @@
 """Post 11, sections 9 and 10: the command line's demo, the whole loop with no key.
 
-Run from the series root:
-    uv run python posts/11-building-a-host/snippets/cli_demo.py
-
-Runs `demo` from the command line of code/10-mcp-client/ (mcp_host.cli.main)
+Runs `demo` from the command line of posts/10-mcp-client/snippets/project/mcp-client/ (mcp_host.cli.main)
 in this process, with a temporary servers file whose one entry starts the
-server under code/05-first-server/ as a stdio subprocess with this
+server under posts/05-first-server/snippets/project/first-server/ as a stdio subprocess with this
 interpreter. The demo's model is ScriptedProvider, with a plan built from
 the first two read-only tools that need no arguments, so nothing contacts a
-model provider. Inside code/10-mcp-client/ the same command is
+model provider. Inside posts/10-mcp-client/snippets/project/mcp-client/ the same command is
 `uv run python -m mcp_host demo`, against servers.example.json. The script
 prints the demo's output, with the measured values left in, and then the
 wall-clock time of the whole command. The subprocess is stopped when the
@@ -24,10 +21,10 @@ import tempfile
 import time
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-SRC = ROOT / "code" / "05-first-server" / "src"
-sys.path.insert(0, str(ROOT / "code" / "10-mcp-client" / "src"))
+SRC = ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"
+sys.path.insert(0, str(ROOT / "posts" / "10-mcp-client" / "snippets" / "project" / "mcp-client" / "src"))
 
 from mcp_host.cli import main  # noqa: E402
 

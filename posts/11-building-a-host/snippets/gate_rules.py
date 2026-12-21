@@ -1,9 +1,6 @@
 """Post 11, section 6: the permission gate's rules, case by case.
 
-Run from the series root:
-    uv run python posts/11-building-a-host/snippets/gate_rules.py
-
-Drives the PermissionGate of code/10-mcp-client/ directly, with no server
+Drives the PermissionGate of posts/10-mcp-client/snippets/project/mcp-client/ directly, with no server
 and no model: each case builds a PermissionRequest, answers any prompt from
 a scripted list, and prints the verdict, its reason, and how many times a
 human was asked. The last case runs the console prompter with standard input
@@ -17,9 +14,9 @@ import io
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "code" / "10-mcp-client" / "src"))
+sys.path.insert(0, str(ROOT / "posts" / "10-mcp-client" / "snippets" / "project" / "mcp-client" / "src"))
 
 from mcp_types import ToolAnnotations  # noqa: E402
 

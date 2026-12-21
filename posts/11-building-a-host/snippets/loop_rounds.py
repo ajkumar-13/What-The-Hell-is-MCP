@@ -1,10 +1,7 @@
 """Post 11, sections 2 and 4: the tool loop, one round at a time.
 
-Run from the series root:
-    uv run python posts/11-building-a-host/snippets/loop_rounds.py
-
-Drives the ToolLoop of code/10-mcp-client/ against the server under
-code/05-first-server/, opened in memory as that project's tests open it: no
+Drives the ToolLoop of posts/10-mcp-client/snippets/project/mcp-client/ against the server under
+posts/05-first-server/snippets/project/first-server/, opened in memory as that project's tests open it: no
 subprocess, no socket, the real protocol path. The model is ScriptedProvider,
 which follows a written plan, so no provider key and no network are needed.
 Part one asks for three calls in one reply (one the gate approves, one it
@@ -21,10 +18,10 @@ import sys
 import time
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "code" / "10-mcp-client" / "src"))
-sys.path.insert(0, str(ROOT / "code" / "05-first-server" / "src"))
+sys.path.insert(0, str(ROOT / "posts" / "10-mcp-client" / "snippets" / "project" / "mcp-client" / "src"))
+sys.path.insert(0, str(ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"))
 
 from mcp_host.catalog import open_pool  # noqa: E402
 from mcp_host.cli import on_event  # noqa: E402

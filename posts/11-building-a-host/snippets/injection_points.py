@@ -1,10 +1,7 @@
 """Post 11, section 8: the three places untrusted text enters the loop.
 
-Run from the series root:
-    uv run python posts/11-building-a-host/snippets/injection_points.py
-
-Opens two servers in memory with the host of code/10-mcp-client/: the
-server under code/05-first-server/, and a small `notes` server defined here
+Opens two servers in memory with the host of posts/10-mcp-client/snippets/project/mcp-client/: the
+server under posts/05-first-server/snippets/project/first-server/, and a small `notes` server defined here
 whose tool description and tool result both carry an instruction. The model
 is ScriptedProvider, so the "injected" behavior is written into its plan: it
 reads a note, then asks to terminate PID 4242. The script prints where the
@@ -19,10 +16,10 @@ import logging
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "code" / "10-mcp-client" / "src"))
-sys.path.insert(0, str(ROOT / "code" / "05-first-server" / "src"))
+sys.path.insert(0, str(ROOT / "posts" / "10-mcp-client" / "snippets" / "project" / "mcp-client" / "src"))
+sys.path.insert(0, str(ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"))
 
 from mcp.server.mcpserver import MCPServer  # noqa: E402
 from mcp_types import ToolAnnotations  # noqa: E402

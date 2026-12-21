@@ -1,10 +1,7 @@
 """Post 11, section 3: what the loop hands a provider, and the adapter that will not guess a model.
 
-Run from the series root:
-    uv run python posts/11-building-a-host/snippets/provider_shape.py
-
-Opens the server under code/05-first-server/ in memory, builds the catalog
-of code/10-mcp-client/, and prints the provider-format entry that
+Opens the server under posts/05-first-server/snippets/project/first-server/ in memory, builds the catalog
+of posts/10-mcp-client/snippets/project/mcp-client/, and prints the provider-format entry that
 ScriptedProvider.format_tools makes for find_process, next to the same tool
 in its wire spelling. Then it builds AnthropicProvider with MCP_HOST_MODEL
 and ANTHROPIC_API_KEY removed from this process's environment, so it prints
@@ -22,10 +19,10 @@ import sys
 import tempfile
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "code" / "10-mcp-client" / "src"))
-sys.path.insert(0, str(ROOT / "code" / "05-first-server" / "src"))
+sys.path.insert(0, str(ROOT / "posts" / "10-mcp-client" / "snippets" / "project" / "mcp-client" / "src"))
+sys.path.insert(0, str(ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"))
 
 from mcp_host.catalog import open_pool  # noqa: E402
 from mcp_host.cli import main  # noqa: E402
