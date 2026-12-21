@@ -1,9 +1,6 @@
 """Post 13, section 3: a missing DATABASE_URL against a wrong one.
 
-Run from the series root:
-    uv run python posts/13-database-analyst/snippets/startup_modes.py
-
-Imports the project under code/13-postgres-analyst/ and connects an in-memory
+Imports the project under posts/13-database-analyst/snippets/project/postgres-analyst/ and connects an in-memory
 client to it, as the project's tests/test_server.py does. Twice:
 
 1. With DATABASE_URL empty. Prints the project's own log lines from startup
@@ -21,9 +18,9 @@ import os
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-PROJECT = ROOT / "code" / "13-postgres-analyst"
+PROJECT = ROOT / "posts" / "13-database-analyst" / "snippets" / "project" / "postgres-analyst"
 
 import asyncio  # noqa: E402
 import json  # noqa: E402

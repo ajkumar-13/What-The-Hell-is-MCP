@@ -2,7 +2,7 @@
 
 > **TL;DR.** A Model Context Protocol (MCP) server that lets a model query PostgreSQL is defensible only when the server, and not the model, decides what "read" means, and the database enforces it. This post builds that server: pooled connections, schema introspection as a resource, a Structured Query Language (SQL) validator built on a real parser, and structured results the model can act on. Then it makes the argument the whole project exists for, which is that the validator is a filter and the database role is the control. Every refusal, published schema, and test count quoted below is printed by a script in `snippets/` or by the project's own test run.
 >
-> **Prerequisites:** [Post 12](../12-testing-and-debugging/index.md).
+> **Prerequisites:** [Post 12 - Testing and debugging MCP](mcp-012).
 > **Safe to skip?** Skip it if the reader can already say which layers of a database tool only filter and which enforce, knows what their SQL parser does with syntax it cannot model, and tests a validator, including what it allows, with no database running.
 >
 > **After reading, you will be able to:**
@@ -28,14 +28,14 @@ A query that returns every row of a customers table, because nobody said not to,
 
 So the question this post answers is: **what makes giving a model read access to a PostgreSQL database defensible, and which layer is the control rather than the filter?** The design rule that answers it is one sentence: **the server decides what "read" means, and the database enforces it.** Two clauses, and the second is doing more work than the first.
 
-Two disclaimers before the code. The first is that this project is a teaching artifact pointed at a seeded database in a container, not something to attach to a production replica on a Friday. The second is that everything here is about *what the server allows*. It is not a defense against prompt injection reaching the model in the first place; [post 19](../19-security/index.md) covers that separately. Simon Willison's "lethal trifecta" names the combination this read tool sits inside: private data, exposure to untrusted content, and a way to send data out. A tool that can read private data and can be steered by untrusted text is dangerous no matter how good its SQL validator is.
+Two disclaimers before the code. The first is that this project is a teaching artifact pointed at a seeded database in a container, not something to attach to a production replica on a Friday. The second is that everything here is about *what the server allows*. It is not a defense against prompt injection reaching the model in the first place; [post 19](mcp-019) covers that separately. Simon Willison's "lethal trifecta" names the combination this read tool sits inside: private data, exposure to untrusted content, and a way to send data out. A tool that can read private data and can be steered by untrusted text is dangerous no matter how good its SQL validator is.
 
 ## 2. Architecture
 
 Five modules and one server instance for the read path. The split is not tidiness; it is what lets the validator have no database dependency, which in turn is what lets it be tested exhaustively in milliseconds.
 
 ```text
-code/13-postgres-analyst/
+postgres-analyst/
 ├── docker-compose.yml          a throwaway PostgreSQL 17, loopback only
 ├── .env.example                the two URLs and the write switch
 ├── sql/
@@ -54,13 +54,13 @@ code/13-postgres-analyst/
     └── test_server.py          in-memory protocol tests
 ```
 
-[app.py](../../code/13-postgres-analyst/src/pg_analyst/app.py) holds the instance so that every other module can hang a registration off it without a circular import. Its last line, in `src/pg_analyst/app.py`:
+[`app.py`](codebox) holds the instance so that every other module can hang a registration off it without a circular import. Its last line, in `app.py`:
 
 ```python
 mcp = MCPServer("postgres-analyst", lifespan=lifespan)
 ```
 
-Two calls earlier in that file are load-bearing and neither is obvious. The first is `load_dotenv()`, which runs at import time, before anything reads `os.environ`. An earlier version of the project never called it, so `DATABASE_URL` was only ever picked up when the host happened to inject it into the process environment, and the server looked broken on a machine where the `.env` file was perfectly correct. The second, also in `src/pg_analyst/app.py`, sends every log record to standard error:
+Two calls earlier in that file are load-bearing and neither is obvious. The first is `load_dotenv()`, which runs at import time, before anything reads `os.environ`. An earlier version of the project never called it, so `DATABASE_URL` was only ever picked up when the host happened to inject it into the process environment, and the server looked broken on a machine where the `.env` file was perfectly correct. The second, also in [`app.py`](codebox), sends every log record to standard error:
 
 ```python
 logging.basicConfig(
@@ -70,11 +70,11 @@ logging.basicConfig(
 )
 ```
 
-Under the stdio (standard input and output) transport, standard output *is* the protocol channel. [Post 04](../04-transports/index.md) has the full anatomy: under `mcp==2.3.0` the server points file descriptor 1 at standard error while it serves, so a flushed `print()` in a tool body lands on standard error, but text written before the transport starts, or held in Python's buffer until exit, still reaches the pipe and corrupts the JavaScript Object Notation Remote Procedure Call (JSON-RPC) stream. Logging to standard error is the habit that does not depend on any of that.
+Under the stdio (standard input and output) transport, standard output *is* the protocol channel. [Post 04](mcp-004) has the full anatomy: under `mcp==2.3.0` the server points file descriptor 1 at standard error while it serves, so a flushed `print()` in a tool body lands on standard error, but text written before the transport starts, or held in Python's buffer until exit, still reaches the pipe and corrupts the JavaScript Object Notation Remote Procedure Call (JSON-RPC) stream. Logging to standard error is the habit that does not depend on any of that.
 
 ## 3. Pools, and reading configuration at call time
 
-Opening a Transmission Control Protocol (TCP) connection and authenticating on every tool call is slow, and a model that calls a tool six times in a turn makes it slow six times. A pool fixes that by keeping a few authenticated connections open and lending them out. [database.py](../../code/13-postgres-analyst/src/pg_analyst/database.py) opens it in the lifespan, which runs once per process. The read pool, from `src/pg_analyst/database.py`:
+Opening a Transmission Control Protocol (TCP) connection and authenticating on every tool call is slow, and a model that calls a tool six times in a turn makes it slow six times. A pool fixes that by keeping a few authenticated connections open and lending them out. [`database.py`](codebox) opens it in the lifespan, which runs once per process. The read pool, from `database.py`:
 
 ```python
                 self._read_pool = await asyncpg.create_pool(
@@ -91,7 +91,7 @@ Two details in this file are worth copying.
 
 **Nothing reads the environment at import time.** `read_url` is a property and `writes_enabled()` is a function call, so `load_dotenv()` is guaranteed to have run first no matter what order Python imports these modules in, and a test can flip a setting without reloading anything.
 
-**A missing `DATABASE_URL` is a warning, not an exception.** The server starts, and every tool explains what is wrong when it is called. A Uniform Resource Locator (URL) that is present but wrong is a different matter: that exception propagates out of the lifespan and the server refuses to start, which is the right behavior. `snippets/startup_modes.py` shows both. With `DATABASE_URL` empty, it prints the project's startup log (the timestamps dropped) and the result of one call:
+**A missing `DATABASE_URL` is a warning, not an exception.** The server starts, and every tool explains what is wrong when it is called. A Uniform Resource Locator (URL) that is present but wrong is a different matter: that exception propagates out of the lifespan and the server refuses to start, which is the right behavior. [`startup_modes.py`](codebox) shows both. With `DATABASE_URL` empty, it prints the project's startup log (the timestamps dropped) and the result of one call:
 
 ```
 startup log:
@@ -122,9 +122,9 @@ The second client saw the new value without a reload, which is the first detail 
 
 A model cannot write a correct query against a database it has never seen. Pasting the schema into a system prompt works until someone runs a migration, at which point it is a confident source of wrong column names.
 
-Introspection at read time is the fix, and the primitive is a **resource**, not a tool. [Post 07](../07-resources-and-prompts/index.md) drew the line by who pulls the trigger: resources are application-driven, meaning the host or the user decides to attach them, while tools are model-controlled. A schema is context a person attaches to a conversation. It is not an action.
+Introspection at read time is the fix, and the primitive is a **resource**, not a tool. [Post 07](mcp-007) drew the line by who pulls the trigger: resources are application-driven, meaning the host or the user decides to attach them, while tools are model-controlled. A schema is context a person attaches to a conversation. It is not an action.
 
-[schema.py](../../code/13-postgres-analyst/src/pg_analyst/schema.py) publishes three:
+[`schema.py`](codebox) publishes three:
 
 | Uniform Resource Identifier (URI) | What it returns |
 |---|---|
@@ -134,7 +134,7 @@ Introspection at read time is the fix, and the primitive is a **resource**, not 
 
 All three return Markdown, on the project's view that a model reads a Markdown table more reliably than deeply nested JSON. A template variable is untrusted input, and `{table}` reaches the query as a bind parameter and nothing else, so the worst a hostile value can do is match no rows.
 
-**Two things in the introspection queries are bugs waiting to happen, and an earlier version of the project had both.** The first is privilege. `information_schema.table_constraints` lists only the constraints on tables the current user owns or holds a privilege other than `SELECT` on, and `constraint_column_usage` lists only columns of tables a current role owns. The read role holds `SELECT` and nothing else, so through those views it sees no primary key and no foreign key at all. The second is naming. The views identify a constraint by schema and name, but PostgreSQL makes a foreign key's name unique only within its table, so two tables in one schema may each carry a foreign key of the same name, and a join on the name pairs each one's columns with the other's. The corrected queries read `pg_catalog.pg_constraint`, which every role can read and which names a constraint's table by its object identifier, `conrelid`. The primary-key test, in the `_COLUMNS_SQL` string of `src/pg_analyst/schema.py`:
+**Two things in the introspection queries are bugs waiting to happen, and an earlier version of the project had both.** The first is privilege. `information_schema.table_constraints` lists only the constraints on tables the current user owns or holds a privilege other than `SELECT` on, and `constraint_column_usage` lists only columns of tables a current role owns. The read role holds `SELECT` and nothing else, so through those views it sees no primary key and no foreign key at all. The second is naming. The views identify a constraint by schema and name, but PostgreSQL makes a foreign key's name unique only within its table, so two tables in one schema may each carry a foreign key of the same name, and a join on the name pairs each one's columns with the other's. The corrected queries read `pg_catalog.pg_constraint`, which every role can read and which names a constraint's table by its object identifier, `conrelid`. The primary-key test, in the `_COLUMNS_SQL` string of [`schema.py`](codebox):
 
 ```sql
         FROM pg_catalog.pg_constraint con
@@ -153,7 +153,7 @@ The consequence of getting it wrong is worse than a wrong row count. The output 
 
 The `::text` casts are not decoration either. `information_schema` columns are the `sql_identifier` domain, and comparing one to a bare placeholder leaves PostgreSQL inferring a domain type for the parameter. Casting the parameter side pins it.
 
-One more habit, cheap and worth it. Every value that reaches a Markdown cell goes through `_escape()` in `src/pg_analyst/schema.py`, which ends:
+One more habit, cheap and worth it. Every value that reaches a Markdown cell goes through `_escape()` in [`schema.py`](codebox), which ends:
 
 ```python
     return str(text).replace("|", "\\|")
@@ -163,7 +163,7 @@ Table and column names are data, and data from a database an untrusted party can
 
 ## 5. The query tool, and the shape of a refusal
 
-Wire format before the software development kit (SDK) call, as always. A `tools/call` for this server is an ordinary JSON-RPC request. There is no `initialize` and no session in revision 2026-07-28, so every request carries its own protocol revision and its own declared capabilities in `_meta`. `snippets/refusal_on_the_wire.py` records what the SDK's client hands its transport for one call, which adds `jsonrpc` and `id` around it:
+Wire format before the software development kit (SDK) call, as always. A `tools/call` for this server is an ordinary JSON-RPC request. There is no `initialize` and no session in revision 2026-07-28, so every request carries its own protocol revision and its own declared capabilities in `_meta`. [`refusal_on_the_wire.py`](codebox) records what the SDK's client hands its transport for one call, which adds `jsonrpc` and `id` around it:
 
 ```json
 {
@@ -185,7 +185,7 @@ Wire format before the software development kit (SDK) call, as always. A `tools/
 }
 ```
 
-`clientInfo` is the SDK's default, and the specification makes it a **SHOULD**, not a **MUST**. The tool that answers is in [query.py](../../code/13-postgres-analyst/src/pg_analyst/query.py). Its registration, in `src/pg_analyst/query.py`:
+`clientInfo` is the SDK's default, and the specification makes it a **SHOULD**, not a **MUST**. The tool that answers is in [`query.py`](codebox). Its registration, in `query.py`:
 
 ```python
 @mcp.tool(
@@ -213,7 +213,7 @@ The return annotation is the SDK's spelling for a tool that sometimes builds its
         )
 ```
 
-`tool_error()`, in `src/pg_analyst/app.py`, is the one place every refusal in the project goes through. It keeps the dataclass as the structured body and sets the flag:
+`tool_error()`, in [`app.py`](codebox), is the one place every refusal in the project goes through. It keeps the dataclass as the structured body and sets the flag:
 
 ```python
     body = asdict(result)
@@ -232,7 +232,7 @@ Three decisions in that pipeline are worth defending.
 
 **Validation runs before anything is acquired.** A refused statement never gets near a connection. That is not only tidy; it is what makes most of the test suite able to run with no database at all.
 
-**A refusal is a result, not a protocol error.** The specification's Tools page splits protocol errors from tool execution errors so that a model can read a failure and correct itself: clients **SHOULD** pass tool execution errors to the model, while protocol errors are less likely to lead to a successful recovery. Here is the refusal the script printed, as it came back:
+**A refusal is a result, not a protocol error.** The specification's [Tools page](https://modelcontextprotocol.io/specification/2026-07-28/server/tools) splits protocol errors from tool execution errors so that a model can read a failure and correct itself: clients **SHOULD** pass tool execution errors to the model, while protocol errors are less likely to lead to a successful recovery. Here is the refusal the script printed, as it came back:
 
 ```
 resultType: "complete"
@@ -255,7 +255,7 @@ The `_meta` line is where every result carries `serverInfo`; its `version` is em
 
 **The caller is told what actually ran.** `executed_sql` is not the string that arrived; it is the statement regenerated from the parse tree. Section 6 explains why, and the field exists so the difference is never a surprise.
 
-The second tool, `sample_table`, exists because "show me what is in this column" does not deserve a hand-written query. It is also where the injection lives, so it gets its own construction. PostgreSQL will not accept an identifier as a bind parameter, so a table name has to reach the statement text somehow. The safe move is to never let the caller's string get there. The body of `resolve_table_name` in `src/pg_analyst/schema.py`:
+The second tool, `sample_table`, exists because "show me what is in this column" does not deserve a hand-written query. It is also where the injection lives, so it gets its own construction. PostgreSQL will not accept an identifier as a bind parameter, so a table name has to reach the statement text somehow. The safe move is to never let the caller's string get there. The body of `resolve_table_name` in [`schema.py`](codebox):
 
 ```python
     row = await conn.fetchrow(_TABLE_EXISTS_SQL, INTROSPECTED_SCHEMA, table)
@@ -270,9 +270,9 @@ The caller's string is looked up in `information_schema.tables` **as a bind para
 
 ## 6. The validating SQL layer, and its honest limits
 
-[security.py](../../code/13-postgres-analyst/src/pg_analyst/security.py) has no database import. Every function in it is a pure function of a string, which is why section 10 can test it exhaustively without PostgreSQL anywhere.
+[`security.py`](codebox) has no database import. Every function in it is a pure function of a string, which is why section 10 can test it exhaustively without PostgreSQL anywhere.
 
-It parses with `sqlglot` at `dialect="postgres"` and walks the resulting abstract syntax tree (AST). An earlier version checked the text instead, and the difference is not a preference. Two examples show what a grammar buys, and they fail in opposite directions. `snippets/validator_cases.py` runs both, along with every other statement in this section, against `sqlglot` 30.13.0.
+It parses with `sqlglot` at `dialect="postgres"` and walks the resulting abstract syntax tree (AST). An earlier version checked the text instead, and the difference is not a preference. Two examples show what a grammar buys, and they fail in opposite directions. [`validator_cases.py`](codebox) runs both, along with every other statement in this section, against `sqlglot` 30.13.0.
 
 **A substring search rejects a legitimate query.** The earlier blocklist check was `if func in sql.lower()`. Under that rule this is refused:
 
@@ -340,13 +340,13 @@ A row lock blocks writers for as long as the transaction stays open. PostgreSQL 
      statement.
 ```
 
-**The statement that runs is regenerated from the tree.** The last line of `render()` in `src/pg_analyst/security.py`:
+**The statement that runs is regenerated from the tree.** The last line of `render()` in [`security.py`](codebox):
 
 ```python
     return statement.sql(dialect="postgres", comments=False)
 ```
 
-`comments=False` is the load-bearing argument: without it `sqlglot` copies comments through, and a comment is a place to hide text from somebody skim-reading a confirmation prompt, which matters more in [post 14](../14-database-writes/index.md), where a human reads the statement before it runs. Regeneration also means text the parser ignored cannot ride along:
+`comments=False` is the load-bearing argument: without it `sqlglot` copies comments through, and a comment is a place to hide text from somebody skim-reading a confirmation prompt, which matters more in [post 14](mcp-014), where a human reads the statement before it runs. Regeneration also means text the parser ignored cannot ride along:
 
 ```
 'SELECT   1 /* ; DROP TABLE users */ LIMIT 1  '
@@ -359,7 +359,7 @@ Be clear-eyed about what that trade buys. It removes one bug class, smuggling th
 
 This is the finding that changed how the whole project is built, and it is the strongest argument in this series against treating a parser as a security boundary.
 
-`sqlglot` does not always raise on syntax it cannot model. Text it rejects outright raises a `ParseError`, but for many statements it does not model, the four below among them, it wraps the raw text in an opaque `exp.Command` node, logs a warning, and carries on. The warning goes to the logging system, which in this server means standard error, where nothing in a tool body ever sees it. `snippets/validator_cases.py` parses four such statements and prints, for each, the warning, the tree, and what the tree-reading checks make of it. Two of the four:
+`sqlglot` does not always raise on syntax it cannot model. Text it rejects outright raises a `ParseError`, but for many statements it does not model, the four below among them, it wraps the raw text in an opaque `exp.Command` node, logs a warning, and carries on. The warning goes to the logging system, which in this server means standard error, where nothing in a tool body ever sees it. [`validator_cases.py`](codebox) parses four such statements and prints, for each, the warning, the tree, and what the tree-reading checks make of it. Two of the four:
 
 ```
 'DO $$ BEGIN PERFORM pg_sleep(30); END $$'
@@ -384,7 +384,7 @@ This is the finding that changed how the whole project is built, and it is the s
 
 **That is the shape of the problem.** Every check in the module walks the parse tree, so a node the parser could not model is a node none of the checks could look inside. Nothing raised, nothing was logged where the tool could see it, and every check that works by reading the tree passed. What refuses these statements has to be their shape, not their contents.
 
-The last two lines of each entry show what else would have stopped them on this server's read path: the root-type check, because a `Command` is none of the four read roots, and the `LIMIT` rule, because an opaque node has no `LIMIT` to find. Neither is about the node being opaque. A root check written the other way round, listing the root types to refuse, would let a `Command` through, and the `LIMIT` rule would be the last thing standing, refusing for a reason that has nothing to do with safety; every check that reads the tree for its contents has already passed it. So the project refuses the opaque node explicitly, in `parse_single_statement` in `src/pg_analyst/security.py`, where the tree is first obtained and before either the read path or the write path looks at it:
+The last two lines of each entry show what else would have stopped them on this server's read path: the root-type check, because a `Command` is none of the four read roots, and the `LIMIT` rule, because an opaque node has no `LIMIT` to find. Neither is about the node being opaque. A root check written the other way round, listing the root types to refuse, would let a `Command` through, and the `LIMIT` rule would be the last thing standing, refusing for a reason that has nothing to do with safety; every check that reads the tree for its contents has already passed it. So the project refuses the opaque node explicitly, in `parse_single_statement` in [`security.py`](codebox), where the tree is first obtained and before either the read path or the write path looks at it:
 
 ```python
     if isinstance(statement, exp.Command):
@@ -395,7 +395,7 @@ The last two lines of each entry show what else would have stopped them on this 
         )
 ```
 
-`exp.Command` is also in the `_MUTATIONS` tuple, so an opaque node nested inside an otherwise valid statement is refused too. The same script ends by passing all four statements to the validator, and `snippets/refusal_on_the_wire.py` sends them to `query_database` over the in-memory client; every one comes back `ok: false` with an empty `executed_sql` and one error:
+`exp.Command` is also in the `_MUTATIONS` tuple, so an opaque node nested inside an otherwise valid statement is refused too. The same script ends by passing all four statements to the validator, and [`refusal_on_the_wire.py`](codebox) sends them to `query_database` over the in-memory client; every one comes back `ok: false` with an empty `executed_sql` and one error:
 
 ```
 error: Refused by the SQL validator: The parser could not model this statement and fell back to an opaque command node, so none of the safety checks could look inside it. Refused.
@@ -416,7 +416,7 @@ Everything above is a filter. A filter is a thing that can be wrong, and each of
 - Cost is invisible. A three-way self join with no useful index is a denial of service and looks exactly like a cheap query in the tree.
 - The validator has no concept of "sensitive". Column and row policy is a database concern.
 
-What holds when all of that is wrong is [sql/002-readonly-role.sql](../../code/13-postgres-analyst/sql/002-readonly-role.sql). This file, not `security.py`, is the security control, and the difference is that a grant is not a heuristic. Its statements for the read role, with the comments and the role's creation omitted:
+What holds when all of that is wrong is [`002-readonly-role.sql`](codebox). This file, not [`security.py`](codebox), is the security control, and the difference is that a grant is not a heuristic. Its statements for the read role, with the comments and the role's creation omitted:
 
 ```sql
 GRANT CONNECT ON DATABASE analytics TO mcp_readonly;
@@ -444,7 +444,7 @@ Five of those ten statements are ordinary. Five are the post.
 
 **`REVOKE CREATE ON SCHEMA public FROM PUBLIC`** is the one people skip. On PostgreSQL 14 and earlier, `PUBLIC` holds `CREATE` on the `public` schema by default, which means "read-only" quietly includes "can make new tables". The compose file runs PostgreSQL 17, where that default is already gone, which is exactly why the line is easy to leave out of a script that later meets an older server. **`REVOKE TEMPORARY ON DATABASE analytics FROM PUBLIC`** closes the same gap for temporary tables: `PUBLIC` holds `TEMPORARY` on every new database, so a session that had switched `default_transaction_read_only` off could otherwise create them.
 
-The suite has one test whose only job is to prove this layer exists independently of the Python. It reaches past the validator and uses the pool directly, the way a bug in the query path would. From `tests/test_server.py`:
+The suite has one test whose only job is to prove this layer exists independently of the Python. It reaches past the validator and uses the pool directly, the way a bug in the query path would. From [`test_server.py`](codebox):
 
 ```python
 @needs_database
@@ -465,11 +465,11 @@ async def test_the_read_role_refuses_a_write_that_somehow_got_through():
     assert "read-only" in message or "permission denied" in message
 ```
 
-That test needs a live PostgreSQL, so it is one of the twelve that skip when `DATABASE_URL` is unset. Section 11 shows how to start the container in [docker-compose.yml](../../code/13-postgres-analyst/docker-compose.yml) and run it.
+That test needs a live PostgreSQL, so it is one of the twelve that skip when `DATABASE_URL` is unset. Section 11 shows how to start the container in [`docker-compose.yml`](codebox) and run it.
 
 ## 9. Structured results
 
-A tool that returns a formatted string is a tool the model has to re-parse. Every tool here returns a dataclass, and the SDK turns the return annotation into an `outputSchema` and the returned object into `structuredContent`, with one text block carrying the same object as JSON for a client that reads only `content`. On the wire the field is `structuredContent`; the Python SDK exposes it as `structured_content`. The read tool's result, from `src/pg_analyst/query.py`:
+A tool that returns a formatted string is a tool the model has to re-parse. Every tool here returns a dataclass, and the SDK turns the return annotation into an `outputSchema` and the returned object into `structuredContent`, with one text block carrying the same object as JSON for a client that reads only `content`. On the wire the field is `structuredContent`; the Python SDK exposes it as `structured_content`. The read tool's result, from [`query.py`](codebox):
 
 ```python
 @dataclass
@@ -490,9 +490,9 @@ class QueryResult:
     error: str = ""
 ```
 
-**The class-body annotations are load-bearing.** [Post 06](../06-tools-in-depth/index.md) has the full failure and [post 12](../12-testing-and-debugging/index.md) has the test that catches it, which is why every tool in this project is asserted to publish an output schema. Returning a formatted string instead gives up both the schema and the structured object.
+**The class-body annotations are load-bearing.** [post 06](mcp-006) has the full failure and [post 12](mcp-012) has the test that catches it, which is why every tool in this project is asserted to publish an output schema. Returning a formatted string instead gives up both the schema and the structured object.
 
-The other half of structured output is coercion. PostgreSQL hands back types JSON has no opinion about, and `jsonable()` in `src/pg_analyst/query.py` maps each one. The interesting branch is the first after the primitives:
+The other half of structured output is coercion. PostgreSQL hands back types JSON has no opinion about, and `jsonable()` in [`query.py`](codebox) maps each one. The interesting branch is the first after the primitives:
 
 ```python
     if isinstance(value, decimal.Decimal):
@@ -501,7 +501,7 @@ The other half of structured output is coercion. PostgreSQL hands back types JSO
         return str(value)
 ```
 
-Returning `str` keeps a money column exact; returning `float` loses precision quietly. `snippets/published_surface.py` passes one value of each awkward type through `jsonable()`:
+Returning `str` keeps a money column exact; returning `float` loses precision quietly. [`published_surface.py`](codebox) passes one value of each awkward type through `jsonable()`:
 
 ```
   Decimal      -> '639.98'
@@ -538,13 +538,7 @@ templates: ['postgres://schema/{table}']
 
 ## 10. Testing the security layer, including what it allows
 
-The suite runs from inside `code/13-postgres-analyst/`:
-
-```bash
-uv run --extra dev pytest -q
-```
-
-With no database configured it ends:
+With no database configured, the suite ends:
 
 ```
 ........................................................................ [ 71%]
@@ -554,17 +548,14 @@ With no database configured it ends:
 
 Split by file, because the split is the design (the wall-clock times vary by machine):
 
-```
-$ uv run --extra dev pytest tests/test_security.py -q
-64 passed in 1.88s
-
-$ uv run --extra dev pytest tests/test_server.py -q
-25 passed, 12 skipped in 2.23s
+```text
+tests/test_security.py   64 passed in 1.88s
+tests/test_server.py     25 passed, 12 skipped in 2.23s
 ```
 
-The sixty-four in `test_security.py` need no database, no event loop, and no server, because the validator is a pure function of a string. The twelve skips are the tests in `test_server.py` that need a live PostgreSQL; the other twenty-five drive the server in memory, refusals included, because a refusal never reaches a pool.
+The sixty-four in [`test_security.py`](codebox) need no database, no event loop, and no server, because the validator is a pure function of a string. The twelve skips are the tests in [`test_server.py`](codebox) that need a live PostgreSQL; the other twenty-five drive the server in memory, refusals included, because a refusal never reaches a pool.
 
-The part worth copying is the last section of [test_security.py](../../code/13-postgres-analyst/tests/test_security.py), which is four tests asserting things the validator **allows**. The first, from `tests/test_security.py`:
+The part worth copying is the last section of [`test_security.py`](codebox), which is four tests asserting things the validator **allows**. The first, from `test_security.py`:
 
 ```python
 def test_a_full_table_read_of_sensitive_data_is_perfectly_valid_sql():
@@ -580,38 +571,18 @@ The first one is the important one. `SELECT email, full_name FROM users LIMIT 10
 
 ## 11. Make it run: the project, the scripts, and the database
 
-The project is the post's code. From inside `code/13-postgres-analyst/`:
+The project is the post's code, in the [code panel](codebox): 89 tests pass and 12 are skipped without a database, and it serves stdio, what a desktop host spawns. Its [`docker-compose.yml`](codebox) gives it a database, PostgreSQL 17 on 127.0.0.1:5432, which seeds the tables and then creates both roles; with a `.env` copied from `.env.example`, `DATABASE_URL` names `mcp_readonly`, writes stay off, and the twelve `needs_database` tests run instead of skipping.
 
-```bash
-uv sync --extra dev                  # once: the environment, with the test tools
-uv run --extra dev pytest            # 89 passed, 12 skipped without a database
-uv run python -m pg_analyst          # stdio, what a desktop host spawns; Ctrl+C stops it
-```
+Four scripts under `snippets/` print every transcript quoted above. Each runs with no arguments in a few seconds, imports the project, and needs no database: the three that drive the server connect an in-memory client to it, as the project's tests do, with `DATABASE_URL` forced empty so that a `.env` on the machine changes nothing.
 
-To give it a database, and to run the twelve skipped tests:
+- [`startup_modes.py`](codebox): section 3: a missing URL, then a wrong one.
+- [`refusal_on_the_wire.py`](codebox): sections 5 and 7: the request, the refusal, the four opaque statements.
+- [`validator_cases.py`](codebox): sections 6 and 7: the validator on every statement quoted.
+- [`published_surface.py`](codebox): section 9: tools, schemas, annotations, resources, jsonable().
 
-```bash
-docker compose up -d                 # PostgreSQL 17 on 127.0.0.1:5432; seeds the tables, then creates both roles
-cp .env.example .env                 # DATABASE_URL names mcp_readonly; writes stay off
-uv run --extra dev pytest            # the needs_database tests now run instead of skipping
-```
+The environment pins the parser and the database driver beside the SDK, `sqlglot` at 30.13.0 as the project's lock does, so the scripts need nothing from the project's own environment. [`refusal_on_the_wire.py`](codebox) reads the outgoing request by wrapping a private method of the SDK's in-memory dispatcher, a seam of `mcp==2.3.0` that may move in a later release; it only observes.
 
-Four scripts under `snippets/` print every transcript quoted above. Each runs from the series root with no arguments in a few seconds, imports the project, and needs no database: the three that drive the server connect an in-memory client to it, as the project's tests do, with `DATABASE_URL` forced empty so that a `.env` on the machine changes nothing.
-
-```bash
-uv run python posts/13-database-analyst/snippets/startup_modes.py        # section 3: a missing URL, then a wrong one
-uv run python posts/13-database-analyst/snippets/refusal_on_the_wire.py  # sections 5 and 7: the request, the refusal, the four opaque statements
-uv run python posts/13-database-analyst/snippets/validator_cases.py      # sections 6 and 7: the validator on every statement quoted
-uv run python posts/13-database-analyst/snippets/published_surface.py    # section 9: tools, schemas, annotations, resources, jsonable()
-```
-
-The series root's environment pins the parser and the database driver beside the SDK, `sqlglot` at 30.13.0 as the project's lock does, so the scripts need nothing from the project's own environment. `refusal_on_the_wire.py` reads the outgoing request by wrapping a private method of the SDK's in-memory dispatcher, a seam of `mcp==2.3.0` that may move in a later release; it only observes.
-
-One more script needs the container. `snippets/jobs/against_postgres.py` reads the `users` schema resource and the relationships resource, sends a valid and a clamped query, runs `sample_table` on a real table and on the three hostile names, and sends a `DELETE` straight to the read pool twice, the second time after switching `default_transaction_read_only` off in the session, so that the grant alone has to refuse it. With the container up and the `.env` in place, from the series root (a few seconds; it changes nothing):
-
-```bash
-uv run python posts/13-database-analyst/snippets/jobs/against_postgres.py
-```
+One more script needs the container. [`against_postgres.py`](codebox) reads the `users` schema resource and the relationships resource, sends a valid and a clamped query, runs `sample_table` on a real table and on the three hostile names, and sends a `DELETE` straight to the read pool twice, the second time after switching `default_transaction_read_only` off in the session, so that the grant alone has to refuse it. With the container up and the `.env` in place, the job [`against_postgres.py`](codebox) runs it in a few seconds and changes nothing.
 
 No PostgreSQL was available when this page was checked, so that script's output is not quoted; what the page says about PostgreSQL's own refusals is what the project's database tests assert.
 
@@ -631,7 +602,7 @@ No PostgreSQL was available when this page was checked, so that script's output 
 
 ## Common pitfalls
 
-1. **Treating the SQL validator as the security boundary.** It is a filter that reduces how often the database has to say no; the role is the boundary, so build `002-readonly-role.sql` first.
+1. **Treating the SQL validator as the security boundary.** It is a filter that reduces how often the database has to say no; the role is the boundary, so build [`002-readonly-role.sql`](codebox) first.
 2. **Trusting a parser that degrades instead of raising.** `sqlglot` answers much of the syntax it cannot model with an opaque `exp.Command` node and a logged warning, so every tree-walking check runs, finds nothing, and passes; refuse opaque nodes explicitly.
 3. **Blocking on substrings instead of on the parse tree.** `if "pg_sleep" in sql.lower()` refuses a customer whose name is `pg_sleep` and misses the same function called through a wrapper, getting both directions wrong at once.
 4. **Only checking the first keyword.** A data-modifying CTE is a `Select` at the root and PostgreSQL really does execute it; walk the whole tree and refuse mutation nodes anywhere below the root.
@@ -640,20 +611,18 @@ No PostgreSQL was available when this page was checked, so that script's output 
 
 ## Further reading
 
-- Specification, *"Tools"*, revision 2026-07-28. The split between protocol errors and tool execution errors, the `isError` rule quoted in section 5, and the rule that annotations are untrusted. <https://modelcontextprotocol.io/specification/2026-07-28/server/tools>
-- Specification, *"Resources"*, revision 2026-07-28. Why the schema is application-driven context and not a tool. <https://modelcontextprotocol.io/specification/2026-07-28/server/resources>
-- PostgreSQL roles and privileges. Login roles, `GRANT`, and what a role may and may not do. <https://www.postgresql.org/docs/current/user-manag.html>
-- PostgreSQL documentation, *Client Connection Defaults*. `statement_timeout` and `default_transaction_read_only` as role settings a session can override. <https://www.postgresql.org/docs/current/runtime-config-client.html>
-- `sqlglot`. Release 30.13.0 produced every parse quoted here, including the `Command` fallback. <https://github.com/tobymao/sqlglot>
-- `asyncpg`. The pool and its `command_timeout`. <https://magicstack.github.io/asyncpg/current/>
-- Willison, S. *"The lethal trifecta for AI agents"* (2025-06-16). The post that named the trifecta. <https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/>
-- Willison, S. *"Supabase MCP can leak your entire SQL database"* (2025-07-06). The lethal trifecta of private data, untrusted content, and a way out, applied to a database MCP server, which is the risk this server's read tool sits inside. <https://simonwillison.net/2025/Jul/6/supabase-mcp-lethal-trifecta/>
-- MCP Python SDK, release 2.3.0. `MCPServer`, `Client`, and the output schema built from a return annotation. <https://github.com/modelcontextprotocol/python-sdk>
-- [code/13-postgres-analyst/](../../code/13-postgres-analyst/). The complete project, with the tests quoted in sections 8 and 10.
-
-Full citations are in [REFERENCES.md](../../REFERENCES.md).
+- Specification, [*"Tools"*](https://modelcontextprotocol.io/specification/2026-07-28/server/tools), revision 2026-07-28. The split between protocol errors and tool execution errors, the `isError` rule quoted in section 5, and the rule that annotations are untrusted.
+- Specification, [*"Resources"*](https://modelcontextprotocol.io/specification/2026-07-28/server/resources), revision 2026-07-28. Why the schema is application-driven context and not a tool.
+- [PostgreSQL roles and privileges](https://www.postgresql.org/docs/current/user-manag.html). Login roles, `GRANT`, and what a role may and may not do.
+- PostgreSQL documentation, [*Client Connection Defaults*](https://www.postgresql.org/docs/current/runtime-config-client.html). `statement_timeout` and `default_transaction_read_only` as role settings a session can override.
+- [`sqlglot`](https://github.com/tobymao/sqlglot). Release 30.13.0 produced every parse quoted here, including the `Command` fallback.
+- [`asyncpg`](https://magicstack.github.io/asyncpg/current/). The pool and its `command_timeout`.
+- Willison, S. [*"The lethal trifecta for AI agents"*](https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/) (2025-06-16). The post that named the trifecta.
+- Willison, S. [*"Supabase MCP can leak your entire SQL database"*](https://simonwillison.net/2025/Jul/6/supabase-mcp-lethal-trifecta/) (2025-07-06). The lethal trifecta of private data, untrusted content, and a way out, applied to a database MCP server, which is the risk this server's read tool sits inside.
+- [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk), release 2.3.0. `MCPServer`, `Client`, and the output schema built from a return annotation.
+- The complete project, in the [code panel](codebox), with the tests quoted in sections 8 and 10.
 
 ## What to read next
 
-- **[Post 14 - Project 1: Writes, transactions, and an audit trail](../14-database-writes/index.md):** the same server given `INSERT`, `UPDATE`, and `DELETE`, with a human on the critical path and an audit row that commits inside the same transaction as the change.
-- **[Post 19 - Security: the attacks the protocol does not stop](../19-security/index.md):** the attack classes a good SQL validator does nothing about, starting with the prompt injection that chose the query in the first place.
+- **[Post 14 - Project 1: Writes, transactions, and an audit trail](mcp-014):** the same server given `INSERT`, `UPDATE`, and `DELETE`, with a human on the critical path and an audit row that commits inside the same transaction as the change.
+- **[Post 19 - Security: the attacks the protocol does not stop](mcp-019):** the attack classes a good SQL validator does nothing about, starting with the prompt injection that chose the query in the first place.

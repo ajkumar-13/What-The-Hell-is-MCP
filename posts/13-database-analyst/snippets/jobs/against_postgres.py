@@ -1,15 +1,8 @@
 """Post 13, sections 4, 5 and 8: the parts of the read path that need a real PostgreSQL.
 
 Not run by the validator: it needs the database that
-code/13-postgres-analyst/docker-compose.yml starts. Setup, from inside
-code/13-postgres-analyst/:
-
-    docker compose up -d          # seeds three tables, then creates both roles
-    cp .env.example .env          # DATABASE_URL names the mcp_readonly role
-
-Then, from the series root:
-
-    uv run python posts/13-database-analyst/snippets/jobs/against_postgres.py
+posts/13-database-analyst/snippets/project/postgres-analyst/docker-compose.yml starts, which seeds three tables and then creates both roles,
+and a .env copied from the project's .env.example, whose DATABASE_URL names the mcp_readonly role.
 
 It takes a few seconds once the container reports healthy. It imports the
 project, which reads DATABASE_URL from that .env, connects an in-memory client,
@@ -39,7 +32,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
 ROOT = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(ROOT / "code" / "13-postgres-analyst" / "src"))
+sys.path.insert(0, str(ROOT / "posts" / "13-database-analyst" / "snippets" / "project" / "postgres-analyst" / "src"))
 
 import asyncpg  # noqa: E402
 from mcp import Client  # noqa: E402

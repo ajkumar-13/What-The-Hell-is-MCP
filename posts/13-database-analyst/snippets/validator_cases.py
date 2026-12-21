@@ -1,17 +1,14 @@
 """Post 13, sections 6 and 7: what the SQL validator allows, refuses, rewrites, and cannot see.
 
-Run from the series root:
-    uv run python posts/13-database-analyst/snippets/validator_cases.py
-
 Calls the project's validator, src/pg_analyst/security.py under
-code/13-postgres-analyst/, directly: no server, no client, no database. It
+posts/13-database-analyst/snippets/project/postgres-analyst/, directly: no server, no client, no database. It
 prints the sqlglot release and the sizes of the two lists the post quotes, the
 statements of section 6 with the validator's verdict on each, and then, for
 section 7, what sqlglot hands back for syntax it cannot model: the warning it
 logs, the node types in the tree, what the tree-reading checks find in it, and
 the validator's refusal.
 
-The validator needs sqlglot, which the series root's environment pins
+The validator needs sqlglot, which the environment pins
 (30.13.0, as the project's lock does).
 """
 
@@ -21,9 +18,9 @@ import os
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-PROJECT = ROOT / "code" / "13-postgres-analyst"
+PROJECT = ROOT / "posts" / "13-database-analyst" / "snippets" / "project" / "postgres-analyst"
 
 import logging  # noqa: E402
 import textwrap  # noqa: E402

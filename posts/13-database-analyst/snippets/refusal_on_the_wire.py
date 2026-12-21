@@ -1,9 +1,6 @@
 """Post 13, sections 5 and 7: one refused tools/call, as it crosses the wire.
 
-Run from the series root:
-    uv run python posts/13-database-analyst/snippets/refusal_on_the_wire.py
-
-Imports the project under code/13-postgres-analyst/ with DATABASE_URL empty and
+Imports the project under posts/13-database-analyst/snippets/project/postgres-analyst/ with DATABASE_URL empty and
 connects an in-memory client to it, as the project's tests/test_server.py does.
 It sends query_database a data-modifying common table expression and prints the
 method and params the client hands to its transport, then the result as it came
@@ -23,9 +20,9 @@ import os
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-PROJECT = ROOT / "code" / "13-postgres-analyst"
+PROJECT = ROOT / "posts" / "13-database-analyst" / "snippets" / "project" / "postgres-analyst"
 
 import asyncio  # noqa: E402
 import json  # noqa: E402

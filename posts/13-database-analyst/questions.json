@@ -117,7 +117,7 @@
         "errors"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "A model sends `query_database` a data-modifying common table expression. Under `mcp==2.3.0`, what does the client receive back?",
       "select": "single",
       "options": [
@@ -131,7 +131,7 @@
           "key": "b",
           "text": "A complete result, `isError: true`, whose `structuredContent` has `ok: false` and an empty `executed_sql`.",
           "correct": true,
-          "feedback": "This is what `snippets/refusal_on_the_wire.py` prints. The refusal is a tool execution error reported inside the result, with the reason in `structuredContent`, and nothing was acquired from a pool."
+          "feedback": "This is what `refusal_on_the_wire.py` prints. The refusal is a tool execution error reported inside the result, with the reason in `structuredContent`, and nothing was acquired from a pool."
         },
         {
           "key": "c",
@@ -374,8 +374,8 @@
         "pytest"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "With no `DATABASE_URL`, `uv run --extra dev pytest` inside `code/13-postgres-analyst/` ends `89 passed, 12 skipped`, and `tests/test_security.py` on its own ends `64 passed`. How many tests does `tests/test_server.py` collect in total, and how many of those run without a database?",
+      "updated": "2026-12-21",
+      "prompt": "With no `DATABASE_URL`, the project's suite ends `89 passed, 12 skipped`, and `tests/test_security.py` on its own ends `64 passed`. How many tests does `tests/test_server.py` collect in total, and how many of those run without a database?",
       "answer": {
         "parts": [
           {
@@ -787,7 +787,7 @@
         "in-memory"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "Seven parametrized refusal cases in `tests/test_server.py` call `query_database` through `Client(mcp)` and pass on a machine with no PostgreSQL at all. Why do they not need a database?",
       "select": "single",
       "options": [
@@ -807,7 +807,7 @@
           "key": "c",
           "text": "The in-memory client skips the server's lifespan, so no pool is opened.",
           "correct": false,
-          "feedback": "The lifespan does run: `snippets/startup_modes.py` prints its warning that `DATABASE_URL` is not set and its `ready (reads only)` line."
+          "feedback": "The lifespan does run: `startup_modes.py` prints its warning that `DATABASE_URL` is not set and its `ready (reads only)` line."
         },
         {
           "key": "d",

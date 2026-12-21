@@ -2,7 +2,6 @@
 name = "mcp-postgres-analyst"
 version = "0.2.0"
 description = "The PostgreSQL analyst MCP server built across posts 13 and 14 of the series"
-readme = "README.md"
 requires-python = ">=3.10"
 
 # Pinned exactly. This project was written and tested against mcp 2.3.0, a
