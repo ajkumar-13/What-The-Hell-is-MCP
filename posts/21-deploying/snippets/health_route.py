@@ -1,9 +1,6 @@
 """Post 21, section 5: a liveness route, and the authorization it does not get.
 
-Run from the series root:
-    uv run python posts/21-deploying/snippets/health_route.py
-
-Builds post 20's protected server from code/20-auth/src (bearer tokens required
+Builds post 20's protected server from posts/20-authorization/snippets/project/auth/src (bearer tokens required
 on the MCP endpoint), adds one custom route to that instance in this process,
 and speaks to its HTTP application in process over an ASGI transport, so no
 socket is opened. Prints what the MCP endpoint and the custom route each answer
@@ -17,9 +14,9 @@ import logging
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "code" / "20-auth" / "src"))
+sys.path.insert(0, str(ROOT / "posts" / "20-authorization" / "snippets" / "project" / "auth" / "src"))
 
 import httpx2  # noqa: E402
 from starlette.requests import Request  # noqa: E402

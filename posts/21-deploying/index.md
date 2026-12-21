@@ -1,8 +1,8 @@
 # 21 - Deploying to production: containers, scaling, and observability
 
-> **TL;DR.** Revision 2026-07-28 removed sessions from the Model Context Protocol (MCP), which turned deploying a server into an ordinary web-service problem: build a container, run several copies, put a round-robin load balancer in front, and configure no affinity. The interesting work moves to the parts nobody writes about: the one secret every replica must share, two edge cases that a container bind and a trailing slash create, tracing, caching, and cost. This post ships a Dockerfile and a compose file for the server built in [post 05](../05-first-server/index.md), and every response, header and span it quotes is printed by a script in `snippets/` against `mcp==2.3.0`.
+> **TL;DR.** Revision 2026-07-28 removed sessions from the Model Context Protocol (MCP), which turned deploying a server into an ordinary web-service problem: build a container, run several copies, put a round-robin load balancer in front, and configure no affinity. The interesting work moves to the parts nobody writes about: the one secret every replica must share, two edge cases that a container bind and a trailing slash create, tracing, caching, and cost. This post ships a Dockerfile and a compose file for the server built in [post 05](mcp-005), and every response, header and span it quotes is printed by a script in `snippets/` against `mcp==2.3.0`.
 >
-> **Prerequisites:** [Post 05](../05-first-server/index.md), [Post 04](../04-transports/index.md).
+> **Prerequisites:** [Post 05 - Your first MCP server](mcp-005), [Post 04 - Transports: stdio and Streamable HTTP](mcp-004).
 > **Safe to skip?** Skip it if the reader can already containerize a Python web service as a non-root user, say why a stateless server needs no sticky sessions and which key its replicas still share, follow a World Wide Web Consortium (W3C) trace context across processes, and pick a cache scope that cannot leak one caller's data to another.
 >
 > **After reading, you will be able to:**
@@ -31,7 +31,7 @@ Three removals compose into the change:
 
 The release-candidate announcement puts the consequence in one sentence: "A remote MCP server that previously needed sticky sessions, a shared session store, and deep packet inspection at the gateway can now run behind a plain round-robin load balancer." Section 3 tests that sentence against two copies of the first server and finds the one thing a deployment still has to share.
 
-A fourth piece serves the gateway. SEP-2243 mirrors the routing-relevant fields into Hypertext Transfer Protocol (HTTP) headers, so a proxy can route, log, or rate limit on `Mcp-Method` and `Mcp-Name` without parsing a JavaScript Object Notation (JSON) body, as the Streamable HTTP page's own example shows:
+A fourth piece serves the gateway. SEP-2243 mirrors the routing-relevant fields into Hypertext Transfer Protocol (HTTP) headers, so a proxy can route, log, or rate limit on `Mcp-Method` and `Mcp-Name` without parsing a JavaScript Object Notation (JSON) body, as the [Streamable HTTP page](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http)'s own example shows:
 
 ```http
 POST /mcp HTTP/1.1
@@ -41,13 +41,13 @@ Mcp-Method: tools/call
 Mcp-Name: get_weather
 ```
 
-`Mcp-Method` mirrors `method` and is required on all requests. `Mcp-Name` mirrors `params.name` or `params.uri` and is required on `tools/call`, `resources/read` and `prompts/get`. The Streamable HTTP page calls both **REQUIRED** for compliance, and a server that processes the body **MUST** reject a request whose headers and body disagree, with `400 Bad Request` and the JSON-RPC (JSON Remote Procedure Call) error `-32020` (`HeaderMismatch`). The page gives the reason: a balancer routing on the header and a server executing on the body are two sources of truth, and a disagreement between them is a vulnerability. [Post 04](../04-transports/index.md) shows the refusal on the wire.
+`Mcp-Method` mirrors `method` and is required on all requests. `Mcp-Name` mirrors `params.name` or `params.uri` and is required on `tools/call`, `resources/read` and `prompts/get`. The Streamable HTTP page calls both **REQUIRED** for compliance, and a server that processes the body **MUST** reject a request whose headers and body disagree, with `400 Bad Request` and the JSON-RPC (JSON Remote Procedure Call) error `-32020` (`HeaderMismatch`). The page gives the reason: a balancer routing on the header and a server executing on the body are two sources of truth, and a disagreement between them is a vulnerability. [Post 04](mcp-004) shows the refusal on the wire.
 
 So what is left is an ordinary web service, and the work moves to configuration and secrets, two behaviors of the software development kit (SDK) that a container triggers, health checks, caching, tracing, logging, and cost, in that order.
 
 ## 2. Containerizing, configuration, and secrets
 
-The container lives in [code/21-deploy/](../../code/21-deploy/) and adds two files, a `Dockerfile` and a `compose.yaml`. There is no second copy of the server: the build context is [code/05-first-server/](../../code/05-first-server/) itself. That is the claim the post makes: a stateless server needs no deployment-shaped rewrite.
+The container lives in this post's project in the [code panel](codebox) and adds two files, a `Dockerfile` and a [`compose.yaml`](codebox). There is no second copy of the server: the build context is [post 05](mcp-005)'s project itself. That is the claim the post makes: a stateless server needs no deployment-shaped rewrite.
 
 The build has two stages. Stage one owns `uv` and the toolchain and resolves from the committed lockfile; stage two receives a virtual environment and nothing else. The Dockerfile, with its comments and blank lines removed:
 
@@ -85,7 +85,7 @@ Five decisions in there are worth naming.
 
 **The user has a fixed numeric id.** `USER 10001` rather than `USER mcp`, so an orchestrator enforcing a run-as-non-root policy can check the id without resolving a name through `/etc/passwd` inside the image.
 
-**`PYTHONUNBUFFERED=1` is about standard output.** In a container both streams are pipes, and Python buffers a piped standard output in blocks. `snippets/buffering.py` starts a child that prints one line, logs one line, and dies without flushing, as a killed process does:
+**`PYTHONUNBUFFERED=1` is about standard output.** In a container both streams are pipes, and Python buffers a piped standard output in blocks. [`buffering.py`](codebox) starts a child that prints one line, logs one line, and dies without flushing, as a killed process does:
 
 ```text
 == PYTHONUNBUFFERED unset (exit code 1) ==
@@ -110,11 +110,11 @@ Configuration should stay boring: read it from the environment at startup, fail 
 
 Running three replicas of the compose service is one flag:
 
-```bash
+```bash lesson
 docker compose up --build --scale system-info=3
 ```
 
-That publishes three containers on loopback ports 8000 to 8002. The compose file configures no balancer; the round robin in front is whatever the deployment already uses. `snippets/round_robin.py` reproduces the arrangement without a container: it starts the server twice, as `python -m system_info --http --port <free port>` (the container's command with a loopback bind), and sends each request to the next replica in turn. Ordinary requests do not notice:
+That publishes three containers on loopback ports 8000 to 8002. The compose file configures no balancer; the round robin in front is whatever the deployment already uses. [`round_robin.py`](codebox) reproduces the arrangement without a container: it starts the server twice, as `python -m system_info --http --port <free port>` (the container's command with a loopback bind), and sends each request to the next replica in turn. Ordinary requests do not notice:
 
 ```text
 server/discover                    -> A  HTTP 200  complete, revisions ['2026-07-28']
@@ -123,7 +123,7 @@ tools/call get_system_info         -> A  HTTP 200  complete, fields ['cpu_percen
 tools/call find_process            -> B  HTTP 200  complete, fields ['query', 'total_matches', 'returned']
 ```
 
-No reply carries an `Mcp-Session-Id`. Then the script calls `terminate_process`, the tool from [post 08](../08-elicitation-and-mrtr/index.md) that asks the user to confirm through MRTR, and answers "decline" so that nothing is terminated:
+No reply carries an `Mcp-Session-Id`. Then the script calls `terminate_process`, the tool from [post 08](mcp-008) that asks the user to confirm through MRTR, and answers "decline" so that nothing is terminated:
 
 ```text
 tools/call terminate_process       -> A  HTTP 200  input_required, asks ['system_info.interactive:_confirm_terminate'], requestState v1....
@@ -131,7 +131,7 @@ tools/call terminate_process       -> B  HTTP 400  error -32602 'Invalid or expi
 tools/call terminate_process       -> A  HTTP 200  complete: 'Not terminated. The user declined to confirm ending process <pid>.'
 ```
 
-The retry that reaches the other replica fails. The protocol is not at fault: the retry is self-contained, as SEP-2322 promises. The SDK seals the `requestState` it mints, and by default the key is generated inside each process at startup, so replica B cannot open what replica A sealed. Post 08 measures the same failure with three workers and gives the fix, one key of at least 32 random bytes on every replica. The first server reads it at startup from the file that `SYSTEM_INFO_REQUEST_STATE_KEY_FILE` names, in `code/05-first-server/src/system_info/request_state.py`; unset, the function returns `None` and the SDK keeps its per-process key. The last line of `app.py` passes the result:
+The retry that reaches the other replica fails. The protocol is not at fault: the retry is self-contained, as SEP-2322 promises. The SDK seals the `requestState` it mints, and by default the key is generated inside each process at startup, so replica B cannot open what replica A sealed. Post 08 measures the same failure with three workers and gives the fix, one key of at least 32 random bytes on every replica. The first server reads it at startup from the file that `SYSTEM_INFO_REQUEST_STATE_KEY_FILE` names, in [`request_state.py`](codebox); unset, the function returns `None` and the SDK keeps its per-process key. The last line of [`app.py`](codebox) passes the result:
 
 ```python
 mcp = MCPServer("system-info", request_state_security=request_state_security())
@@ -153,7 +153,7 @@ Old clients will still knock. The Streamable HTTP page says what a server suppor
 | `Last-Event-ID` | Ignore it; streams are not resumable |
 | HTTP `GET` or `DELETE` to the MCP endpoint | Respond `405 Method Not Allowed` |
 
-`snippets/edge_cases.py` sends a `GET` to the first server and gets `405 Method Not Allowed` with `allow: POST`.
+[`edge_cases.py`](codebox) sends a `GET` to the first server and gets `405 Method Not Allowed` with `allow: POST`.
 
 Dropping resumability has a consequence the changelog states outright: "A broken response stream loses the in-flight request; clients **MUST** re-issue it as a new request with a new request ID." Idempotency is the tool's problem: a tool that charges a card should take a caller-supplied key, because the same call may arrive twice.
 
@@ -161,7 +161,7 @@ Two details concern whoever owns the proxy. Servers **SHOULD** send `X-Accel-Buf
 
 ## 4. Two edge cases measured while writing this
 
-Both are printed by `snippets/edge_cases.py`, which builds the first server's HTTP application with `streamable_http_app()`, the call `mcp.run("streamable-http", host=...)` makes before starting uvicorn, and sends it requests in process over an Asynchronous Server Gateway Interface (ASGI) transport.
+Both are printed by [`edge_cases.py`](codebox), which builds the first server's HTTP application with `streamable_http_app()`, the call `mcp.run("streamable-http", host=...)` makes before starting uvicorn, and sends it requests in process over an Asynchronous Server Gateway Interface (ASGI) transport.
 
 **The trailing slash costs a round trip, or breaks the client.** The endpoint is `/mcp`. Add a slash and the server redirects rather than serves, because its router treats the two paths as different routes:
 
@@ -218,7 +218,7 @@ A request without `Origin` passes, because a client that is not a browser sends 
 
 ## 5. Health and readiness
 
-The protocol defines no health check, and it should not: liveness is a deployment concern. The SDK offers a route outside the protocol instead. `snippets/health_route.py` adds one to post 20's protected server from `code/20-auth/`:
+The protocol defines no health check, and it should not: liveness is a deployment concern. The SDK offers a route outside the protocol instead. [`health_route.py`](codebox) adds one to the protected server of [post 20](mcp-020)'s project:
 
 ```python
 @mcp.custom_route("/healthz", methods=["GET"])
@@ -237,7 +237,7 @@ That suits a liveness probe and nothing else, so only "the process is up" goes b
 
 Liveness and readiness are different questions, and conflating them causes restart loops. Liveness asks whether the process should be killed; readiness asks whether it should receive traffic. A server whose database is briefly unreachable is not dead, it is not ready, and restarting it will not help. Liveness gets a check that touches nothing external; readiness gets one that touches the dependency the server cannot serve without.
 
-The container in [code/21-deploy/](../../code/21-deploy/) has no health route because the server it wraps defines none, so its `HEALTHCHECK` opens a socket to port 8000 and closes it. That proves only that something is listening, and says so.
+The container in this post's project in the [code panel](codebox) has no health route because the server it wraps defines none, so its `HEALTHCHECK` opens a socket to port 8000 and closes it. That proves only that something is listening, and says so.
 
 ## 6. Caching list results
 
@@ -250,7 +250,7 @@ export interface CacheableResult extends Result {
 }
 ```
 
-The Caching page says servers **MUST** include them on results with `resultType: "complete"` from exactly six methods: `server/discover`, `tools/list`, `prompts/list`, `resources/list`, `resources/templates/list`, and `resources/read`. `tools/call`, `prompts/get`, and `completion/complete` carry neither. `snippets/list_caching.py` reads them off the first server, which sets no hints:
+The [Caching page](https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/caching) says servers **MUST** include them on results with `resultType: "complete"` from exactly six methods: `server/discover`, `tools/list`, `prompts/list`, `resources/list`, `resources/templates/list`, and `resources/read`. `tools/call`, `prompts/get`, and `completion/complete` carry neither. [`list_caching.py`](codebox) reads them off the first server, which sets no hints:
 
 ```text
 server/discover              ttlMs=0         cacheScope=private
@@ -302,15 +302,15 @@ Six of the ten reserved `_meta` keys in MCP carry a reverse-domain prefix, `io.m
 
 | Key | Format | Carried on |
 |---|---|---|
-| `traceparent` | W3C Trace Context | any message |
+| `traceparent` | [W3C Trace Context](https://www.w3.org/TR/trace-context/) | any message |
 | `tracestate` | W3C Trace Context | any message |
-| `baggage` | W3C Baggage | any message |
+| `baggage` | [W3C Baggage](https://www.w3.org/TR/baggage/) | any message |
 
 The Base protocol page explains the exception in one line: "This exception exists to maintain compatibility with existing implementations and OpenTelemetry semantic conventions for MCP." A prefixed spelling such as `io.modelcontextprotocol/traceparent` is a key no instrumentation library reads.
 
 The `traceparent` value has four dash-separated parts: the version, a 32-character trace identifier, a 16-character parent span identifier, and flags. The trace identifier is the same across every hop; the parent span identifier changes at each one. That is what lets one waterfall show the host's turn, the server's handling, and the backend call underneath.
 
-`mcp==2.3.0` does the propagation itself: its server opens a span for every message, parented on the `traceparent` in that message's `_meta`, and its client writes `traceparent`, and `baggage` when there is any, into the requests it sends over a transport (section 12 shows the in-memory client sending none). With no tracer provider installed both are silent. The root environment has the OpenTelemetry API but no exporter, so `snippets/trace_meta.py` installs a minimal provider that records spans, with seeded identifiers so every run prints the same values, and adds in its own process one middleware that prints the trace keys each request arrived with and opens a span standing in for a tool's backend call. The SDK's client, over HTTP, inside a span for the host's turn, with one baggage entry:
+`mcp==2.3.0` does the propagation itself: its server opens a span for every message, parented on the `traceparent` in that message's `_meta`, and its client writes `traceparent`, and `baggage` when there is any, into the requests it sends over a transport (section 12 shows the in-memory client sending none). With no tracer provider installed both are silent. The root environment has the OpenTelemetry API but no exporter, so [`trace_meta.py`](codebox) installs a minimal provider that records spans, with seeded identifiers so every run prints the same values, and adds in its own process one middleware that prints the trace keys each request arrived with and opens a span standing in for a tool's backend call. The SDK's client, over HTTP, inside a span for the host's turn, with one baggage entry:
 
 ```text
   server received tools/call, trace keys in _meta: {'traceparent': '00-eeca8c285efcea76039d74ed00d0722d-25199d6011bb55f8-01', 'baggage': 'tenant=acme'}
@@ -334,7 +334,7 @@ Protocol logging is deprecated as of 2026-07-28 (SEP-2577), and the deprecated f
 
 What survives is narrow. A server may only emit `notifications/message` for a request whose `_meta` carried `io.modelcontextprotocol/logLevel`, and if the key is absent the server **MUST NOT** emit any. Both carry deprecation markers: the protocol log channel is something to meet in older code, not something to build on.
 
-So the server writes structured lines to standard error and the platform collects them. The first server already does the important half, in [code/05-first-server/src/system_info/app.py](../../code/05-first-server/src/system_info/app.py):
+So the server writes structured lines to standard error and the platform collects them. The first server already does the important half, in [`app.py`](codebox):
 
 ```python
 logging.basicConfig(
@@ -344,7 +344,7 @@ logging.basicConfig(
 )
 ```
 
-Under stdio, standard output is the protocol channel, and [post 04](../04-transports/index.md) shows what a stray line there does to a JSON-RPC frame. Configuring the root logger onto standard error at import time keeps every library that logs through the standard module off that channel. Over HTTP the stakes are lower, and one logging setup then works on both transports.
+Under stdio, standard output is the protocol channel, and [post 04](mcp-004) shows what a stray line there does to a JSON-RPC frame. Configuring the root logger onto standard error at import time keeps every library that logs through the standard module off that channel. Over HTTP the stakes are lower, and one logging setup then works on both transports.
 
 Two fields make those lines worth collecting. Log the trace identifier from `traceparent`, so a log line and a span can be joined. Log `Mcp-Method` and `Mcp-Name`, because "a request failed" is useless and "`tools/call` of `run_query` failed" is a bug report.
 
@@ -354,7 +354,7 @@ A remote MCP server is a public interface driven by a model, and its traffic is 
 
 Limit in the layer that already sees the request. Thanks to SEP-2243 the gateway can read `Mcp-Method` and `Mcp-Name` without touching the body, so per-tool limits need no application-aware proxy. `tools/call` on an expensive tool gets a different budget from `tools/list`, and discovery a generous one, because `server/discover` and the list methods are cacheable and a well-behaved client does not ask often.
 
-The SDK enforces one limit of its own: `snippets/edge_cases.py` sends a 5 mebibyte (MiB) body and gets `413 Content Too Large` with `Request body too large`, because the default ceiling is 4 MiB. A gateway in front can refuse earlier and cheaper.
+The SDK enforces one limit of its own: [`edge_cases.py`](codebox) sends a 5 mebibyte (MiB) body and gets `413 Content Too Large` with `Request body too large`, because the default ceiling is 4 MiB. A gateway in front can refuse earlier and cheaper.
 
 Two protocol-shaped notes. An over-limit response is an HTTP concern, not a JSON-RPC one. The specification reserves `-32020` to `-32099` for codes it defines and forbids emitting any other code from that range, and the Base protocol page says new codes for purposes it does not define **SHOULD** sit outside the JSON-RPC reserved range (`-32768` to `-32000`) altogether. And a tool that fails because of a limit the server imposed is an execution error rather than a protocol error: a result with `isError: true` and a message the model can act on, which the SDK produces when the tool raises `ToolError`.
 
@@ -366,9 +366,9 @@ Two protocol-shaped notes. An over-limit response is an HTTP concern, not a JSON
 
 The instinct is to look at compute, because that line item carries the server's name. Nothing in this series measures it against the other three, and there are reasons to look elsewhere first.
 
-**Every tool description is billed on every turn.** A host sends the model the tool catalog with each request, so a three-hundred-word description on a tool the model never picks is a tax paid continuously; that is an argument about money for the schema discipline of [post 06](../06-tools-in-depth/index.md).
+**Every tool description is billed on every turn.** A host sends the model the tool catalog with each request, so a three-hundred-word description on a tool the model never picks is a tax paid continuously; that is an argument about money for the schema discipline of [post 06](mcp-006).
 
-**Every tool result is billed at whatever size it was returned.** [Post 17](../17-research-browser/index.md) is about this lever: a resource link the host can choose to follow costs almost nothing, and the same content inlined costs its full length every turn it stays in context.
+**Every tool result is billed at whatever size it was returned.** [post 17](mcp-017) is about this lever: a resource link the host can choose to follow costs almost nothing, and the same content inlined costs its full length every turn it stays in context.
 
 **Caching moves work off both.** A `tools/list` with a sensible `ttlMs` and a `"public"` scope stops a shared gateway asking again, and it stabilizes the bytes the host sends the model, which matters for prompt caching: a catalog that is byte-for-byte identical between turns can be cached by the model provider, and one that reorders itself cannot.
 
@@ -380,31 +380,29 @@ The token counts the host reports, next to the span durations of section 7, give
 
 The container needs Docker; nothing in this post's scripts does. From the repository root:
 
-```bash
-docker build -f code/21-deploy/Dockerfile -t mcp-system-info:0.2.0 code/05-first-server
+```bash lesson
+docker build -f posts/21-deploying/snippets/project/deploy/Dockerfile -t mcp-system-info:0.2.0 posts/05-first-server/snippets/project/first-server
 docker run --rm -p 127.0.0.1:8000:8000 mcp-system-info:0.2.0
 ```
 
-or, inside `code/21-deploy/`, after writing `request_state.key` as the first comment of `compose.yaml` shows, `docker compose up --build`, with `--scale system-info=3` for three replicas. The lab is to run two replicas behind a round-robin proxy and repeat section 3: the stateless calls succeed on either replica, and so does the confirmation retry of `terminate_process`, because compose mounts that key file into every replica. Neither the build nor the lab was run for this post, because the machine it was written on has no container runtime; every result quoted above comes from the scripts below, which run the same server without one.
+or, inside the deploy project's directory, after writing `request_state.key` as the first comment of [`compose.yaml`](codebox) shows, `docker compose up --build`, with `--scale system-info=3` for three replicas. The lab is to run two replicas behind a round-robin proxy and repeat section 3: the stateless calls succeed on either replica, and so does the confirmation retry of `terminate_process`, because compose mounts that key file into every replica. Neither the build nor the lab was run for this post, because the machine it was written on has no container runtime; every result quoted above comes from the scripts below, which run the same server without one.
 
-Six scripts under `snippets/` produce everything quoted above. Each runs from the series root with no arguments in a few seconds under the root environment (`mcp[cli]==2.3.0`); `round_robin.py` twice starts two servers on free loopback ports and stops them, and the others open no port:
+Six scripts under `snippets/` produce everything quoted above. Each runs with no arguments in a few seconds in an environment that pins `mcp[cli]==2.3.0`; [`round_robin.py`](codebox) twice starts two servers on free loopback ports and stops them, and the others open no port:
 
-```bash
-uv run python posts/21-deploying/snippets/buffering.py     # section 2: what PYTHONUNBUFFERED=1 changes in a pipe
-uv run python posts/21-deploying/snippets/round_robin.py   # section 3: two replicas, the confirmation retry without and with a shared key
-uv run python posts/21-deploying/snippets/edge_cases.py    # sections 3, 4, 9 and 12: redirect, Origin, 405, 413, SSE headers, a probe without _meta
-uv run python posts/21-deploying/snippets/health_route.py  # section 5: a custom route on a protected server
-uv run python posts/21-deploying/snippets/list_caching.py  # section 6: ttlMs and cacheScope, by default and with a hint
-uv run python posts/21-deploying/snippets/trace_meta.py    # section 7: trace keys in _meta, from host to backend
-```
+- [`buffering.py`](codebox): section 2: what PYTHONUNBUFFERED=1 changes in a pipe.
+- [`round_robin.py`](codebox): section 3: two replicas, the confirmation retry without and with a shared key.
+- [`edge_cases.py`](codebox): sections 3, 4, 9 and 12: redirect, Origin, 405, 413, SSE headers, a probe without _meta.
+- [`health_route.py`](codebox): section 5: a custom route on a protected server.
+- [`list_caching.py`](codebox): section 6: ttlMs and cacheScope, by default and with a hint.
+- [`trace_meta.py`](codebox): section 7: trace keys in _meta, from host to backend.
 
-The server's own suite covers the key file: `uv run --extra dev pytest` inside `code/05-first-server/` reports 22 passed.
+The server's own suite covers the key file; its 22 tests pass.
 
 ## 12. What can go wrong?
 
 **A confirmation that works on a laptop and fails behind the balancer.** With one process every MRTR retry returns to the process that sealed the state. Behind a balancer it does not, and without the shared key the retry fails with `HTTP 400  error -32602 'Invalid or expired requestState'` while every other call works. A restart does the same to a single replica without the key, because its new key cannot open state sealed before. The fix is the same key file on every replica (section 3); a replica whose file is missing or empty refuses to start.
 
-**A hand-written probe that leaves out `_meta`.** Debugging a deployed server with `curl` and a minimal body earns a `400` before any tool runs. `snippets/edge_cases.py` sends `tools/list` with empty `params`:
+**A hand-written probe that leaves out `_meta`.** Debugging a deployed server with `curl` and a minimal body earns a `400` before any tool runs. [`edge_cases.py`](codebox) sends `tools/list` with empty `params`:
 
 ```text
 HTTP 400  code -32602
@@ -413,7 +411,7 @@ message: params._meta must be an object carrying the required 'io.modelcontextpr
 
 Those two keys are the only required ones; `io.modelcontextprotocol/clientInfo` is a **SHOULD** in the specification, and `mcp==2.3.0` serves a request without it.
 
-**A tracing test that passes in memory and proves nothing.** `snippets/trace_meta.py` repeats the call through the in-memory `Client(mcp)` that the project's tests use, and the server prints `trace keys in _meta: none` for every request. The spans still nest, because client and server share one process and its context, so the test looks right while nothing crossed the wire. A test of propagation has to run over a real transport, as the HTTP case does.
+**A tracing test that passes in memory and proves nothing.** [`trace_meta.py`](codebox) repeats the call through the in-memory `Client(mcp)` that the project's tests use, and the server prints `trace keys in _meta: none` for every request. The spans still nest, because client and server share one process and its context, so the test looks right while nothing crossed the wire. A test of propagation has to run over a real transport, as the HTTP case does.
 
 ## Common pitfalls
 
@@ -425,20 +423,18 @@ Those two keys are the only required ones; `io.modelcontextprotocol/clientInfo` 
 
 ## Further reading
 
-- Specification, *"Transports: Streamable HTTP"*, revision 2026-07-28. The routing headers, the `Origin` rule, `X-Accel-Buffering`, and an older client's habits (sections 1, 3 and 4). <https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http>
-- Specification, *"Caching"*, revision 2026-07-28. `ttlMs`, `cacheScope`, and the six methods (section 6). <https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/caching>
-- Specification, *"Base protocol"*, revision 2026-07-28. The reserved `_meta` keys, the trace-context exception, and the error-code ranges (sections 7 and 9). <https://modelcontextprotocol.io/specification/2026-07-28/basic>
-- Specification, deprecated features registry, revision 2026-07-28. Logging and its replacement (section 8). <https://modelcontextprotocol.io/specification/2026-07-28/deprecated>
-- Model Context Protocol, *"The 2026-07-28 MCP Specification Release Candidate"* (2026). The round-robin sentence of section 1.
+- Specification, [*"Transports: Streamable HTTP"*](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http), revision 2026-07-28. The routing headers, the `Origin` rule, `X-Accel-Buffering`, and an older client's habits (sections 1, 3 and 4).
+- Specification, [*"Caching"*](https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/caching), revision 2026-07-28. `ttlMs`, `cacheScope`, and the six methods (section 6).
+- Specification, [*"Base protocol"*](https://modelcontextprotocol.io/specification/2026-07-28/basic), revision 2026-07-28. The reserved `_meta` keys, the trace-context exception, and the error-code ranges (sections 7 and 9).
+- Specification, [deprecated features registry](https://modelcontextprotocol.io/specification/2026-07-28/deprecated), revision 2026-07-28. Logging and its replacement (section 8).
+- Model Context Protocol, [*"The 2026-07-28 MCP Specification Release Candidate"*](https://blog.modelcontextprotocol.io/posts/2026-07-28-release-candidate/) (2026). The round-robin sentence of section 1.
 - SEP-2567 (*Sessionless MCP*), SEP-2575 (*Stateless MCP*), SEP-2322 (MRTR), SEP-2243 (routing headers), SEP-2549 (`CacheableResult`), SEP-414 (trace context in `_meta`), SEP-2577 (deprecate roots, sampling, and logging).
-- W3C, *Trace Context* and *Baggage*; OpenTelemetry Python documentation.
+- W3C, [*Trace Context*](https://www.w3.org/TR/trace-context/) and [*Baggage*](https://www.w3.org/TR/baggage/); [OpenTelemetry Python documentation](https://opentelemetry.io/docs/languages/python/).
 - `uv` documentation, for the lockfile and `uv sync --frozen`.
-- MCP Python SDK, release 2.3.0. <https://github.com/modelcontextprotocol/python-sdk>
-- [code/21-deploy/](../../code/21-deploy/) and [code/05-first-server/](../../code/05-first-server/). The container and the server it runs.
-
-Full citations are in [REFERENCES.md](../../REFERENCES.md).
+- [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk), release 2.3.0.
+- This post's project and [post 05](mcp-005)'s, in the [code panel](codebox): The container and the server it runs.
 
 ## What to read next
 
-- **[Post 22 - Publishing: the registry, server.json, and MCPB bundles](../22-publishing/index.md):** now that the server runs somewhere, make it something a stranger can install.
-- **[Post 08 - Elicitation and MRTR: asking the user mid-call](../08-elicitation-and-mrtr/index.md):** the `requestState` seal behind section 3's failed retry, and the key policy that makes it work across replicas.
+- **[Post 22 - Publishing: the registry, server.json, and MCPB bundles](mcp-022):** now that the server runs somewhere, make it something a stranger can install.
+- **[Post 08 - Elicitation and MRTR: asking the user mid-call](mcp-008):** the `requestState` seal behind section 3's failed retry, and the key policy that makes it work across replicas.

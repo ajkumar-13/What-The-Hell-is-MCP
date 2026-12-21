@@ -1,13 +1,13 @@
 # Bring the containerized system-information server up on this machine.
 #
-#   cd code/21-deploy
+#   cd posts/21-deploying/snippets/project/deploy
 #   python -c "import secrets; print(secrets.token_hex(32))" > request_state.key
 #   docker compose up --build
 #
 # The second line writes the one secret every replica shares (see `secrets:`
 # below). Generate it once and keep it out of version control.
 #
-# The build context is ../05-first-server, so this file and the Dockerfile next
+# The build context is post 05's project, ../../../../05-first-server/snippets/project/first-server, so this file and the Dockerfile next
 # to it are the only two artifacts post 21 adds to that project.
 
 name: mcp-21-deploy
@@ -15,8 +15,8 @@ name: mcp-21-deploy
 services:
   system-info:
     build:
-      context: ../05-first-server
-      dockerfile: ../21-deploy/Dockerfile
+      context: ../../../../05-first-server/snippets/project/first-server
+      dockerfile: ../../../../21-deploying/snippets/project/deploy/Dockerfile
     image: mcp-system-info:0.2.0
 
     # Published on loopback only. The server inside the container binds

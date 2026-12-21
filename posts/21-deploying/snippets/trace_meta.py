@@ -1,8 +1,5 @@
 """Post 21, section 7: trace context in `_meta`, measured on the first server.
 
-Run from the series root:
-    uv run python posts/21-deploying/snippets/trace_meta.py
-
 `mcp==2.3.0` ships OpenTelemetry instrumentation: its server opens a span for
 every message it receives, parented on the `traceparent` in that message's
 `_meta`, and its client writes `traceparent` into the requests it sends over a
@@ -15,7 +12,7 @@ from a seeded generator so every run prints the same values.
 It also appends one middleware to the server in this process that prints the
 tracing keys each request's `_meta` arrived with and, for `tools/call`, opens
 one span standing in for the backend call a tool body would make. Nothing in
-code/05-first-server is changed on disk.
+posts/05-first-server/snippets/project/first-server is changed on disk.
 
 Four cases: a hand-written HTTP request carrying the Base protocol page's
 example trace keys; the same request with none; the SDK's own client over
@@ -31,9 +28,9 @@ import random
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "code" / "05-first-server" / "src"))
+sys.path.insert(0, str(ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"))
 
 import httpx2  # noqa: E402
 from opentelemetry import baggage, context, trace  # noqa: E402

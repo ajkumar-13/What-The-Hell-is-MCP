@@ -1,9 +1,6 @@
 """Post 21, section 6: the caching fields on the wire, and how a server sets them.
 
-Run from the series root:
-    uv run python posts/21-deploying/snippets/list_caching.py
-
-First the unchanged server in code/05-first-server/src, which sets no caching
+First the unchanged server in posts/05-first-server/snippets/project/first-server/src, which sets no caching
 hints: what `server/discover`, `tools/list` and `tools/call` carry. Then a
 small `catalog` server built here with one hint for `tools/list`, and its
 `tools/list` result as it crosses the wire. Then the two values the hint's
@@ -19,9 +16,9 @@ import logging
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "code" / "05-first-server" / "src"))
+sys.path.insert(0, str(ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"))
 
 import httpx2  # noqa: E402
 from mcp.server import CacheHint  # noqa: E402
@@ -70,7 +67,7 @@ async def against(server: MCPServer):
 
 
 async def main() -> None:
-    print("== code/05-first-server, no hints set ==")
+    print("== the post 05 server, no hints set ==")
     lifespan, http = await against(mcp)
     try:
         for i, (method, params) in enumerate([

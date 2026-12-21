@@ -1,9 +1,6 @@
 """Post 21, sections 3, 4, 9 and 12: the two edge cases, measured on the first server.
 
-Run from the series root:
-    uv run python posts/21-deploying/snippets/edge_cases.py
-
-Imports the unchanged server in code/05-first-server/src and builds its
+Imports the unchanged server in posts/05-first-server/snippets/project/first-server/src and builds its
 Streamable HTTP application with `streamable_http_app()`, the call that
 `mcp.run("streamable-http", host=...)` makes before handing the application to
 uvicorn. Every request goes to that application in process over an ASGI
@@ -27,9 +24,9 @@ import logging
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "code" / "05-first-server" / "src"))
+sys.path.insert(0, str(ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"))
 
 import httpx2  # noqa: E402
 from mcp import Client  # noqa: E402

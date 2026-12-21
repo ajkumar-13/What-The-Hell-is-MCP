@@ -1,11 +1,8 @@
 """Post 21, section 2: what PYTHONUNBUFFERED=1 changes in a container.
 
-Run from the series root:
-    uv run python posts/21-deploying/snippets/buffering.py
-
 In a container both standard streams are pipes, not a terminal. This script
 starts a child Python with its streams piped, twice: without PYTHONUNBUFFERED
-and with PYTHONUNBUFFERED=1, the setting the Dockerfile in code/21-deploy
+and with PYTHONUNBUFFERED=1, the setting the Dockerfile in posts/21-deploying/snippets/project/deploy
 uses. The child reports how each stream is buffered, writes one line to
 standard output with print() and one to standard error through logging, then
 dies with os._exit(1), which skips every flush the way a killed process does.

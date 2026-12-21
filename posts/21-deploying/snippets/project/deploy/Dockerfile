@@ -1,8 +1,8 @@
-# A container for the system-information server in code/05-first-server.
+# A container for the system-information server, post 05's project.
 #
 # The build context is that project, not this directory:
 #
-#   docker build -f code/21-deploy/Dockerfile -t mcp-system-info:0.2.0 code/05-first-server
+#   docker build -f posts/21-deploying/snippets/project/deploy/Dockerfile -t mcp-system-info:0.2.0 posts/05-first-server/snippets/project/first-server
 #
 # Two stages. The build stage owns uv and the toolchain; the runtime stage owns
 # a virtual environment and nothing else. Neither uv nor a compiler survives
@@ -12,7 +12,7 @@
 # Stage 1: resolve and install dependencies from the committed lockfile.
 # ---------------------------------------------------------------------------
 # Pinned to a Debian release, not to the floating `python:3.12-slim` tag. The
-# stronger form is a digest pin; see README.md for the one command that turns
+# stronger form is a digest pin; post 21 gives the one command that turns
 # this line into one.
 FROM python:3.12-slim-bookworm AS build
 
@@ -69,5 +69,5 @@ HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
 # only auto-arms DNS-rebinding protection when the bind address is loopback, so
 # Host and Origin validation are OFF here. Terminate TLS and validate Origin in front of
 # this container, or pass TransportSecuritySettings in the server. See
-# README.md and post 21.
+# post 21.
 CMD ["python", "-m", "system_info", "--http", "--host", "0.0.0.0", "--port", "8000"]

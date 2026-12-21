@@ -24,3 +24,4 @@ outcomes:
   - id: o5
     text: "Reproduce the trailing-slash redirect and the `Origin` check that a `0.0.0.0` bind switches off, and close both."
 recommended: [mcp-003, mcp-020]
+code_from: [mcp-005]

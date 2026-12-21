@@ -1,9 +1,6 @@
 """Post 21, section 3: two replicas of the first server behind a round robin.
 
-Run from the series root:
-    uv run python posts/21-deploying/snippets/round_robin.py
-
-Starts the server in code/05-first-server twice, as
+Starts the server in posts/05-first-server/snippets/project/first-server twice, as
 `python -m system_info --http --port <free port>` on 127.0.0.1, which is the
 container's command with a loopback bind. A round-robin choice in this script
 stands in for the load balancer: each request goes to the next replica in turn.
@@ -35,7 +32,7 @@ from pathlib import Path
 import httpx
 
 ROOT = Path(__file__).resolve().parents[3]
-SRC = ROOT / "code" / "05-first-server" / "src"
+SRC = ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"
 REVISION = "2026-07-28"
 KEY_FILE_VARIABLE = "SYSTEM_INFO_REQUEST_STATE_KEY_FILE"
 
@@ -163,7 +160,7 @@ def confirmation_round(send, back_to_a: bool) -> None:
 
 
 def main() -> None:
-    print("two replicas of code/05-first-server, each started as: python -m system_info --http --port <free port>")
+    print("two replicas of the post 05 server, each started as: python -m system_info --http --port <free port>")
     print()
     with httpx.Client(timeout=30.0) as http:
         print(f"== run 1: {KEY_FILE_VARIABLE} unset, so each replica generates its own key ==")
