@@ -3,14 +3,12 @@
 Speaks protocol revision 2026-07-28 over Streamable HTTP using nothing but an
 HTTP client. Sends server/discover, then tools/list, and prints both.
 
-From the series root, with no argument, it starts the post 05 server
-(code/05-first-server) on 127.0.0.1 and a free port, queries it, and stops it:
+With no argument, it starts the post 05 server
+(posts/05-first-server/snippets/project/first-server) on 127.0.0.1 and a free port, queries it, and stops it.
 
-    uv run python posts/03-wire-protocol/snippets/raw_discover.py
-
-Given a URL, it queries a server that is already running instead:
-
-    uv run python posts/03-wire-protocol/snippets/raw_discover.py http://127.0.0.1:8000/mcp
+Arguments:
+    (none)                     start the post 05 server, query it, stop it
+    http://127.0.0.1:8000/mcp  query a server that is already running there instead
 
 The root pyproject.toml pins httpx below 1.0 (`httpx<1`); this file is written
 against the 0.x API, so keep the upper bound if you copy it elsewhere.
@@ -34,7 +32,7 @@ import httpx
 
 PROTOCOL_VERSION = "2026-07-28"
 SERIES_ROOT = Path(__file__).resolve().parents[3]
-FIRST_SERVER_SRC = SERIES_ROOT / "code" / "05-first-server" / "src"
+FIRST_SERVER_SRC = SERIES_ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"
 
 
 def build(request_id: int, method: str, params: dict | None = None) -> dict:
@@ -175,7 +173,7 @@ def main() -> None:
     if len(sys.argv) > 1:
         discover_and_list(sys.argv[1])
         return
-    print("(no URL given: starting code/05-first-server on 127.0.0.1 for this run)", file=sys.stderr)
+    print("(no URL given: starting posts/05-first-server/snippets/project/first-server on 127.0.0.1 for this run)", file=sys.stderr)
     with local_server() as url:
         discover_and_list(url)
 

@@ -1,10 +1,8 @@
 """Send the requests a hand-written client gets wrong, and print what comes back.
 
-Starts the post 05 server (code/05-first-server) on 127.0.0.1 and a free port,
+Starts the post 05 server (posts/05-first-server/snippets/project/first-server) on 127.0.0.1 and a free port,
 sends one broken request per case, prints the HTTP status and the JSON-RPC
-error or tool result, and stops the server. From the series root:
-
-    uv run python posts/03-wire-protocol/snippets/what_can_go_wrong.py
+error or tool result, and stops the server.
 
 Every request is built exactly as raw_discover.py builds it and then broken in
 one way only, so each case differs from a working request by one change.

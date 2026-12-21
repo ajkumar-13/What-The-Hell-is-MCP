@@ -2,7 +2,7 @@
 
 > **TL;DR.** Every message in the Model Context Protocol (MCP) is a JSON-RPC 2.0 object (JavaScript Object Notation, remote procedure call), and since revision 2026-07-28 every request carries in its `_meta` everything the server needs to answer it: the revision, the client's capabilities, and who is asking. Nothing is negotiated up front and nothing is remembered afterwards, which is what lets an MCP server sit behind a plain round-robin load balancer like any other web service. This post reads the format field by field, from the envelope through `server/discover`, `_meta`, and `resultType`, and runs a client built from nothing but `httpx`, a Hypertext Transfer Protocol (HTTP) client, against a real server. It ends on the two kinds of failure, of which only one is a JSON-RPC error.
 >
-> **Prerequisites:** [Post 02](../02-architecture/index.md).
+> **Prerequisites:** [Post 02 - The architecture: hosts, clients, and servers](mcp-002).
 > **Safe to skip?** Skip it if the reader can already write a `tools/call` request with both required `_meta` keys by hand, read a `server/discover` result, and say which failures travel as a JSON-RPC `error` and which as a result with `isError: true`.
 >
 > **After reading, you will be able to:**
@@ -30,11 +30,11 @@ Revision 2026-07-28 deleted all of it. It removed the handshake (Specification E
 
 The hero diagram is that rule drawn out: one request carrying its own revision, its own capability declaration, and its own idea of who is calling. Reading the message is enough to know everything the server knows.
 
-That has a pleasant consequence for a reader, which is that the protocol is now learnable by inspection, and a more serious one for an operator, which [post 02](../02-architecture/index.md) hinted at and section 7 makes concrete: any request can be answered by any copy of the server. The sections follow the order in which the wire format is met: the envelope, then discovery, then the metadata, then a full exchange, then the awkward parts, and finally a client written by hand.
+That has a pleasant consequence for a reader, which is that the protocol is now learnable by inspection, and a more serious one for an operator, which [post 02](mcp-002) hinted at and section 7 makes concrete: any request can be answered by any copy of the server. The sections follow the order in which the wire format is met: the envelope, then discovery, then the metadata, then a full exchange, then the awkward parts, and finally a client written by hand.
 
 ## 2. JSON-RPC 2.0 in ten minutes
 
-JSON-RPC 2.0 is a convention for calling a procedure inside another process by sending it one object encoded in JavaScript Object Notation (JSON) and getting one object back. RPC stands for remote procedure call. It is deliberately tiny: it fixes the shape of the messages and says nothing at all about how the bytes travel. Pipes, sockets, and HTTP requests are all fine, which is why the same message format works over both MCP transports in [post 04](../04-transports/index.md).
+JSON-RPC 2.0 is a convention for calling a procedure inside another process by sending it one object encoded in JavaScript Object Notation (JSON) and getting one object back. RPC stands for remote procedure call. It is deliberately tiny: it fixes the shape of the messages and says nothing at all about how the bytes travel. Pipes, sockets, and HTTP requests are all fine, which is why the same message format works over both MCP transports in [post 04](mcp-004).
 
 There are exactly four message shapes, and together they are all of MCP's framing.
 
@@ -68,7 +68,7 @@ In this revision, requests travel one way only. The specification's patterns ove
 
 It repeats the request's `id`, and it carries a `result`. The `result` may follow any JSON object structure, with one MCP-specific requirement: it **must** include a `resultType`. Section 5 is about that field.
 
-**An error response** is an unsuccessful answer. This one is in the form the specification's Tools page prints for a tool name the server does not have:
+**An error response** is an unsuccessful answer. This one is in the form the specification's [Tools page](https://modelcontextprotocol.io/specification/2026-07-28/server/tools) prints for a tool name the server does not have:
 
 ```json
 {
@@ -112,7 +112,7 @@ That is the whole envelope. The core protocol defines ten client requests inside
 | `completion/complete` | Argument autocompletion |
 | `subscriptions/listen` | A stream of change notifications |
 
-Everything else on an MCP connection is a notification, a result, or an error. [Post 06](../06-tools-in-depth/index.md), [post 07](../07-resources-and-prompts/index.md), and [post 09](../09-tasks/index.md) fill in what each method carries.
+Everything else on an MCP connection is a notification, a result, or an error. [Post 06](mcp-006), [post 07](mcp-007), and [post 09](mcp-009) fill in what each method carries.
 
 ## 3. `server/discover`, and what replaced negotiation
 
@@ -203,7 +203,7 @@ The client **should** pick a mutually supported revision from `data.supported` a
 
 The specification also names three eras, and the vocabulary is worth having. A **modern** implementation carries revision, identity, and capabilities as per-request metadata, which means 2026-07-28 and later. A **legacy** implementation establishes a session with a handshake, which means 2025-11-25 and earlier. A **dual-era** implementation supports both. Era is a property of the server, not of a request, and clients **should** cache the answer for the lifetime of the server process or origin.
 
-That caching matters because probing is awkward. A modern client talking to a legacy server does not get a clean rejection: the server may reject, may stay silent, or may quietly process an era-ambiguous method under legacy rules. The recommended probe on the stdio transport is to send `server/discover` first, then read the outcome three ways. A `DiscoverResult` means modern. A recognizable modern JSON-RPC error also means modern, so the client retries with a listed revision and does **not** fall back. Anything else, including a timeout, means legacy. The specification adds one warning that is easy to get wrong: the fallback **must not** be keyed to one specific error code. [Post 04](../04-transports/index.md) returns to probing for the era.
+That caching matters because probing is awkward. A modern client talking to a legacy server does not get a clean rejection: the server may reject, may stay silent, or may quietly process an era-ambiguous method under legacy rules. The recommended probe on the stdio transport is to send `server/discover` first, then read the outcome three ways. A `DiscoverResult` means modern. A recognizable modern JSON-RPC error also means modern, so the client retries with a listed revision and does **not** fall back. Anything else, including a timeout, means legacy. The specification adds one warning that is easy to get wrong: the fallback **must not** be keyed to one specific error code. [Post 04](mcp-004) returns to probing for the era.
 
 ## 4. The `_meta` contract, key by key
 
@@ -236,7 +236,7 @@ The client sets every key in the table that lives on a request; the server sets 
 
 **`progressToken` opts a request into progress notifications** bearing that token, on that request's response stream only.
 
-**`traceparent`, `tracestate`, and `baggage` are the specification's named exception to the prefix rule.** With `progressToken`, they are the only reserved keys without one, and they are unprefixed on purpose, so that MCP trace context matches World Wide Web Consortium (W3C) Trace Context and existing OpenTelemetry conventions. [Post 21](../21-deploying/index.md) wires them into a real trace.
+**`traceparent`, `tracestate`, and `baggage` are the specification's named exception to the prefix rule.** With `progressToken`, they are the only reserved keys without one, and they are unprefixed on purpose, so that MCP trace context matches World Wide Web Consortium (W3C) Trace Context and existing OpenTelemetry conventions. [Post 21](mcp-021) wires them into a real trace.
 
 Here is a `tools/call` with every request-side key present at once. The specification never prints them together, so this message is composed from the individual field definitions, but every name, every casing, and every value shape follows the schema.
 
@@ -293,13 +293,13 @@ Two values are defined by the core protocol.
 
 `"complete"` means the request finished and the result holds the final content. This is almost every result there is: a `ListToolsResult`, a `DiscoverResult`, a `CallToolResult` that ran to the end.
 
-`"input_required"` means the server cannot finish without something only the client can supply, so it answers with a partial result instead of a final one. The body is an `InputRequiredResult`, and it is the foundation of Multi Round-Trip Requests (MRTR), which is how a server asks the user a question now that it cannot call the client. [Post 08](../08-elicitation-and-mrtr/index.md) is entirely about that loop. For this post, one property matters: the original request is **over**. The server answered it. Anything the client does next is a brand new request with a new id.
+`"input_required"` means the server cannot finish without something only the client can supply, so it answers with a partial result instead of a final one. The body is an `InputRequiredResult`, and it is the foundation of Multi Round-Trip Requests (MRTR), which is how a server asks the user a question now that it cannot call the client. [Post 08](mcp-008) is entirely about that loop. For this post, one property matters: the original request is **over**. The server answered it. Anything the client does next is a brand new request with a new id.
 
 Only three methods may ever answer `input_required`: `tools/call`, `resources/read`, and `prompts/get`. Servers **must not** send an `InputRequiredResult` on any other request, and the schema enforces it by typing only those three response wrappers as a union.
 
 Four rules govern the field, and the last one is the useful one.
 
-- Extensions **may** add values. The tasks extension adds `"task"`, which [post 09](../09-tasks/index.md) covers.
+- Extensions **may** add values. The tasks extension adds `"task"`, which [post 09](mcp-009) covers.
 - The set of values a client accepts is the core set plus the values of extensions it has advertised in its capabilities.
 - A `resultType` the client does not recognize **must** be treated as invalid.
 - An **absent** `resultType` **must** be treated as `"complete"`, for compatibility with servers implementing earlier revisions.
@@ -455,7 +455,7 @@ Mcp-Name: get_weather
 
 `tools/call` is not cacheable, so there is no `ttlMs` and no `cacheScope` here. The text block duplicates the structured content as serialized JSON, which the specification recommends for compatibility with clients that do not read `structuredContent`.
 
-Six messages, three backends, and not one of them depended on which machine answered the last one. Had the server needed a value it did not have, step 6 would have carried `resultType: "input_required"` instead, request `2` would still have been finished and closed, and the client would have come back with a new request bearing a new id. That is [post 08](../08-elicitation-and-mrtr/index.md).
+Six messages, three backends, and not one of them depended on which machine answered the last one. Had the server needed a value it did not have, step 6 would have carried `resultType: "input_required"` instead, request `2` would still have been finished and closed, and the client would have come back with a new request bearing a new id. That is [post 08](mcp-008).
 
 ## 7. What statelessness costs, and the handle that pays it back
 
@@ -490,7 +490,7 @@ The model is what carries `basket_id` forward, which is worth sitting with for a
 3. **Lifetime.** The lifetime belongs in the creating tool's *description*, in words, for example "baskets expire after 24 hours of inactivity". The description is the only place the model can read it.
 4. **Expiry.** When a handle has gone, the server returns a tool execution error rather than a protocol error, so the model can recover by creating a new one. Section 8 explains the difference.
 
-There is a second cross-call carrier, `requestState`, which a server mints when it answers `input_required` and the client echoes back verbatim on the retry. It is opaque to the client in exactly the same way, and it travels through untrusted hands, so the specification requires servers to treat it as attacker-controlled input and, when it influences authorization, resource access, or business logic, to protect its integrity, for example with a hash-based message authentication code (HMAC) or authenticated encryption, and to reject state that fails verification. [Post 08](../08-elicitation-and-mrtr/index.md) has the details.
+There is a second cross-call carrier, `requestState`, which a server mints when it answers `input_required` and the client echoes back verbatim on the retry. It is opaque to the client in exactly the same way, and it travels through untrusted hands, so the specification requires servers to treat it as attacker-controlled input and, when it influences authorization, resource access, or business logic, to protect its integrity, for example with a hash-based message authentication code (HMAC) or authenticated encryption, and to reject state that fails verification. [Post 08](mcp-008) has the details.
 
 What comes back in return is the diagram below. Three identical replicas, no affinity, no shared session store to keep in sync, and a failed replica costs one retry instead of a whole conversation.
 
@@ -550,7 +550,7 @@ The boundary between the two is narrower than it looks, because "invalid input" 
 
 ## 9. Make it run: doing it by hand with `httpx`
 
-None of the above needs an SDK. The script [snippets/raw_discover.py](snippets/raw_discover.py) speaks the protocol with `httpx`, a plain HTTP client, and nothing else. Its core is the function that builds every request:
+None of the above needs an SDK. The script [`raw_discover.py`](codebox) speaks the protocol with `httpx`, a plain HTTP client, and nothing else. Its core is the function that builds every request:
 
 ```python
 def build(request_id: int, method: str, params: dict | None = None) -> dict:
@@ -566,17 +566,11 @@ def build(request_id: int, method: str, params: dict | None = None) -> dict:
     return {"jsonrpc": "2.0", "id": request_id, "method": method, "params": body}
 ```
 
-The full file adds the four headers every POST carries (`Content-Type`, `Accept`, `MCP-Protocol-Version`, `Mcp-Method`, plus `Mcp-Name` on a `tools/call`), a reader that copes with either a single JSON reply or a Server-Sent Events (SSE) stream, and a `main` that sends `server/discover` and then `tools/list` and prints both results. Both scripts run from the series root, whose `pyproject.toml` pins `mcp[cli]==2.3.0` and `httpx<1`:
+The full file adds the four headers every POST carries (`Content-Type`, `Accept`, `MCP-Protocol-Version`, `Mcp-Method`, plus `Mcp-Name` on a `tools/call`), a reader that copes with either a single JSON reply or a Server-Sent Events (SSE) stream, and a `main` that sends `server/discover` and then `tools/list` and prints both results. Both scripts, [`raw_discover.py`](codebox) and [`what_can_go_wrong.py`](codebox), are in the code panel, in an environment that pins `mcp[cli]==2.3.0` and `httpx<1`.
 
-```text
-uv run python posts/03-wire-protocol/snippets/raw_discover.py
-uv run python posts/03-wire-protocol/snippets/raw_discover.py http://127.0.0.1:8000/mcp
-uv run python posts/03-wire-protocol/snippets/what_can_go_wrong.py
-```
+With no argument, [`raw_discover.py`](codebox) starts the server built in [post 05](mcp-005) over Streamable HTTP on 127.0.0.1 and a free port, queries it, and stops it again; the run takes a few seconds. Given a URL, it queries a server that is already running instead, such as that project started with its `--http` flag. [`what_can_go_wrong.py`](codebox) sends the broken requests of section 10. The upper bound on `httpx` is deliberate: the script is written against the 0.x interface, and the pin keeps a future major release from changing it underneath.
 
-With no argument, `raw_discover.py` starts the server built in [post 05](../05-first-server/index.md), from [code/05-first-server/](../../code/05-first-server/), over Streamable HTTP on 127.0.0.1 and a free port, queries it, and stops it again; the run takes a few seconds. Given a URL, it queries a server that is already running instead, such as the same project started with `uv run python -m system_info --http` inside its directory. The third command sends the broken requests of section 10. The upper bound on `httpx` is deliberate: the script is written against the 0.x interface, and the pin keeps a future major release from changing it underneath.
-
-Against the post 05 server, `raw_discover.py` prints this:
+Against the post 05 server, [`raw_discover.py`](codebox) prints this:
 
 ```text
 server        system-info, version ""
@@ -593,7 +587,7 @@ _meta         183 bytes on every request
   watch_cpu                required: nothing
 ```
 
-Five things in that output are worth pausing on. The revision on the `versions` line is the one this series targets, and it was read rather than negotiated. The capability list came from `server/discover` rather than from a handshake. The two `cacheable` lines are the `ttlMs` and `cacheScope` pair that `server/discover` and `tools/list`, two of the six cacheable methods, must carry; a `ttlMs` of `0` means the result is stale at once, so this server declines to be cached. The `_meta` line is the per-request cost of section 7. And `terminate_process` requires only `pid`, even though the tool cannot run without a human approving it, because the approval is not something the caller supplies; [post 08](../08-elicitation-and-mrtr/index.md) explains why.
+Five things in that output are worth pausing on. The revision on the `versions` line is the one this series targets, and it was read rather than negotiated. The capability list came from `server/discover` rather than from a handshake. The two `cacheable` lines are the `ttlMs` and `cacheScope` pair that `server/discover` and `tools/list`, two of the six cacheable methods, must carry; a `ttlMs` of `0` means the result is stale at once, so this server declines to be cached. The `_meta` line is the per-request cost of section 7. And `terminate_process` requires only `pid`, even though the tool cannot run without a human approving it, because the approval is not something the caller supplies; [post 08](mcp-008) explains why.
 
 The first two lines are about identity. The `serverInfo` line says where the script found the server's self-description: in each result's `_meta` under `io.modelcontextprotocol/serverInfo`, on `tools/list` as well as on `server/discover`, which is where the specification puts it. The script's `server_info` function also looks for a top-level `serverInfo` field and names that place if the field turns up there, so a server that misplaces it is reported as such rather than as having none. The empty version is the project's doing: `app.py` constructs `MCPServer("system-info")` with no version argument, so the server reports an empty string, and the `0.2.0` in the project's `pyproject.toml` never reaches the wire. A server that wants `serverInfo` to mean anything in a log passes a version explicitly.
 
@@ -601,7 +595,7 @@ The client half of the file, `build`, `headers`, `read_result`, `call`, and `ser
 
 ## 10. What can go wrong?
 
-Every case below is triggered on purpose by `snippets/what_can_go_wrong.py` against the same post 05 server, and each request differs from a working one by one change. The script prints the HTTP status, then either the JSON-RPC error or, for a result, the first line of the tool's text or the number of tools listed.
+Every case below is triggered on purpose by [`what_can_go_wrong.py`](codebox) against the same post 05 server, and each request differs from a working one by one change. The script prints the HTTP status, then either the JSON-RPC error or, for a result, the first line of the tool's text or the number of tools listed.
 
 **The `_meta` keys are left out**, for example because a request was copied from a feature page that abbreviated them. The server refuses before it looks at the method, and its message names the two keys it requires:
 
@@ -676,11 +670,9 @@ The script's last case sends the same `tools/list` with nothing missing, and its
 - SEP-2575, *Stateless MCP*, and SEP-2567, *Sessionless MCP*. The reasoning behind removing the handshake and the session, including the load-balancing argument.
 - SEP-1303, *Input validation errors as tool execution errors*. Why a wrong argument value is reported in the result, as section 8 says.
 - JSON-RPC 2.0 specification. The base standard MCP profiles.
-- MCP Python SDK, release 2.3.0. The server behind every transcript in sections 9 and 10, driving [code/05-first-server/](../../code/05-first-server/).
-
-Full citations are in [REFERENCES.md](../../REFERENCES.md).
+- MCP Python SDK, release 2.3.0. The server behind every transcript in sections 9 and 10, driving [post 05](mcp-005)'s project.
 
 ## What to read next
 
-- **[Post 04 - Transports: stdio and Streamable HTTP](../04-transports/index.md):** the same messages and the two ways they physically travel, including every header this post deferred.
-- **[Post 08 - Elicitation and MRTR: asking the user mid-call](../08-elicitation-and-mrtr/index.md):** what `resultType: "input_required"` actually does, and how a server asks a question when it cannot call anybody.
+- **[Post 04 - Transports: stdio and Streamable HTTP](mcp-004):** the same messages and the two ways they physically travel, including every header this post deferred.
+- **[Post 08 - Elicitation and MRTR: asking the user mid-call](mcp-008):** what `resultType: "input_required"` actually does, and how a server asks a question when it cannot call anybody.
