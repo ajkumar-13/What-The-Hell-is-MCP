@@ -1,9 +1,6 @@
 """Post 16, section 8: blast-radius limits, checked before anyone is asked.
 
-Run from the series root:
-    uv run python posts/16-devops-remediation/snippets/guards.py
-
-Imports the package under code/15-devops-responder/src with the fake cluster of
+Imports the package under posts/15-devops-responder/snippets/project/devops-responder/src with the fake cluster of
 tests/conftest.py installed, and calls the writing tools over in-memory
 clients whose user always approves. Prints the class chain of PolicyError; for
 each refused call, what the model reads, how many questions the user was shown,
@@ -22,9 +19,9 @@ import sys
 from pathlib import Path
 from typing import Annotated
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-PROJECT = ROOT / "code" / "15-devops-responder"
+PROJECT = ROOT / "posts" / "15-devops-responder" / "snippets" / "project" / "devops-responder"
 
 sys.path[:0] = [str(PROJECT / "src"), str(PROJECT / "tests")]
 

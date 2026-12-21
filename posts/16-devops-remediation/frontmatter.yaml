@@ -22,3 +22,4 @@ outcomes:
   - id: o4
     text: "Put blast-radius limits where they fire before a human is asked."
 recommended: [mcp-009]
+code_from: [mcp-015]

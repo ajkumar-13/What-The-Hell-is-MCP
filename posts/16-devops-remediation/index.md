@@ -1,8 +1,8 @@
 # 16 - Project 2: Safe remediation with approval
 
-> **TL;DR.** A Model Context Protocol (MCP) tool that changes a cluster is defensible only when a human has seen the exact change first, and "exact" has to be provable rather than promised. This post adds three writing tools to the Kubernetes first responder of [post 15](../15-devops-responder/index.md), each gated by an elicitation whose question is a pure function of the tool's arguments, so what was approved and what is reported are the same text by construction. Two rollback failures get the most attention, because neither raises an error: a rollback that restores only container images, and a revision lookup that rolls one deployment back onto another deployment's pod template. Every result, question, patch and refusal below is printed by a script in `snippets/` against the project's fake cluster under `mcp==2.3.0`, or by the project's own test suite.
+> **TL;DR.** A Model Context Protocol (MCP) tool that changes a cluster is defensible only when a human has seen the exact change first, and "exact" has to be provable rather than promised. This post adds three writing tools to the Kubernetes first responder of [post 15](mcp-015), each gated by an elicitation whose question is a pure function of the tool's arguments, so what was approved and what is reported are the same text by construction. Two rollback failures get the most attention, because neither raises an error: a rollback that restores only container images, and a revision lookup that rolls one deployment back onto another deployment's pod template. Every result, question, patch and refusal below is printed by a script in `snippets/` against the project's fake cluster under `mcp==2.3.0`, or by the project's own test suite.
 >
-> **Prerequisites:** [Post 15](../15-devops-responder/index.md), [Post 08](../08-elicitation-and-mrtr/index.md).
+> **Prerequisites:** [Post 15 - Project 2: A DevOps first responder](mcp-015), [Post 08 - Elicitation and MRTR: asking the user mid-call](mcp-008).
 > **Safe to skip?** Skip it if the reader can already hide an approval from a tool's published schema with a resolved parameter, keep a rollback from restoring only images or another deployment's template, and place a limit where it refuses before anyone is asked.
 >
 > **After reading, you will be able to:**
@@ -20,7 +20,7 @@
 
 ## 1. The question: how does a tool that changes a cluster prove a human saw the change first?
 
-[Post 15](../15-devops-responder/index.md) built the reading half of this server: eight tools that list, describe, read logs, and diagnose, seven of them in modules that physically cannot write. This post adds the other half, and it is deliberately small:
+[Post 15](mcp-015) built the reading half of this server: eight tools that list, describe, read logs, and diagnose, seven of them in modules that physically cannot write. This post adds the other half, and it is deliberately small:
 
 | Tool | What it does | Reversible? |
 |---|---|---|
@@ -32,11 +32,11 @@ Three, and no more. The test for whether a remediation belongs on this list is n
 
 A promise is a docstring that says "asks before acting"; a proof is a property of the published schema, of the question text, and of the order in which checks run, each of which a test can hold in place. The sections that follow build those three proofs, then the two places where a rollback goes wrong without any error at all.
 
-The project is [code/15-devops-responder/](../../code/15-devops-responder/), the same directory as post 15, and every path below that starts with `src/` or `tests/` is relative to it. Everything in this post lives in [src/k8s_responder/remediate.py](../../code/15-devops-responder/src/k8s_responder/remediate.py), the only module in the package with a `delete_` or `patch_` call; `get_rollout_history`, the read-only tool post 15 listed, sits there too because its only use is choosing a rollback target. Delete the import of `remediate` from `__init__.py` and the writing capability is gone from the process, which is a stronger guarantee than any runtime flag.
+The project is [post 15](mcp-015)'s project, the same directory as post 15, and every path below that starts with `src/` or `tests/` is relative to it. Everything in this post lives in [`remediate.py`](codebox), the only module in the package with a `delete_` or `patch_` call; `get_rollout_history`, the read-only tool post 15 listed, sits there too because its only use is choosing a rollback target. Delete the import of `remediate` from `__init__.py` and the writing capability is gone from the process, which is a stronger guarantee than any runtime flag.
 
 ## 2. What "approval" cannot mean
 
-The obvious design is a parameter. `snippets/approval_wire.py` publishes it on a throwaway server:
+The obvious design is a parameter. [`approval_wire.py`](codebox) publishes it on a throwaway server:
 
 ```python
 @naive.tool()
@@ -53,13 +53,13 @@ restart_pod          properties=['pod_name', 'approved'] required=['pod_name', '
 
 `approved` is in the published input schema, which is part of the tool definition the model reads, which means the model fills it in. That is a field whose only purpose is to be set to `true` by the thing being gated.
 
-The annotation route is no better. Every writing tool here carries `destructive_hint=True`, and it is worth being exact about what that buys, because it is tempting to read it as the thing that triggers a host's approval dialog. It is not. The specification's Tools page prints this note on `ToolAnnotations`:
+The annotation route is no better. Every writing tool here carries `destructive_hint=True`, and it is worth being exact about what that buys, because it is tempting to read it as the thing that triggers a host's approval dialog. It is not. The specification's [Tools page](https://modelcontextprotocol.io/specification/2026-07-28/server/tools) prints this note on `ToolAnnotations`:
 
 > NOTE: all properties in `ToolAnnotations` are **hints**. They are not guaranteed to provide a faithful description of tool behavior (including descriptive properties like `title`). Clients should never make tool use decisions based on `ToolAnnotations` received from untrusted servers.
 
 The same page says clients **must** consider annotations untrusted unless they come from trusted servers. Whether to ask the user before a tool call is the host's decision, under that page's rule that clients should prompt for confirmation on sensitive operations, and a host may prompt on `destructiveHint`, on everything, or on nothing. A safety property cannot rest on a flag the other side is told to distrust.
 
-What works is the mechanism of [post 08](../08-elicitation-and-mrtr/index.md): the server answers the tool call with a question instead of a result, and does not act until the client comes back with an answer. Revision 2026-07-28 has no server-to-client request channel, so the server cannot call out and block. It returns `resultType: "input_required"`, the original request ends, and the client retries the same call with `inputResponses` attached. That pattern is Multi Round-Trip Requests (MRTR).
+What works is the mechanism of [post 08](mcp-008): the server answers the tool call with a question instead of a result, and does not act until the client comes back with an answer. Revision 2026-07-28 has no server-to-client request channel, so the server cannot call out and block. It returns `resultType: "input_required"`, the original request ends, and the client retries the same call with `inputResponses` attached. That pattern is Multi Round-Trip Requests (MRTR).
 
 The same script calls `scale_deployment` with a client whose user approves, over the software development kit's (SDK's) in-memory stream transport with a tap on both streams, and prints the JavaScript Object Notation Remote Procedure Call (JSON-RPC) messages of both legs. Leg one is the model's call, `id` `2` (the client's `server/discover` took `1`), with the two arguments and a `_meta` whose `io.modelcontextprotocol/clientCapabilities` declares `"elicitation": {"form": {}, "url": {}}`. Its answer is not a result; it is a question. The script cuts the question text, which section 3 prints whole, and the sealed `requestState`, which is different on every run:
 
@@ -140,7 +140,7 @@ Note where those two fields sit: inside `params`, as siblings of `name` and `arg
 
 The key in `inputRequests`, `k8s_responder.remediate:confirm_scale`, is derived from the resolver's `module:qualname`, which is stable across worker processes. That is what makes this work on a stateless Hypertext Transfer Protocol (HTTP) deployment where the retry lands on a different machine, as long as every worker can unseal the state (section 12).
 
-None of that appears in the tool body. In the SDK the approval is a parameter the model cannot see, declared in `src/k8s_responder/remediate.py`:
+None of that appears in the tool body. In the SDK the approval is a parameter the model cannot see, declared in [`remediate.py`](codebox):
 
 ```python
 @mcp.tool(title="Scale a deployment", annotations=SCALING)
@@ -152,7 +152,7 @@ async def scale_deployment(
 ) -> ScaleResult:
 ```
 
-`Resolve` strips `approval` from the published schema and fills it in by asking. `snippets/approval_wire.py` prints what `tools/list` publishes for the three writing tools:
+`Resolve` strips `approval` from the published schema and fills it in by asking. [`approval_wire.py`](codebox) prints what `tools/list` publishes for the three writing tools:
 
 ```
 restart_pod          properties=['pod_name', 'namespace'] required=['pod_name']
@@ -163,7 +163,7 @@ rollback_deployment  properties=['deployment_name', 'namespace', 'revision'] req
                      readOnly=False destructive=True idempotent=False openWorld=False
 ```
 
-The security property is measured rather than asserted, in `test_the_approval_parameter_is_hidden_from_the_model` of `tests/test_server.py`, which goes on to check `rollback_deployment` the same way:
+The security property is measured rather than asserted, in `test_the_approval_parameter_is_hidden_from_the_model` of [`test_server.py`](codebox), which goes on to check `rollback_deployment` the same way:
 
 ```python
     async with Client(mcp) as c:
@@ -184,7 +184,7 @@ The equality is deliberate. `assert "approval" not in props` would pass forever 
 
 ## 3. The preview, and why it must be a pure function
 
-A confirmation dialog that says "Are you sure?" is theater. The question has to name the operation, the target, the exact application programming interface (API) call, whether it can be undone, and how far it reaches. That is a `ChangePreview`, in `src/k8s_responder/remediate.py`:
+A confirmation dialog that says "Are you sure?" is theater. The question has to name the operation, the target, the exact application programming interface (API) call, whether it can be undone, and how far it reaches. That is a `ChangePreview`, in [`remediate.py`](codebox):
 
 ```python
 @dataclass
@@ -204,7 +204,7 @@ class ChangePreview:
     blast_radius: str
 ```
 
-`as_question()` renders it, and `snippets/preview_answers.py` prints the question the server asks for `scale_deployment("checkout", 5)`:
+`as_question()` renders it, and [`preview_answers.py`](codebox) prints the question the server asks for `scale_deployment("checkout", 5)`:
 
 ```
 Approve this change to the cluster?
@@ -226,7 +226,7 @@ stable  resolver runs=2 questions shown=1 distinct=1 ended: 'scaled to 5'
 
 Two runs, one question: the first round renders the question and asks, the second renders it again, finds the digest matches the answer that came back, and lets the tool run. Put anything live in the message, a timestamp, or a replica count read from a cluster that moves between rounds, and the second rendering differs, the answer looks stale, and the server asks again; section 12 prints how that call ends. So the preview describes the **intended** change, which is knowable from the arguments, and the **observed** before and after state is read in the tool body and returned in the result. Those are two different jobs and they belong in two different places.
 
-Two tests hold that shape in place. `test_the_question_is_asked_once_and_shows_the_whole_preview` counts the questions, because one question means the digest matched. The other calls the tool, changes the cluster underneath, calls it again with identical arguments, and asserts the two questions are byte-identical, in `tests/test_server.py`:
+Two tests hold that shape in place. `test_the_question_is_asked_once_and_shows_the_whole_preview` counts the questions, because one question means the digest matched. The other calls the tool, changes the cluster underneath, calls it again with identical arguments, and asserts the two questions are byte-identical, in [`test_server.py`](codebox):
 
 ```python
 async def test_the_same_arguments_render_the_same_question(fake):
@@ -249,7 +249,7 @@ The script repeats it and prints `questions byte-identical: True`. If anybody ev
 
 **The same object comes back in the result.** `ScaleResult`, `RestartResult`, and `RollbackResult` all carry a `preview` field, populated from the same function call that built the question. So the model can report what was approved without paraphrasing it, and a refused change still returns its preview, so the model can explain what would have happened: the script declines a scale to 6 and the result's `preview.change` is `"set spec.replicas to 6"`.
 
-**Three actions, four paths.** The Elicitation page gives a response three actions: `accept`, the user submitted the form; `decline`, the user explicitly refused; `cancel`, the user dismissed it without choosing. Accept means the form came back, not that the user said yes: a checkbox left unchecked arrives as an accept with `approve: false`. The project keeps all four paths apart, in `src/k8s_responder/remediate.py`:
+**Three actions, four paths.** The [Elicitation page](https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation) gives a response three actions: `accept`, the user submitted the form; `decline`, the user explicitly refused; `cancel`, the user dismissed it without choosing. Accept means the form came back, not that the user said yes: a checkbox left unchecked arrives as an accept with `approve: false`. The project keeps all four paths apart, in [`remediate.py`](codebox):
 
 ```python
 def _refusal(approval: ElicitationResult[Approval], what: str) -> str | None:
@@ -263,7 +263,7 @@ def _refusal(approval: ElicitationResult[Approval], what: str) -> str | None:
     return None
 ```
 
-`snippets/preview_answers.py` gives each answer to `scale_deployment("checkout", 6)`:
+[`preview_answers.py`](codebox) gives each answer to `scale_deployment("checkout", 6)`:
 
 ```
 decline                    asked=1 isError=false approved=false applied=false writes=[]
@@ -282,7 +282,7 @@ The specification does not say what a server must *return* after a decline or a 
 
 Kubernetes has no restart verb for a pod. Deleting one that a controller owns is the restart: the ReplicaSet notices the shortfall and creates a replacement, with a new name and a new Internet Protocol (IP) address.
 
-That last clause is the whole reason this tool has a refusal in it. If the pod has **no** controlling owner, deleting it is not a restart; it is a removal, and nothing recreates it. The human approved a restart, and doing something strictly more destructive than the thing they were shown is not covered by that approval, so the tool stops. `snippets/restart_scale.py` approves a restart of the fixture's `orphan-pod`:
+That last clause is the whole reason this tool has a refusal in it. If the pod has **no** controlling owner, deleting it is not a restart; it is a removal, and nothing recreates it. The human approved a restart, and doing something strictly more destructive than the thing they were shown is not covered by that approval, so the tool stops. [`restart_scale.py`](codebox) approves a restart of the fixture's `orphan-pod`:
 
 ```json
 {
@@ -297,7 +297,7 @@ That last clause is the whole reason this tool has a refusal in it. If the pod h
 
 Note `approved: true, applied: false`. Those are two different facts and the result keeps them apart: the human said yes, and the server declined anyway. The script prints `writes: []` after it.
 
-The other habit worth copying is that the tool reads the pod back rather than assuming the delete worked. Kubernetes accepting a delete means the object is marked for deletion, not that it is gone. The read-back in `src/k8s_responder/remediate.py`:
+The other habit worth copying is that the tool reads the pod back rather than assuming the delete worked. Kubernetes accepting a delete means the object is marked for deletion, not that it is gone. The read-back in [`remediate.py`](codebox):
 
 ```python
     try:
@@ -350,7 +350,7 @@ The no-op matters more than it looks: a tool that re-patches on every call write
 
 ## 6. Rollback: what goes back, and what does not
 
-A bad deploy usually changes several things at once: a new image, a new environment variable, a lower memory limit. The tempting rollback builds a patch containing only the container names and images. `snippets/rollback.py` writes it against the fixture, where `checkout` is at revision 3 and `target_rs` is the ReplicaSet of revision 2:
+A bad deploy usually changes several things at once: a new image, a new environment variable, a lower memory limit. The tempting rollback builds a patch containing only the container names and images. [`rollback.py`](codebox) writes it against the fixture, where `checkout` is at revision 3 and `target_rs` is the ReplicaSet of revision 2:
 
 ```python
     # An image-only "rollback". This is not a rollback.
@@ -373,7 +373,7 @@ That puts the old image back and leaves everything else exactly where the bad de
 
 *A rollback restores a pod template. Most of what a bad deploy touches is not in the pod template.*
 
-**The fix is to replace the whole template, with a JSON Patch.** A JSON Patch is a list of operations applied to a document. The Kubernetes page "Rolling Back a Deployment" says what a rollback means: only the Deployment's pod template is rolled back. kubectl's source, `pkg/polymorphichelpers/rollback.go`, shows what `kubectl rollout undo` sends: one JSON Patch with two `replace` operations, `/spec/template` with the target ReplicaSet's template and `/metadata/annotations` with that ReplicaSet's annotations. The project sends the same two, in `src/k8s_responder/remediate.py`:
+**The fix is to replace the whole template, with a JSON Patch.** A JSON Patch is a list of operations applied to a document. The Kubernetes page "Rolling Back a Deployment" says what a rollback means: only the Deployment's pod template is rolled back. kubectl's source, `pkg/polymorphichelpers/rollback.go`, shows what `kubectl rollout undo` sends: one JSON Patch with two `replace` operations, `/spec/template` with the target ReplicaSet's template and `/metadata/annotations` with that ReplicaSet's annotations. The project sends the same two, in [`remediate.py`](codebox):
 
 ```python
     patch = [
@@ -392,7 +392,7 @@ That puts the old image back and leaves everything else exactly where the bad de
 
 **A strategic merge patch is the wrong tool here, and the reason is subtle.** It is what `kubectl patch` sends unless told otherwise, and it merges lists by a key rather than replacing them. A container's `env` list is keyed by `name`, so an environment variable that exists in the current template and not in the target is kept rather than removed, and it survives the rollback, as the image-only merge above also shows. "Put it back the way it was" needs a replace of the whole subtree, and the content type is how the request says so.
 
-Here is the patch the fake API server received for an approved `rollback_deployment("checkout")`, as `snippets/rollback.py` prints it:
+Here is the patch the fake API server received for an approved `rollback_deployment("checkout")`, as [`rollback.py`](codebox) prints it:
 
 ```json
 [
@@ -440,7 +440,7 @@ Here is the patch the fake API server received for an approved `rollback_deploym
 ]
 ```
 
-The fixture's current revision has `FEATURE_NEW_CART=true` and a 256Mi memory limit. In the patch both are gone: the environment variable is absent, not merged, and the limit is back at 512Mi. The script compares the first operation's value with revision 2's ReplicaSet template and prints `restored template equals revision 2's, pod-template-hash aside: True`. `test_rollback_replaces_the_whole_pod_template` in `tests/test_server.py` asserts it directly:
+The fixture's current revision has `FEATURE_NEW_CART=true` and a 256Mi memory limit. In the patch both are gone: the environment variable is absent, not merged, and the limit is back at 512Mi. The script compares the first operation's value with revision 2's ReplicaSet template and prints `restored template equals revision 2's, pod-template-hash aside: True`. `test_rollback_replaces_the_whole_pod_template` in [`test_server.py`](codebox) asserts it directly:
 
 ```python
     # The environment variable the bad deploy introduced is gone, not merged.
@@ -474,7 +474,7 @@ The last list item deserves emphasis. A rollback is a Deployment-scoped operatio
 
 ## 7. The ReplicaSet ownership trap
 
-To roll back, the tool needs the previous revision, and a revision is a ReplicaSet. The obvious way to find them is the deployment's own label selector, as `fetch_owned_replica_sets` in `src/k8s_responder/remediate.py` starts:
+To roll back, the tool needs the previous revision, and a revision is a ReplicaSet. The obvious way to find them is the deployment's own label selector, as `fetch_owned_replica_sets` in [`remediate.py`](codebox) starts:
 
 ```python
     result = await call(
@@ -484,7 +484,7 @@ To roll back, the tool needs the previous revision, and a revision is a ReplicaS
     )
 ```
 
-**A label selector is not an ownership test.** That call returns every ReplicaSet in the namespace whose labels match, and two deployments routinely select the same labels: that is exactly what a canary or a blue/green deployment looks like. The fixture contains that situation on purpose. Alongside `checkout` at revision 3 there is a `checkout-canary` deployment that selects the same `app=checkout` labels, and `snippets/rollback.py` prints what the selector returns:
+**A label selector is not an ownership test.** That call returns every ReplicaSet in the namespace whose labels match, and two deployments routinely select the same labels: that is exactly what a canary or a blue/green deployment looks like. The fixture contains that situation on purpose. Alongside `checkout` at revision 3 there is a `checkout-canary` deployment that selects the same `app=checkout` labels, and [`rollback.py`](codebox) prints what the selector returns:
 
 ```
 label selector app=checkout returns: ['checkout-canary-2x (rev 2)', 'checkout-1a (rev 1)', 'checkout-2b (rev 2)', 'checkout-3c (rev 3)', 'checkout-canary-9z (rev 9)']
@@ -493,7 +493,7 @@ owned by checkout (controller uid):  ['checkout-1a (rev 1)', 'checkout-2b (rev 2
 
 The canary's revision-2 ReplicaSet is first in the list, ahead of `checkout`'s own revision 2, which is precisely the slot a label-only lookup picks as "the previous revision" of `checkout`. Rolling back to it is not a rollback; it is a cross-deployment overwrite that reports success.
 
-The fix is the controller owner reference, which Kubernetes sets on every ReplicaSet the Deployment controller creates, and which the "Owners and Dependents" page describes as the link from a dependent to its owner. The filter, in `src/k8s_responder/remediate.py`:
+The fix is the controller owner reference, which Kubernetes sets on every ReplicaSet the Deployment controller creates, and which the "Owners and Dependents" page describes as the link from a dependent to its owner. The filter, in [`remediate.py`](codebox):
 
 ```python
     owned = []
@@ -517,7 +517,7 @@ The fix is the controller owner reference, which Kubernetes sets on every Replic
 
 Matching on the unique identifier (`uid`) rather than the name matters because a uid identifies one object for its whole life, where a deleted deployment's name can be taken by a new one.
 
-This is not a theoretical concern, and the suite proves it. `snippets/ownership_mutant.py` runs the project's suite twice in one process, once as published and once with `owned_replica_sets()` replaced by a pass-through, which is what filtering by label alone amounts to:
+This is not a theoretical concern, and the suite proves it. [`ownership_mutant.py`](codebox) runs the project's suite twice in one process, once as published and once with `owned_replica_sets()` replaced by a pass-through, which is what filtering by label alone amounts to:
 
 ```
 == the suite as published: exit code 0 ==
@@ -538,7 +538,7 @@ E       AssertionError: assert ['registry.ex...canary:9.9.9'] == ['registry.ex..
 E         At index 0 diff: 'registry.example.com/canary:9.9.9' != 'registry.example.com/app:1.3.0'
 ```
 
-`snippets/rollback.py` makes the same substitution for one call and prints the result the model would have read:
+[`rollback.py`](codebox) makes the same substitution for one call and prints the result the model would have read:
 
 ```
 applied=true from_revision=3 to_revision=2 restored_images=['registry.example.com/canary:9.9.9']
@@ -560,7 +560,7 @@ Some changes should never reach a human at all. Asking somebody to approve a sca
 
 *A guard inside the tool body runs after the human. A guard inside the resolver runs instead of asking.*
 
-The guards live in the resolver, which the SDK runs before it renders the question, in `src/k8s_responder/remediate.py`:
+The guards live in the resolver, which the SDK runs before it renders the question, in [`remediate.py`](codebox):
 
 ```python
 def confirm_scale(
@@ -573,7 +573,7 @@ def confirm_scale(
     )
 ```
 
-A resolver that raises fails the call without ever producing an elicitation. `test_scaling_past_the_maximum_is_refused_without_asking_anyone` in `tests/test_server.py` asserts all three consequences at once: the call errors, the question list is empty, and the cluster was never touched.
+A resolver that raises fails the call without ever producing an elicitation. `test_scaling_past_the_maximum_is_refused_without_asking_anyone` in [`test_server.py`](codebox) asserts all three consequences at once: the call errors, the question list is empty, and the cluster was never touched.
 
 ```python
     seen: list[str] = []
@@ -588,7 +588,7 @@ A resolver that raises fails the call without ever producing an elicitation. `te
     assert fake.recorder.names() == []
 ```
 
-`seen == []` is the line that matters. The client in that test is one whose user always approves, and it never got the chance. `snippets/guards.py` makes the same call and prints what the model reads:
+`seen == []` is the line that matters. The client in that test is one whose user always approves, and it never got the chance. [`guards.py`](codebox) makes the same call and prints what the model reads:
 
 ```
 -- scale_deployment {'deployment_name': 'checkout', 'replicas': 500}
@@ -599,7 +599,7 @@ A resolver that raises fails the call without ever producing an elicitation. `te
    logged:  INFO Tool 'scale_deployment' failed: <the text above>
 ```
 
-The message reaches the model because of the guard's exception type. The guards raise `PolicyError`, and the script prints its class chain: `k8s_responder.cluster.PolicyError -> k8s_responder.cluster.ClusterError -> mcp.server.mcpserver.exceptions.ToolError`. Under `mcp==2.3.0` a `ToolError` raised in a tool, or in one of its resolvers, comes back as a result with `isError: true` whose text carries the message, and the server logs one line at INFO; any other exception is a crash, and the model reads only `Error executing tool <name>`. [Post 15](../15-devops-responder/index.md) printed that contrast for `ClusterError`. A refusal written for a model to act on is only useful if the model gets to read it.
+The message reaches the model because of the guard's exception type. The guards raise `PolicyError`, and the script prints its class chain: `k8s_responder.cluster.PolicyError -> k8s_responder.cluster.ClusterError -> mcp.server.mcpserver.exceptions.ToolError`. Under `mcp==2.3.0` a `ToolError` raised in a tool, or in one of its resolvers, comes back as a result with `isError: true` whose text carries the message, and the server logs one line at INFO; any other exception is a crash, and the model reads only `Error executing tool <name>`. [Post 15](mcp-015) printed that contrast for `ClusterError`. A refusal written for a model to act on is only useful if the model gets to read it.
 
 The protected-namespace guard has the same shape and the same placement, and every resolver calls it first, so all three writing tools refuse a protected namespace before asking. The script tries `restart_pod` and `rollback_deployment` in `kube-system`; both print `questions shown: 0` and `kubernetes calls: []`, with this text:
 
@@ -622,21 +622,21 @@ The model reads the same refusal either way. The difference is the one line `que
 
 The limits are read from the environment at import, `K8S_RESPONDER_MAX_REPLICAS` and `K8S_RESPONDER_PROTECTED_NAMESPACES`, and the entry point adds `--max-replicas` and `--protect` flags that override them. The configured maximum is enforced against whatever is in force: with it set to 2, a scale to 3 is refused with `The configured maximum is 2.` and, again, `questions shown: 0`.
 
-**These guards are convenience, not security.** They are a local policy in a process the model is talking to, and a bug in this file removes them. The control that actually matters is role-based access control (RBAC): the service account the server runs under. Grant `delete` on `pods` and `patch` on `deployments` and `deployments/scale` in the namespaces meant for remediation, and nowhere else. If the server's role cannot reach a namespace, no bug in this code can change anything there. [Post 19](../19-security/index.md) is the general argument.
+**These guards are convenience, not security.** They are a local policy in a process the model is talking to, and a bug in this file removes them. The control that actually matters is role-based access control (RBAC): the service account the server runs under. Grant `delete` on `pods` and `patch` on `deployments` and `deployments/scale` in the namespaces meant for remediation, and nowhere else. If the server's role cannot reach a namespace, no bug in this code can change anything there. [Post 19](mcp-019) is the general argument.
 
 ## 9. Long rollouts, and why the tasks extension is the wrong tool here
 
 A rollback call returns as soon as the patch is accepted. The rollout it starts takes as long as the deployment's strategy and the pods' readiness probes say it takes, which can be minutes.
 
-This server does not wait. `patch_namespaced_deployment` returns as soon as the API server has accepted the new spec, and the tool verifies what it can verify at that moment, which is that the object reads back with the images it just wrote. It then says so plainly, in the `outcome` `snippets/rollback.py` prints:
+This server does not wait. `patch_namespaced_deployment` returns as soon as the API server has accepted the new spec, and the tool verifies what it can verify at that moment, which is that the object reads back with the images it just wrote. It then says so plainly, in the `outcome` [`rollback.py`](codebox) prints:
 
 ```
 outcome: "Rolled 'checkout' back from revision 3 to 2 in namespace 'default', by replacing the entire pod template. Kubernetes now rolls the pods according to the deployment's strategy; call list_pods and list_deployments to watch it finish. Reason given: paged at 02:00"
 ```
 
-`list_deployments` from [post 15](../15-devops-responder/index.md) is the tool that answers "is it finished", by marking a deployment `degraded` when fewer replicas are ready than desired. Polling it is a short loop for the model and costs one API call per check.
+`list_deployments` from [post 15](mcp-015) is the tool that answers "is it finished", by marking a deployment `degraded` when fewer replicas are ready than desired. Polling it is a short loop for the model and costs one API call per check.
 
-The alternative is the tasks extension, `io.modelcontextprotocol/tasks`, covered in [post 09](../09-tasks/index.md), which turns "hold the connection open and hope" into an explicit, pollable lifecycle. It is the right answer when the *server* is doing long work and holds state the client cannot see. It is a poor fit here, because the server is not doing the work: Kubernetes is, and its progress is already readable through an ordinary tool by anyone with `get` on deployments. Wrapping a poll the client can do itself in a task adds a lifecycle to manage and takes nothing away.
+The alternative is the tasks extension, `io.modelcontextprotocol/tasks`, covered in [post 09](mcp-009), which turns "hold the connection open and hope" into an explicit, pollable lifecycle. It is the right answer when the *server* is doing long work and holds state the client cannot see. It is a poor fit here, because the server is not doing the work: Kubernetes is, and its progress is already readable through an ordinary tool by anyone with `get` on deployments. Wrapping a poll the client can do itself in a task adds a lifecycle to manage and takes nothing away.
 
 The honest caveat is that "verified" here means the spec was accepted, not that the fix worked. A rollback to a revision whose image also fails to pull reports a successful rollback and leaves the service exactly as broken. Verification of *effect* needs the reading tools and a wait, and no tool call can substitute for that.
 
@@ -650,15 +650,7 @@ The honest caveat is that "verified" here means the spec was accepted, not that 
 
 ## 11. Make it run: the suite and the scripts behind this post
 
-The project is the post's code, and its suite needs no cluster. From inside `code/15-devops-responder/`:
-
-```bash
-uv sync --extra dev                                 # once: the environment, with the test tools
-uv run --extra dev pytest                           # 78 passed, for both posts, no Kubernetes anywhere
-uv run python -m k8s_responder                      # stdio, what a desktop host spawns
-uv run python -m k8s_responder --max-replicas 5     # tighten the replica limit
-uv run python -m k8s_responder --protect prod,kube-system   # replace the protected list
-```
+The project is [post 15](mcp-015)'s, in the [code panel](codebox): 78 tests pass for both posts, with no Kubernetes anywhere; `--max-replicas` tightens the replica limit and `--protect` replaces the protected list.
 
 ```
 tests\test_diagnose.py ........................                          [ 30%]
@@ -668,20 +660,18 @@ tests\test_server.py ................................................... [ 96%]
 ============================= 78 passed in 1.87s ==============================
 ```
 
-Seventy-eight tests across posts 15 and 16, with no cluster; the count is the result, and the seconds vary by machine. The elicitation loop is exercised in full, because the human is an injectable callback: `answering()` in `tests/test_server.py` builds a `Client(mcp, elicitation_callback=...)` whose user always gives the same answer. One test worth copying outright, `test_every_write_tool_requires_an_answer_before_it_acts`, is parameterized over the set of writing tools and declines each one, then asserts that nothing was deleted or patched, so a fourth writing tool added next year cannot skip the gate.
+Seventy-eight tests across posts 15 and 16, with no cluster; the count is the result, and the seconds vary by machine. The elicitation loop is exercised in full, because the human is an injectable callback: `answering()` in [`test_server.py`](codebox) builds a `Client(mcp, elicitation_callback=...)` whose user always gives the same answer. One test worth copying outright, `test_every_write_tool_requires_an_answer_before_it_acts`, is parameterized over the set of writing tools and declines each one, then asserts that nothing was deleted or patched, so a fourth writing tool added next year cannot skip the gate.
 
-Six scripts under `snippets/` produce every result, transcript and error message quoted above. Each runs from the series root with no arguments, in a few seconds. The root environment pins `mcp[cli]==2.3.0` and the Kubernetes client, its `dev` extra provides the `pytest` that `ownership_mutant.py` drives, and each script imports the package and the fixture of `tests/conftest.py` from the project's `src/` and `tests/` directories. None needs a cluster, a host, or any network, and none changes a file under `code/`.
+Six scripts under `snippets/` produce every result, transcript and error message quoted above. Each runs with no arguments, in a few seconds. The environment pins `mcp[cli]==2.3.0` and the Kubernetes client, its `dev` extra provides the `pytest` that [`ownership_mutant.py`](codebox) drives, and each script imports the package and the fixture of `tests/conftest.py` from the project's `src/` and `tests/` directories. None needs a cluster, a host, or any network, and none changes a file of the project.
 
-```bash
-uv run python posts/16-devops-remediation/snippets/approval_wire.py      # sections 2 and 12: the schemas, both MRTR legs, -32021
-uv run python posts/16-devops-remediation/snippets/preview_answers.py    # sections 3 and 12: the question, four answers, resolver rounds
-uv run python posts/16-devops-remediation/snippets/restart_scale.py      # sections 4 and 5: refusals, read-backs, the no-op
-uv run python posts/16-devops-remediation/snippets/rollback.py           # sections 6, 7 and 9: the patch, the scope, ownership
-uv run python posts/16-devops-remediation/snippets/ownership_mutant.py   # section 7: the suite with the ownership filter removed
-uv run python posts/16-devops-remediation/snippets/guards.py             # sections 8 and 12: the guards, their placement, the limits
-```
+- [`approval_wire.py`](codebox): sections 2 and 12: the schemas, both MRTR legs, -32021.
+- [`preview_answers.py`](codebox): sections 3 and 12: the question, four answers, resolver rounds.
+- [`restart_scale.py`](codebox): sections 4 and 5: refusals, read-backs, the no-op.
+- [`rollback.py`](codebox): sections 6, 7 and 9: the patch, the scope, ownership.
+- [`ownership_mutant.py`](codebox): section 7: the suite with the ownership filter removed.
+- [`guards.py`](codebox): sections 8 and 12: the guards, their placement, the limits.
 
-`approval_wire.py` prints the versions it ran with: `mcp 2.3.0, kubernetes 36.0.3, Python 3.12.12`.
+[`approval_wire.py`](codebox) prints the versions it ran with: `mcp 2.3.0, kubernetes 36.0.3, Python 3.12.12`.
 
 Every transcript in this post comes from the fake cluster. To walk the same path on a real one, point a kubeconfig context at a local cluster, create a `checkout` deployment and a second deployment that selects the same labels, change the first one's image twice, then from a host connected to the server scale it through the approval, decline a second change, and roll it back; `get_rollout_history` and the pods' images show whether the rollback landed on `checkout`'s own pod template, and a scale past the maximum shows the refusal arriving with no question.
 
@@ -689,7 +679,7 @@ Every transcript in this post comes from the fake cluster. To walk the same path
 
 Four failures a first deployment of this server actually meets.
 
-**A client that never declared elicitation.** The resolver refuses to ask, because the MRTR page forbids an `inputRequests` entry for a capability the client did not declare, and the call fails before the tool body runs. `snippets/approval_wire.py` connects a client with no `elicitation_callback`:
+**A client that never declared elicitation.** The resolver refuses to ask, because the [MRTR page](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr) forbids an `inputRequests` entry for a capability the client did not declare, and the call fails before the tool body runs. [`approval_wire.py`](codebox) connects a client with no `elicitation_callback`:
 
 ```
 MCPError -32021: Client did not declare the form elicitation capability required by resolver 'k8s_responder.remediate:confirm_scale'
@@ -699,7 +689,7 @@ kubernetes calls: []
 
 That is `-32021` (`MISSING_REQUIRED_CLIENT_CAPABILITY`), a protocol error rather than an `isError` result, and to a user who sees only that the call failed it looks like a broken tool. Passing an `elicitation_callback` is what declares the capability; a test client built with `Client(mcp)` and nothing else hits the same error.
 
-**A question that changes between rounds.** `snippets/preview_answers.py` gives its throwaway server a second tool whose question carries a reading that moves every time the resolver runs, and a user who always approves:
+**A question that changes between rounds.** [`preview_answers.py`](codebox) gives its throwaway server a second tool whose question carries a reading that moves every time the resolver runs, and a user who always approves:
 
 ```
 live    resolver runs=11 questions shown=10 distinct=10 ended: InputRequiredRoundsExceededError: Server returned InputRequiredResult for more than 10 rounds; raise input_required_max_rounds on the Client, or use client.session.<method>(..., allow_input_required=True) to drive the loop manually.
@@ -707,7 +697,7 @@ live    resolver runs=11 questions shown=10 distinct=10 ended: InputRequiredRoun
 
 The user saw ten dialogs and said yes to every one, and nothing happened. The call ends only because the SDK's client stops after ten rounds, its default `input_required_max_rounds`. From the outside it looks as though the answers were ignored.
 
-**A protected list that replaces the default rather than extending it.** `K8S_RESPONDER_PROTECTED_NAMESPACES` and `--protect` set the whole list. `snippets/guards.py` sets the variable to protect one more namespace:
+**A protected list that replaces the default rather than extending it.** `K8S_RESPONDER_PROTECTED_NAMESPACES` and `--protect` set the whole list. [`guards.py`](codebox) sets the variable to protect one more namespace:
 
 ```
 K8S_RESPONDER_MAX_REPLICAS=50 K8S_RESPONDER_PROTECTED_NAMESPACES=payments gives
@@ -716,7 +706,7 @@ K8S_RESPONDER_MAX_REPLICAS=50 K8S_RESPONDER_PROTECTED_NAMESPACES=payments gives
 
 `kube-system` is no longer on it. An operator who meant to add `payments` has removed the three defaults; write them into the value too.
 
-**More than one worker with the SDK's default `requestState` key.** The state the client echoes is sealed by default under a process-local ephemeral key, which is correct for a single standard input and output (stdio) process and wrong behind a load balancer: a retry that reaches another worker, or a restarted one, cannot be unsealed and is refused. [Post 08](../08-elicitation-and-mrtr/index.md) measures that failure and its fix: pass `RequestStateSecurity(keys=[...])` with the same key of at least 32 bytes to every worker.
+**More than one worker with the SDK's default `requestState` key.** The state the client echoes is sealed by default under a process-local ephemeral key, which is correct for a single standard input and output (stdio) process and wrong behind a load balancer: a retry that reaches another worker, or a restarted one, cannot be unsealed and is refused. [Post 08](mcp-008) measures that failure and its fix: pass `RequestStateSecurity(keys=[...])` with the same key of at least 32 bytes to every worker.
 
 ## Common pitfalls
 
@@ -729,20 +719,18 @@ K8S_RESPONDER_MAX_REPLICAS=50 K8S_RESPONDER_PROTECTED_NAMESPACES=payments gives
 
 ## Further reading
 
-- Specification, *"Multi Round-Trip Requests"*, revision 2026-07-28. The `input_required` result, the retry with a different JSON-RPC id, and the rule against asking for a capability the client did not declare. <https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr>
-- Specification, *"Elicitation"*, revision 2026-07-28. Form mode, and the three actions this server branches on. <https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation>
-- Specification, *"Tools"*, revision 2026-07-28. The `ToolAnnotations` note quoted in section 2, the requirement that clients treat annotations as untrusted, and the rule that clients should prompt for confirmation. <https://modelcontextprotocol.io/specification/2026-07-28/server/tools>
-- Hungerford, O., Morrow, S., and Chang, L., *"Tool Annotations as Risk Vocabulary: What Hints Can and Can't Do"* (2026-03-16), Model Context Protocol blog. What `destructiveHint` can and cannot do. <https://blog.modelcontextprotocol.io/posts/2026-03-16-tool-annotations/>
-- Kubernetes, *"Rolling Back a Deployment"*. Why only the pod template rolls back, why revisions are ReplicaSets, and where the rollout history's change cause comes from. <https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#rolling-back-a-deployment>
-- kubectl source, `pkg/polymorphichelpers/rollback.go` and `history.go`. The two operations `kubectl rollout undo` sends, the annotations it keeps from the Deployment, and where `kubectl rollout history` reads a change cause. <https://github.com/kubernetes/kubectl/tree/master/pkg/polymorphichelpers>
-- Kubernetes, *"Update API Objects in Place Using kubectl patch"*. How a strategic merge patch merges the `containers` list by `name`, and the JSON Patch type. <https://kubernetes.io/docs/tasks/manage-kubernetes-objects/update-api-object-kubectl-patch/>
-- Kubernetes, *"Owners and Dependents"*. Controller owner references, the authoritative link a label selector is not. <https://kubernetes.io/docs/concepts/overview/working-with-objects/owners-dependents/>
-- MCP Python SDK, release 2.3.0. `Resolve`, `Elicit`, `ElicitationResult`, `ToolError`, and `Client` with an `elicitation_callback`. <https://github.com/modelcontextprotocol/python-sdk>
-- [code/15-devops-responder/](../../code/15-devops-responder/). The complete project, with the tests run in section 11.
-
-Full citations are in [REFERENCES.md](../../REFERENCES.md).
+- Specification, [*"Multi Round-Trip Requests"*](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr), revision 2026-07-28. The `input_required` result, the retry with a different JSON-RPC id, and the rule against asking for a capability the client did not declare.
+- Specification, [*"Elicitation"*](https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation), revision 2026-07-28. Form mode, and the three actions this server branches on.
+- Specification, [*"Tools"*](https://modelcontextprotocol.io/specification/2026-07-28/server/tools), revision 2026-07-28. The `ToolAnnotations` note quoted in section 2, the requirement that clients treat annotations as untrusted, and the rule that clients should prompt for confirmation.
+- Hungerford, O., Morrow, S., and Chang, L., [*"Tool Annotations as Risk Vocabulary: What Hints Can and Can't Do"*](https://blog.modelcontextprotocol.io/posts/2026-03-16-tool-annotations/) (2026-03-16), Model Context Protocol blog. What `destructiveHint` can and cannot do.
+- Kubernetes, [*"Rolling Back a Deployment"*](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#rolling-back-a-deployment). Why only the pod template rolls back, why revisions are ReplicaSets, and where the rollout history's change cause comes from.
+- [kubectl source](https://github.com/kubernetes/kubectl/tree/master/pkg/polymorphichelpers), `pkg/polymorphichelpers/rollback.go` and `history.go`. The two operations `kubectl rollout undo` sends, the annotations it keeps from the Deployment, and where `kubectl rollout history` reads a change cause.
+- Kubernetes, [*"Update API Objects in Place Using kubectl patch"*](https://kubernetes.io/docs/tasks/manage-kubernetes-objects/update-api-object-kubectl-patch/). How a strategic merge patch merges the `containers` list by `name`, and the JSON Patch type.
+- Kubernetes, [*"Owners and Dependents"*](https://kubernetes.io/docs/concepts/overview/working-with-objects/owners-dependents/). Controller owner references, the authoritative link a label selector is not.
+- [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk), release 2.3.0. `Resolve`, `Elicit`, `ElicitationResult`, `ToolError`, and `Client` with an `elicitation_callback`.
+- The project of [post 15](mcp-015), in the [code panel](codebox). The complete project, with the tests run in section 11.
 
 ## What to read next
 
-- **[Post 17 - Project 3: A deep research browser](../17-research-browser/index.md):** the next project, where the hard problem stops being permission and becomes throwing away most of a page before it reaches the model's context.
-- **[Post 14 - Project 1: Writes, transactions, and an audit trail](../14-database-writes/index.md):** the same propose, preview, approve shape applied to database writes, with the audit trail this server does not keep.
+- **[Post 17 - Project 3: A deep research browser](mcp-017):** the next project, where the hard problem stops being permission and becomes throwing away most of a page before it reaches the model's context.
+- **[Post 14 - Project 1: Writes, transactions, and an audit trail](mcp-014):** the same propose, preview, approve shape applied to database writes, with the audit trail this server does not keep.

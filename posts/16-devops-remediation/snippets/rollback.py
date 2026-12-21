@@ -1,9 +1,6 @@
 """Post 16, sections 6 and 7: what a rollback puts back, and whose history it reads.
 
-Run from the series root:
-    uv run python posts/16-devops-remediation/snippets/rollback.py
-
-Imports the package under code/15-devops-responder/src with the fake cluster of
+Imports the package under posts/15-devops-responder/snippets/project/devops-responder/src with the fake cluster of
 tests/conftest.py installed. First applies an image-only patch to the
 fixture's current pod template, merging containers by name the way a
 strategic merge patch merges that list, and prints what survives. Then calls
@@ -25,9 +22,9 @@ import json
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-PROJECT = ROOT / "code" / "15-devops-responder"
+PROJECT = ROOT / "posts" / "15-devops-responder" / "snippets" / "project" / "devops-responder"
 
 sys.path[:0] = [str(PROJECT / "src"), str(PROJECT / "tests")]
 

@@ -1,9 +1,6 @@
 """Post 16, sections 4 and 5: restart and scale, and reading back rather than assuming.
 
-Run from the series root:
-    uv run python posts/16-devops-remediation/snippets/restart_scale.py
-
-Imports the package under code/15-devops-responder/src with the fake cluster of
+Imports the package under posts/15-devops-responder/snippets/project/devops-responder/src with the fake cluster of
 tests/conftest.py installed, and calls restart_pod and scale_deployment over
 in-memory clients whose user approves. The fake removes a deleted pod at once,
 so to show the other two read-back states it is altered for one call each: a
@@ -21,9 +18,9 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-PROJECT = ROOT / "code" / "15-devops-responder"
+PROJECT = ROOT / "posts" / "15-devops-responder" / "snippets" / "project" / "devops-responder"
 
 sys.path[:0] = [str(PROJECT / "src"), str(PROJECT / "tests")]
 

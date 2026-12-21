@@ -1,9 +1,6 @@
 """Post 16, section 3: the preview as a pure function, and the four answers a user can give.
 
-Run from the series root:
-    uv run python posts/16-devops-remediation/snippets/preview_answers.py
-
-Imports the package under code/15-devops-responder/src with the fake cluster of
+Imports the package under posts/15-devops-responder/snippets/project/devops-responder/src with the fake cluster of
 tests/conftest.py installed, and calls scale_deployment over in-memory clients
 whose user always answers the same way. Prints the question the server asks;
 the four answers (decline, cancel, accept with approve false, accept with
@@ -22,9 +19,9 @@ import sys
 from pathlib import Path
 from typing import Annotated
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-PROJECT = ROOT / "code" / "15-devops-responder"
+PROJECT = ROOT / "posts" / "15-devops-responder" / "snippets" / "project" / "devops-responder"
 
 sys.path[:0] = [str(PROJECT / "src"), str(PROJECT / "tests")]
 

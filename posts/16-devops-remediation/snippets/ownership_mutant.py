@@ -1,9 +1,6 @@
 """Post 16, section 7: the project's suite with the ownership filter taken out.
 
-Run from the series root:
-    uv run python posts/16-devops-remediation/snippets/ownership_mutant.py
-
-Runs the test suite of code/15-devops-responder twice in this process with
+Runs the test suite of posts/15-devops-responder/snippets/project/devops-responder twice in this process with
 pytest, which the root environment provides: once as published, and once with
 `remediate.owned_replica_sets` replaced by a pass-through that keeps every
 ReplicaSet the label selector returned, which is what filtering by label alone
@@ -20,9 +17,9 @@ import re
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-PROJECT = ROOT / "code" / "15-devops-responder"
+PROJECT = ROOT / "posts" / "15-devops-responder" / "snippets" / "project" / "devops-responder"
 
 import pytest  # noqa: E402
 

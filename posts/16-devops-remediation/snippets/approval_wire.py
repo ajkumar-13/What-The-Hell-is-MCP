@@ -1,11 +1,8 @@
 """Post 16, sections 2 and 12: what the writing tools publish, and the approval on the wire.
 
-Run from the series root:
-    uv run python posts/16-devops-remediation/snippets/approval_wire.py
-
 First publishes, on a throwaway server, a restart tool that takes its approval
 as an ordinary argument, and prints what tools/list shows for it. Then imports
-the package under code/15-devops-responder/src with the fake cluster of
+the package under posts/15-devops-responder/snippets/project/devops-responder/src with the fake cluster of
 tests/conftest.py installed, and prints the input properties and annotations
 tools/list publishes for the three writing tools. Then it calls
 scale_deployment(checkout, 5) through a client whose user approves, over the
@@ -25,9 +22,9 @@ import json
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-PROJECT = ROOT / "code" / "15-devops-responder"
+PROJECT = ROOT / "posts" / "15-devops-responder" / "snippets" / "project" / "devops-responder"
 
 sys.path[:0] = [str(PROJECT / "src"), str(PROJECT / "tests")]
 
