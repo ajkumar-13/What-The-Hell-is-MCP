@@ -1,10 +1,7 @@
 """Post 22, section 6: a dry run of the first server's publish workflow.
 
-Run from the series root:
-    uv run python posts/22-publishing/snippets/stamp_version.py
-
 Nothing is uploaded, nothing is published, and no GitHub runner is involved.
-The script reads code/05-first-server/.github/workflows/publish.yml and prints
+The script reads posts/05-first-server/snippets/project/first-server/.github/workflows/publish.yml and prints
 its steps in order. For a pretend tag v0.2.1 on a commit whose pyproject.toml
 still says 0.2.0, it evaluates the "Check that the tag matches pyproject.toml"
 step, then shows what the "Stamp the version from the tag" step would do to a
@@ -29,9 +26,9 @@ from pathlib import Path
 
 import yaml
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-PROJECT = ROOT / "code" / "05-first-server"
+PROJECT = ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server"
 sys.path.insert(0, str(PROJECT / "src"))
 
 from mcp import Client  # noqa: E402

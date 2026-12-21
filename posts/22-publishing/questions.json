@@ -67,7 +67,7 @@
         "identifier"
       ],
       "status": "reviewed",
-      "updated": "2026-10-08",
+      "updated": "2026-12-21",
       "prompt": "A host configuration needs the string that `uvx` should run to start the first server of this series. Which field of its `server.json` holds that string?",
       "select": "single",
       "options": [
@@ -91,7 +91,7 @@
         },
         {
           "key": "d",
-          "text": "`repository.subfolder`, which is `code/05-first-server`",
+          "text": "`repository.subfolder`, which is `posts/05-first-server/snippets/project/first-server`",
           "correct": false,
           "feedback": "The subfolder locates the source inside the repository; it is not something a launcher installs."
         }

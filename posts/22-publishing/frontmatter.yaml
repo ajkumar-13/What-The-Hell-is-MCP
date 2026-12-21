@@ -24,3 +24,4 @@ outcomes:
   - id: o5
     text: "Lay out an MCPB bundle and give a registry entry the `fileSha256` of the exact file users download."
 recommended: [mcp-019]
+code_from: [mcp-005]

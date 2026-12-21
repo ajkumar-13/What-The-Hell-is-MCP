@@ -1,8 +1,5 @@
 """Post 22, section 7: the layout of an MCPB bundle, and the hash the registry asks for.
 
-Run from the series root:
-    uv run python posts/22-publishing/snippets/bundle_layout.py
-
 This is not the `mcpb` tool, which is a Node.js package this repository does not
 install, and nothing here is signed or published. The script packs the minimal
 manifest that MANIFEST.md prints, plus a one-line placeholder entry point, into

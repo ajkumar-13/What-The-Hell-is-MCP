@@ -1,8 +1,5 @@
 """Post 22, sections 3 and 4: check the first server's server.json by hand, offline.
 
-Run from the series root:
-    uv run python posts/22-publishing/snippets/check_server_json.py
-
 Nothing is fetched and nothing is published. The published schema lives at
 https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json and
 is not cached in this repository, so SUBSET below transcribes, by hand, the
@@ -24,7 +21,7 @@ from pathlib import Path
 from jsonschema import Draft7Validator
 
 ROOT = Path(__file__).resolve().parents[3]
-PROJECT = ROOT / "code" / "05-first-server"
+PROJECT = ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server"
 
 # Constraints of server.schema.json (2025-12-11) as section 3 tabulates them.
 SUBSET = {
@@ -81,7 +78,7 @@ def main() -> None:
     readme = (PROJECT / "README.md").read_text(encoding="utf-8")
     package = entry["packages"][0]
 
-    print("== code/05-first-server/server.json against the transcribed constraints ==")
+    print("== first-server/server.json against the transcribed constraints ==")
     print(f"$schema: {entry['$schema']}")
     print(f"name: {entry['name']} ({len(entry['name'])} characters)")
     print(f"description: {len(entry['description'])} of at most 100 characters")
