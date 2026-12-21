@@ -1,13 +1,10 @@
 """Post 10, sections 5 and 10: the project's command line, list and call.
 
-Run from the series root:
-    uv run python posts/10-mcp-client/snippets/cli_run.py
-
-Runs the command line of code/10-mcp-client/ (mcp_host.cli.main) in this
+Runs the command line of posts/10-mcp-client/snippets/project/mcp-client/ (mcp_host.cli.main) in this
 process, with a temporary servers file whose one entry starts the server
-under code/05-first-server/ as a stdio subprocess with this interpreter. It
+under posts/05-first-server/snippets/project/first-server/ as a stdio subprocess with this interpreter. It
 runs `list`, then `call find_process` with a string where an integer
-belongs, and prints each command's exit code. Inside code/10-mcp-client/ the
+belongs, and prints each command's exit code. Inside posts/10-mcp-client/snippets/project/mcp-client/ the
 same commands are `uv run python -m mcp_host list` and
 `uv run python -m mcp_host call ...`, against servers.example.json. The
 subprocess is stopped when each command returns.
@@ -21,10 +18,10 @@ import sys
 import tempfile
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-SRC = ROOT / "code" / "05-first-server" / "src"
-sys.path.insert(0, str(ROOT / "code" / "10-mcp-client" / "src"))
+SRC = ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"
+sys.path.insert(0, str(ROOT / "posts" / "10-mcp-client" / "snippets" / "project" / "mcp-client" / "src"))
 
 from mcp_host.cli import main  # noqa: E402
 

@@ -123,7 +123,7 @@
         "task-groups"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "A class enters `stdio_client(params)` and then `ClientSession(read, write)` by calling `__aenter__` on each inside one task, and its `close()` calls the session's `__aexit__` and then the transport's, from a different task. What does `close()` do?",
       "select": "single",
       "options": [
@@ -152,7 +152,7 @@
           "feedback": "The failure is immediate: the cancel-scope check raises as soon as the wrong task tries to exit."
         }
       ],
-      "explanation": "Section 4 runs exactly this class in `snippets/lifetimes.py`: `close()` raised `RuntimeError: Attempted to exit cancel scope in a different task than it was entered in`, and the server process was still running afterwards. Two bugs compound: the wrong task, and a second `__aexit__` that never runs once the first raises.",
+      "explanation": "Section 4 runs exactly this class in `lifetimes.py`: `close()` raised `RuntimeError: Attempted to exit cancel scope in a different task than it was entered in`, and the server process was still running afterwards. Two bugs compound: the wrong task, and a second `__aexit__` that never runs once the first raises.",
       "hints": [
         "Ask what a task group checks when it is exited.",
         "If the first of two sequential `__aexit__` calls raises, what happens to the second?"
@@ -173,7 +173,7 @@
         "capabilities"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "A host wants to drive every `input_required` round itself, so it connects with `Client(server)` and no `elicitation_callback`, then calls `client.session.call_tool(\"terminate_process\", {\"pid\": 999999}, allow_input_required=True)` on the post 05 server. What comes back?",
       "select": "single",
       "options": [
@@ -202,7 +202,7 @@
           "feedback": "A decline is an answer the client sends. With no capability declared, no question was asked and nothing could be declined."
         }
       ],
-      "explanation": "Section 7: passing a callback is what declares the capability. `snippets/mrtr_client.py` prints the refusal, `MCPError(-32021, \"Client did not declare the form elicitation capability ...\", {'requiredCapabilities': {'elicitation': {'form': {}}}})`. The manual path never calls the callback but still needs one as the declaration.",
+      "explanation": "Section 7: passing a callback is what declares the capability. `mrtr_client.py` prints the refusal, `MCPError(-32021, \"Client did not declare the form elicitation capability ...\", {'requiredCapabilities': {'elicitation': {'form': {}}}})`. The manual path never calls the callback but still needs one as the declaration.",
       "hints": [
         "Ask what the request's `_meta` says about elicitation when no callback was given."
       ]
@@ -222,7 +222,7 @@
         "divergence"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "A client sends `tools/call` for `get_sysinfo`, a name the post 05 server does not have, through the Python SDK at release 2.3.0. What does the server send back?",
       "select": "single",
       "options": [
@@ -251,7 +251,7 @@
           "feedback": "The server does report the failure; the flag is set and the text names the unknown tool."
         }
       ],
-      "explanation": "Section 6 prints the raw line from `snippets/wire_frames.py`: `\"content\":[{\"text\":\"Unknown tool: get_sysinfo\",\"type\":\"text\"}],\"isError\":true`. The Tools page lists an unknown tool among protocol errors, so a client must read both channels; one that branches on `isError` and on raised errors handles either answer.",
+      "explanation": "Section 6 prints the raw line from `wire_frames.py`: `\"content\":[{\"text\":\"Unknown tool: get_sysinfo\",\"type\":\"text\"}],\"isError\":true`. The Tools page lists an unknown tool among protocol errors, so a client must read both channels; one that branches on `isError` and on raised errors handles either answer.",
       "hints": [
         "The specification and the pinned SDK disagree on this case.",
         "Ask which exception the SDK's server raises for a name it cannot find, and what that exception turns into."
@@ -363,7 +363,7 @@
         "stdio"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "A host author writes `Client(\"stdio://python -m system_info\")`, expecting a scheme-based factory to start the server over standard input and output. In one or two sentences: what does the Python SDK's `Client` do with that argument, and why?",
       "answer": {
         "model": "It treats any plain string as a Streamable HTTP URL, so nothing is launched; the HTTP library rejects the `stdio://` scheme with an unsupported-protocol error wrapped in an `ExceptionGroup`.",
@@ -371,7 +371,7 @@
           "^(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|might|not sure|unsure|i think|i guess)\\b)(?![\\s\\S]*\\b(?:not|never|isn't|is not|n't|no longer)\\s+(?:(?:be\\s+)?(?:treated|read|interpreted|parsed|taken|handled|used)\\s+)?(?:as\\s+)?(?:an?\\s+)?(?:streamable\\s+)?(?:http|url))(?![\\s\\S]*(?<!not )(?<!never )(?<!n't )(?<!instead of )(?<!rather than )(?<!without )\\b(?:start|starts|launch|launches|spawn|spawns|runs|opens|starting|launching|spawning)\\s+(?:[\\w']+\\s+){0,4}?(?:sub|child\\s+)?process)(?=[\\s\\S]*\\b(?:url|urls|http|https|streamable|web address|endpoint)\\b)(?=[\\s\\S]*\\b(?:treat|treats|treated|means|mean|interpret|interprets|interpreted|parse|parses|parsed|taken|takes|read|reads|assume|assumes|assumed|always|is|as)\\b)[\\s\\S]{20,}$"
         ]
       },
-      "explanation": "Section 3: a `str` argument to `Client` always means a Streamable HTTP URL, and there is no `stdio://` form. `snippets/transports.py` prints `UnsupportedProtocol: Request URL has an unsupported protocol 'stdio://'.` inside an `ExceptionGroup`. A stdio server goes in as `StdioServerParameters(...)` or `stdio_client(...)`.",
+      "explanation": "Section 3: a `str` argument to `Client` always means a Streamable HTTP URL, and there is no `stdio://` form. `transports.py` prints `UnsupportedProtocol: Request URL has an unsupported protocol 'stdio://'.` inside an `ExceptionGroup`. A stdio server goes in as `StdioServerParameters(...)` or `stdio_client(...)`.",
       "hints": [
         "Ask what one type of argument always means to `Client`, whatever text it contains."
       ]
@@ -391,7 +391,7 @@
         "task-groups"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "Host code puts `try:` around a whole `async with open_connection(spec) as conn:` block and catches `except ZeroDivisionError:`. The body raises `ZeroDivisionError`, yet the handler never runs. In a sentence or two, why?",
       "answer": {
         "model": "The client's task groups re-raise the exception wrapped in an `ExceptionGroup` (two deep here), so a plain `except ZeroDivisionError` does not match; flatten the group, use `except*`, or catch inside the block.",
@@ -399,7 +399,7 @@
           "^(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|might|not sure|unsure|i think|i guess)\\b)(?![\\s\\S]*\\b(?:not|never|\\w+n't)\\s+(?:been\\s+|being\\s+|get\\s+|gets\\s+)?(?:wrapped|nested|in(?:side)?\\s+(?:an?\\s+|any\\s+)?(?:\\w+\\s+)?(?:exception\\s*)?group))(?![\\s\\S]*\\bno\\s+(?:base)?exception\\s*group)(?![\\s\\S]*(?<!not )(?<!never )(?<!n't )\\b(?:swallow|suppress|discard)\\w*)(?![\\s\\S]*\\bnever\\s+(?:raised|re-?raised|propagated|escapes)\\s+at\\s+all)(?=[\\s\\S]*(?:exception\\s*group|exceptiongroup|wrap|nest|bundl|aggregat|inside an? (?:\\w+ )?group|group of exceptions|task group re-?raises))[\\s\\S]{15,}$"
         ]
       },
-      "explanation": "Section 4: an exception escaping `async with Client(...)` passes through `anyio` task groups, which re-raise it inside an `ExceptionGroup`; `snippets/lifetimes.py` prints `escaped as ExceptionGroup, nested 2 deep; members: ['ZeroDivisionError']`. The test file's `flatten` helper, `except*` on Python 3.11 or newer, or a handler inside the block all see it.",
+      "explanation": "Section 4: an exception escaping `async with Client(...)` passes through `anyio` task groups, which re-raise it inside an `ExceptionGroup`; `lifetimes.py` prints `escaped as ExceptionGroup, nested 2 deep; members: ['ZeroDivisionError']`. The test file's `flatten` helper, `except*` on Python 3.11 or newer, or a handler inside the block all see it.",
       "hints": [
         "What does a task group do with an exception raised by code running inside it?",
         "The exception does arrive, just not as itself."
@@ -582,7 +582,7 @@
         "async-exit-stack"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "In this post's runs, the hand-rolled class (transport and session entered by hand in one task, closed by two sequential `__aexit__` calls from another) left the server subprocess running, while the 2.x `Client` alone, entered and exited the same wrong way, raised the same `RuntimeError` but did not leave it running. Explain both results, then explain why `open_connection`, built on one `AsyncExitStack` entered and exited in the same task, does not leak even when the body raises.",
       "kind": "explain",
       "solution": "Both versions break the task-group rule: an `anyio` task group (and the cancel scope inside it) must be exited by the task that entered it, so exiting from another task raises `RuntimeError: Attempted to exit cancel scope in a different task than it was entered in`.\n\nThe hand-rolled `close()` then has a second bug. It exits the session first and the transport second, as two separate statements. When the session's exit raises, the next line never runs, so `stdio_client`'s exit, which is what terminates and reaps the subprocess, is skipped. The process survives, and only on the error path.\n\nThe 2.x `Client` holds its layers on its own internal exit stack. When the first layer's exit raises, the stack still calls the remaining exits, passing the exception along, so the stdio transport's cleanup runs and the process is reaped; the error still propagates to the caller.\n\n`open_connection` applies the same idea from the outside and also removes the first bug. One `AsyncExitStack` holds the optional HTTP client and the `Client`; it is entered and exited by the same task because it is an `async with` in one coroutine; and on any exception from the body it unwinds every context it entered, in reverse order, before re-raising. So the connection is closed, the subprocess is gone (the script reads the process table: running inside the block, not after), and the exception arrives wrapped in an `ExceptionGroup` for the caller to handle.",
@@ -609,7 +609,7 @@
         }
       ],
       "answer_length": "two or three paragraphs",
-      "explanation": "Section 4 and `snippets/lifetimes.py`: the leak needs both bugs together, the wrong task and a second context exited by hand after one that raised. An exit stack, inside the SDK or in the project, keeps unwinding after a failure, and entering and exiting it in one task removes the first bug as well.",
+      "explanation": "Section 4 and `lifetimes.py`: the leak needs both bugs together, the wrong task and a second context exited by hand after one that raised. An exit stack, inside the SDK or in the project, keeps unwinding after a failure, and entering and exiting it in one task removes the first bug as well.",
       "hints": [
         "Separate the two bugs: which task exits, and what happens to a second statement after the first raises.",
         "Ask what an exit stack does with the remaining contexts when one of their exits raises."
@@ -632,10 +632,10 @@
         "streamable-http"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "Post 04 described a stateless server behind a load balancer, where consecutive requests can reach different instances, and post 08 built the server side of the round trip. Using both, explain why the client's retry of an `input_required` call must repeat the tool name and arguments and echo `requestState` exactly, and what the post 05 server did in this post's runs when the state was changed by one character or reused with other arguments. Say what the client gains by connecting over Streamable HTTP rather than stdio, and what it does not.",
       "kind": "connect",
-      "solution": "In revision 2026-07-28 there is no session, so nothing ties the retry to the first leg except what the retry itself carries. Over Streamable HTTP each POST may be routed to a different server instance, so the instance that receives the retry has never seen the first leg. It can only complete the call if the retry is a complete request on its own: the same method, the same tool name, the same arguments, the answers keyed by the identifiers the server chose, and the `requestState` the server minted. The state is where the server keeps anything the arguments do not say, and the MRTR page requires the client to echo it exactly and never inspect or modify it; the retry also needs a new JSON-RPC id, because it is an independent request.\n\nBecause the state passes through an untrusted client, the server must treat it as attacker-controlled. The SDK's server seals it and binds it to the request it belongs to. In `snippets/mrtr_client.py`, a retry with one character of the state changed, and a retry that reused the state with `pid` 4242 instead of 999999, were both refused with `MCPError(-32602, 'Invalid or expired requestState', {'reason': 'invalid_request_state'})`.\n\nThe transport changes the envelope only: over HTTP the same JSON body is a POST with `Mcp-Method` and `Mcp-Name` headers, and the client code path through `open_connection` is identical. HTTP adds the possibility of a different instance per leg, which is exactly why the rules above exist; it does not add any session or memory that would let the client skip them.",
+      "solution": "In revision 2026-07-28 there is no session, so nothing ties the retry to the first leg except what the retry itself carries. Over Streamable HTTP each POST may be routed to a different server instance, so the instance that receives the retry has never seen the first leg. It can only complete the call if the retry is a complete request on its own: the same method, the same tool name, the same arguments, the answers keyed by the identifiers the server chose, and the `requestState` the server minted. The state is where the server keeps anything the arguments do not say, and the MRTR page requires the client to echo it exactly and never inspect or modify it; the retry also needs a new JSON-RPC id, because it is an independent request.\n\nBecause the state passes through an untrusted client, the server must treat it as attacker-controlled. The SDK's server seals it and binds it to the request it belongs to. In `mrtr_client.py`, a retry with one character of the state changed, and a retry that reused the state with `pid` 4242 instead of 999999, were both refused with `MCPError(-32602, 'Invalid or expired requestState', {'reason': 'invalid_request_state'})`.\n\nThe transport changes the envelope only: over HTTP the same JSON body is a POST with `Mcp-Method` and `Mcp-Name` headers, and the client code path through `open_connection` is identical. HTTP adds the possibility of a different instance per leg, which is exactly why the rules above exist; it does not add any session or memory that would let the client skip them.",
       "rubric": [
         {
           "criterion": "Explains that without a session the retry must be self-contained because another instance may receive it.",
@@ -680,7 +680,7 @@
         "migration"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "Code ported from the 1.x SDK constructs `Client(server, read_timeout_seconds=timedelta(seconds=5))` and then calls a tool. What does the 2.3.0 SDK do?",
       "select": "single",
       "options": [
@@ -709,7 +709,7 @@
           "feedback": "It is not ignored. The deadline computation adds the value to the current time, which fails for a `timedelta`."
         }
       ],
-      "explanation": "Section 11: `snippets/lifetimes.py` prints `escaped as ExceptionGroup; inside it: TypeError: unsupported operand type(s) for +: 'float' and 'datetime.timedelta'`. In 2.x `read_timeout_seconds` is a float of seconds, as section 3 says.",
+      "explanation": "Section 11: `lifetimes.py` prints `escaped as ExceptionGroup; inside it: TypeError: unsupported operand type(s) for +: 'float' and 'datetime.timedelta'`. In 2.x `read_timeout_seconds` is a float of seconds, as section 3 says.",
       "hints": [
         "Ask when the timeout value is first used, not when it is stored.",
         "The deadline is the current time plus the timeout."
@@ -730,7 +730,7 @@
         "request-state"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-21",
       "prompt": "An `InputRequiredResult` carries a `requestState` string. In one sentence: what must the client do with it when it retries?",
       "answer": {
         "model": "Send it back exactly as received, byte for byte, without inspecting, parsing or modifying it.",
@@ -738,7 +738,7 @@
           "^(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|might|not sure|unsure|i think|i guess)\\b)(?![\\s\\S]*(?<!not )(?<!never )(?<!n't )(?<!or )(?<!nor )(?<!without )\\b(?:decod(?:e|es|ing)|pars(?:e|es|ing)|inspect(?:s|ing)?|edit(?:s|ing)?|modif(?:y|ies|ying)|chang(?:e|es|ing)|updat(?:e|es|ing)|refresh(?:es|ing)?|regenerat(?:e|es|ing)|alter(?:s|ing)?)\\s+(?:it\\b|the\\s+\\w+|requeststate\\b|this\\b))(?![\\s\\S]*\\b(?:no need|need not|don't|do not|doesn't|does not|never|not)\\s+(?:have to\\s+|need to\\s+)?(?:echo|send|return|include|pass|copy)\\w*)(?=[\\s\\S]*\\b(?:echo|echoes|echoed|echoing|send|sends|sent|sending|return|returns|returned|include|includes|included|pass|passes|passed|copy|copies|copied|repeat|repeats|attach|attaches|attached)\\b)(?=[\\s\\S]*\\b(?:exact|exactly|verbatim|unchanged|unmodified|as[- ]is|byte[- ]for[- ]byte|untouched|identical|same|without (?:any )?(?:change|changing|modification|modifying|alteration|touching|inspect))\\w*)[\\s\\S]{15,}$"
         ]
       },
-      "explanation": "Section 7, from the MRTR page: the client MUST echo the exact value when retrying and MUST NOT inspect, parse, modify, or make assumptions about it. The post 05 server seals it, so `snippets/mrtr_client.py` shows a one-character change refused with `-32602`.",
+      "explanation": "Section 7, from the MRTR page: the client MUST echo the exact value when retrying and MUST NOT inspect, parse, modify, or make assumptions about it. The post 05 server seals it, so `mrtr_client.py` shows a one-character change refused with `-32602`.",
       "hints": [
         "The string is meaningful only to the server."
       ]

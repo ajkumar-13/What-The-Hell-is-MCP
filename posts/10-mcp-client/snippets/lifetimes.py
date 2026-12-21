@@ -1,14 +1,11 @@
 """Post 10, sections 4 and 11: lifetimes, and the subprocess the cleanup code leaked.
 
-Run from the series root:
-    uv run python posts/10-mcp-client/snippets/lifetimes.py
-
-Starts the server under code/05-first-server/ as a stdio subprocess four
+Starts the server under posts/05-first-server/snippets/project/first-server/ as a stdio subprocess four
 times. First with the hand-rolled pattern much 1.x-era client code uses
 (enter the transport and the session by hand in one task, exit them in
 close() from another), and checks the process table afterwards. Then the
 2.x Client alone, entered and exited the same wrong way. Then open_connection
-from code/10-mcp-client/src/mcp_host/connection.py with a body that raises,
+from posts/10-mcp-client/snippets/project/mcp-client/src/mcp_host/connection.py with a body that raises,
 to show the nesting of the exception that escapes and that the subprocess is
 gone. Last, a datetime.timedelta where the SDK wants a float. Kills anything
 it leaked before it exits.
@@ -22,11 +19,11 @@ import sys
 from datetime import timedelta
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-SRC = ROOT / "code" / "05-first-server" / "src"
+SRC = ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"
 sys.path.insert(0, str(SRC))
-sys.path.insert(0, str(ROOT / "code" / "10-mcp-client" / "src"))
+sys.path.insert(0, str(ROOT / "posts" / "10-mcp-client" / "snippets" / "project" / "mcp-client" / "src"))
 
 import psutil  # noqa: E402
 from mcp import Client, ClientSession, StdioServerParameters  # noqa: E402

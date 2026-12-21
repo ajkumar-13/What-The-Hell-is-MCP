@@ -1,11 +1,8 @@
 """Post 10, sections 3, 6 and 11: three transports through one code path.
 
-Run from the series root:
-    uv run python posts/10-mcp-client/snippets/transports.py
-
-Starts the server under code/05-first-server/ over Streamable HTTP on
+Starts the server under posts/05-first-server/snippets/project/first-server/ over Streamable HTTP on
 127.0.0.1 and a free port, then opens it three ways through open_connection
-from code/10-mcp-client/src/mcp_host/connection.py: in memory, as a stdio
+from posts/10-mcp-client/snippets/project/mcp-client/src/mcp_host/connection.py: in memory, as a stdio
 subprocess, and over HTTP. For each it prints what discovery reported and
 the tools it found, and for stdio whether any process the connection started
 is still running after the block exits. Then it shows the shapes Client
@@ -25,11 +22,11 @@ import sys
 import time
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-SRC = ROOT / "code" / "05-first-server" / "src"
+SRC = ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"
 sys.path.insert(0, str(SRC))
-sys.path.insert(0, str(ROOT / "code" / "10-mcp-client" / "src"))
+sys.path.insert(0, str(ROOT / "posts" / "10-mcp-client" / "snippets" / "project" / "mcp-client" / "src"))
 
 import httpx  # noqa: E402
 import httpx2  # noqa: E402

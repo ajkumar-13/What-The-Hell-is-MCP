@@ -590,7 +590,7 @@ dev = [
 requires-dist = [
     { name = "anthropic", marker = "extra == 'anthropic'", specifier = ">=0.40.0" },
     { name = "mcp", extras = ["cli"], specifier = "==2.3.0" },
-    { name = "mcp-system-info", marker = "extra == 'dev'", editable = "../05-first-server" },
+    { name = "mcp-system-info", marker = "extra == 'dev'", editable = "../../../../05-first-server/snippets/project/first-server" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0.0" },
     { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=0.24.0" },
 ]
@@ -599,7 +599,7 @@ provides-extras = ["dev", "anthropic"]
 [[package]]
 name = "mcp-system-info"
 version = "0.2.0"
-source = { editable = "../05-first-server" }
+source = { editable = "../../../../05-first-server/snippets/project/first-server" }
 dependencies = [
     { name = "mcp", extra = ["cli"] },
     { name = "psutil" },

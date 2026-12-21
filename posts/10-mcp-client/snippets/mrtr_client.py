@@ -1,16 +1,13 @@
 """Post 10, section 7: answering input_required from the client side.
 
-Run from the series root:
-    uv run python posts/10-mcp-client/snippets/mrtr_client.py
-
-Drives terminate_process on the server under code/05-first-server/, always
+Drives terminate_process on the server under posts/05-first-server/snippets/project/first-server/, always
 for pid 999999 (a pid that is not running, so nothing can be terminated).
 Part one does it by hand over stdio through client.session.call_tool(...,
 allow_input_required=True), recording the frames the client writes: it prints
 the first leg's InputRequiredResult, the retry's params, and the second leg's
 result. Part two lets the SDK drive the loop with a callback, in memory. Part
 three connects without a callback. Part four uses call_with_input from
-code/10-mcp-client/src/mcp_host/interactive.py and counts the questions.
+posts/10-mcp-client/snippets/project/mcp-client/src/mcp_host/interactive.py and counts the questions.
 Part five builds a throwaway server whose question changes every round and
 shows where the call ends. The stdio subprocess is stopped before it exits.
 """
@@ -25,11 +22,11 @@ import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-SRC = ROOT / "code" / "05-first-server" / "src"
+SRC = ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"
 sys.path.insert(0, str(SRC))
-sys.path.insert(0, str(ROOT / "code" / "10-mcp-client" / "src"))
+sys.path.insert(0, str(ROOT / "posts" / "10-mcp-client" / "snippets" / "project" / "mcp-client" / "src"))
 
 from typing import Annotated  # noqa: E402
 

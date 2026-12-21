@@ -1,13 +1,10 @@
 """Post 10, sections 1 and 6: the client that lied to its model.
 
-Run from the series root:
-    uv run python posts/10-mcp-client/snippets/lying_client.py
-
-Connects an in-memory client to the server under code/05-first-server/ (no
+Connects an in-memory client to the server under posts/05-first-server/snippets/project/first-server/ (no
 subprocess, no socket), calls find_process with a string where an integer
 belongs, and reads the answer two ways: with the try/except pattern many
 hand-written clients start with, and with read_result from
-code/10-mcp-client/src/mcp_host/results.py. Then prints the raw result in its
+posts/10-mcp-client/snippets/project/mcp-client/src/mcp_host/results.py. Then prints the raw result in its
 wire spelling, the type of the isError field, and what an unknown tool name
 returns.
 """
@@ -21,10 +18,10 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "code" / "05-first-server" / "src"))
-sys.path.insert(0, str(ROOT / "code" / "10-mcp-client" / "src"))
+sys.path.insert(0, str(ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"))
+sys.path.insert(0, str(ROOT / "posts" / "10-mcp-client" / "snippets" / "project" / "mcp-client" / "src"))
 
 from mcp import Client  # noqa: E402
 from mcp_types import CallToolResult  # noqa: E402

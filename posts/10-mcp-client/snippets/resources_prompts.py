@@ -1,9 +1,6 @@
 """Post 10, sections 5 and 8: discovery, the cache hints, resources and prompts.
 
-Run from the series root:
-    uv run python posts/10-mcp-client/snippets/resources_prompts.py
-
-Connects an in-memory client to the server under code/05-first-server/ and
+Connects an in-memory client to the server under posts/05-first-server/snippets/project/first-server/ and
 prints, for each list method, the ttlMs and cacheScope the result carried;
 which of the SDK's Client methods take a cache_mode argument; which result
 types extend CacheableResult; one resource read, one prompt, and what asking
@@ -18,9 +15,9 @@ import logging
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "code" / "05-first-server" / "src"))
+sys.path.insert(0, str(ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"))
 
 import mcp_types  # noqa: E402
 from mcp import Client  # noqa: E402

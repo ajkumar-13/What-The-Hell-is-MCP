@@ -1,11 +1,8 @@
 """Post 10, section 6: every content block type, flattened for a model.
 
-Run from the series root:
-    uv run python posts/10-mcp-client/snippets/content_blocks.py
-
 Builds one block of each of the five content types the specification
 defines, plus one of a type no revision defines, and passes each through
-describe_block from code/10-mcp-client/src/mcp_host/results.py. Prints the
+describe_block from posts/10-mcp-client/snippets/project/mcp-client/src/mcp_host/results.py. Prints the
 kind and the rendering a host would put in front of a model, then shows what
 ToolOutcome.for_model falls back to when a result has structuredContent and no
 text block. Pure: no client, no server, no event loop.
@@ -16,9 +13,9 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "code" / "10-mcp-client" / "src"))
+sys.path.insert(0, str(ROOT / "posts" / "10-mcp-client" / "snippets" / "project" / "mcp-client" / "src"))
 
 from mcp_types import (  # noqa: E402
     AudioContent,

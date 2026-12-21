@@ -1,9 +1,6 @@
 """Post 10, sections 3 and 6: what the client writes, and the three shapes that come back.
 
-Run from the series root:
-    uv run python posts/10-mcp-client/snippets/wire_frames.py
-
-Part one connects the SDK's Client to the server under code/05-first-server/
+Part one connects the SDK's Client to the server under posts/05-first-server/snippets/project/first-server/
 over stdio, through a transport wrapper that records every frame the client
 writes, and prints those frames exactly as the stdio transport serializes
 them. Part two starts the same server again and talks to it with no SDK at
@@ -23,10 +20,10 @@ import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in code/
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
 ROOT = Path(__file__).resolve().parents[3]
-SRC = ROOT / "code" / "05-first-server" / "src"
-sys.path.insert(0, str(ROOT / "code" / "10-mcp-client" / "src"))
+SRC = ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"
+sys.path.insert(0, str(ROOT / "posts" / "10-mcp-client" / "snippets" / "project" / "mcp-client" / "src"))
 
 from mcp import Client, StdioServerParameters  # noqa: E402
 from mcp.client.stdio import stdio_client  # noqa: E402
