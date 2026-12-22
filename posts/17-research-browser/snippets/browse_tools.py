@@ -37,6 +37,7 @@ RECEIPT = ("url", "method", "raw_bytes", "clean_bytes", "reduction_percent", "wo
 
 
 async def surface() -> None:
+    browser.use(FixtureFetcher())
     async with Client(research_browser.mcp) as client:
         tools = (await client.list_tools()).tools
         resources = (await client.list_resources()).resources
