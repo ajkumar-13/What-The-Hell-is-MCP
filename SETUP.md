@@ -1,6 +1,6 @@
 # Setting up and running the series
 
-Every command the series needs, kept in one place for setting up a server or a fresh machine. Readers run a post's scripts from its code panel; the posts carry no commands except the ones a post teaches. Commands run from the series root unless a block changes directory.
+Every command the series needs, kept in one place for setting up a server or a fresh machine. Readers run a post's scripts from its code panel; the posts carry no commands except the ones a post teaches. **For the axonn.in team:** the last section, "The website's code panel (for the axonn.in team)", lists everything the server needs for the code panel. Commands run from the series root unless a block changes directory.
 
 ## Environment
 
@@ -113,4 +113,76 @@ uv run python tools/lint_repo.py                                         # valid
 uv run python tools/lint_repo.py --posts 01 --run                        # one post, with its snippets
 uv run python ../series-standard/tools/publish_rules.py .                # what is published
 uv run python ../series-standard/tools/build_questions_html.py .         # question review viewer into .review/
+```
+
+## The website's code panel (for the axonn.in team)
+
+This section lists what the server needs so that the Run button works on the 118 scripts the posts show, which are the `.py` files at the top level of each `snippets/` folder. All 118 were run on 2026-12-22 on the author's Windows laptop with the locked environment, from a copy of the committed files, each from its own folder, with connections to other machines refused and no API key set. All exited normally and printed a result. Nothing was run on Linux.
+
+### Files
+
+**The whole `posts/` folder is needed, not only the open post's `snippets/`.** Most scripts import a project, and often one from another post: posts 05 to 12 use the first server in post 05, posts 13 and 14 use the database analyst in post 13, posts 15 and 16 use the DevOps responder in post 15, posts 17 and 18 use the research browser in post 17, and post 21 uses the authorization project in post 20. Post 05's `http_discover.py` runs post 03's `raw_discover.py`. The scripts find these by their own position in the repository, and the projects need no installation of their own.
+
+No script writes into the repository, so it can be mounted read-only.
+
+### Packages
+
+Tested with Python 3.12.12; the series needs 3.12 or later. The root `uv.lock` pins every version, and with this many packages the lock file is the safest way to install them. The environment took 275 MB on disk on Windows.
+
+```bash
+uv sync --frozen          # creates .venv/ in the series root; then use .venv/bin/python
+```
+
+| Package | Version tested | Needed by |
+|---|---|---|
+| `mcp[cli]` | 2.3.0 | 105 scripts, from post 04 on |
+| `psutil` | 7.2.2 | 34 scripts, in posts 05 to 12, 21 and 22 |
+| `httpx` | 0.28.1 | 11 scripts |
+| `asyncpg` and `sqlglot` | 0.32.0 and 30.13.0 | posts 13 and 14 |
+| `kubernetes` | 36.0.3 | posts 15 and 16 |
+| `trafilatura`, `markdownify`, `beautifulsoup4` | 2.1.0, 1.2.3, 4.15.0 | posts 17 and 18 |
+| `playwright` | 1.61.0 | post 17 `browse_tools.py` |
+| `pyjwt` | 2.13.0 | post 20, and post 21 `health_route.py` |
+| `tzdata` | 2026.3 | post 24 |
+| `pytest` and `pytest-asyncio` | 9.1.1 and 1.4.0 | 18 scripts in posts 15 to 18, which load a project's `tests/conftest.py` |
+
+### Programs
+
+- **Not needed:** a database, a Kubernetes cluster, Docker, Node.js, a browser or an API key. The scripts of posts 13 to 18 use stand-ins. The scripts that need a live PostgreSQL are in `snippets/jobs/`, which the panel does not show.
+- **`uv`, optional.** Post 05's `mcp_install_sandbox.py` prints the path of `uv` when it finds one and a plain `uv` when it does not. It exits normally in both cases, and works in a temporary home folder, so it does not touch the server's own configuration.
+
+### How to run a script
+
+- From the script's own folder, `posts/<post>/snippets/`: `python <file>.py`, with no arguments. The panel must not pass an argument: `--serve` in post 04 starts a server that does not stop.
+- Standard input: give it an empty one (`/dev/null`), as in this test.
+- **Network: only the loopback address 127.0.0.1.** Ten scripts start a small HTTP server on a free port there and call it: post 03 `raw_discover.py` and `what_can_go_wrong.py`, post 04 `http_hello.py` and `progress_stream.py`, post 05 `http_discover.py`, post 08 `mrtr_wire.py` and `two_workers.py`, post 10 `transports.py`, and post 12 `targets.py` and `wire_trace.py`. Post 21 `round_robin.py` and post 23 `both_transports.py` do the same. A sandbox with no loopback interface breaks them; a container with `--network none` still has one.
+- Allow child processes: more than twenty scripts start a second Python, which is the server they talk to.
+- Writable space: a small `/tmp`.
+- Set `PYTHONDONTWRITEBYTECODE=1`, since the checkout is read-only, and `PYTHONIOENCODING=utf-8`, because `http_hello.py` prints Chinese characters.
+
+**Run each script in its own container or process namespace.** The first server reports the machine's processor, memory and processes, and it has a tool that ends a process by its number. The scripts ask it to end process 999999, which does not exist in a fresh namespace but could exist on a busy Linux host. Several scripts print live figures of the machine they run on, and these differ from the ones in the posts.
+
+### Limits
+
+The panel's limits of 180 seconds and 1 GB of memory are enough. No process used more than 141 MB; a script that starts servers has two or three such processes at once. The slowest, timed on a laptop that was busy with other work, are:
+
+| Script | Time |
+|---|---|
+| post 10, `wire_frames.py` | 17 s |
+| post 23, `both_transports.py`, and post 16, `ownership_mutant.py` | 15 s each |
+| post 11, `cli_demo.py` | 13 s |
+| post 10 `lifetimes.py`, post 12 `yield_fixture.py` and `targets.py` | 10 to 11 s |
+| all the others | under 10 s |
+
+Most of that time is Python importing the SDK once for each process.
+
+### Checking the installation
+
+Run this from the series root with the environment's Python first on the path. It should print nothing:
+
+```bash
+for f in posts/*/snippets/*.py; do
+  out=$(cd "$(dirname "$f")" && python "$(basename "$f")" 2>&1 < /dev/null) || echo "FAILED  $f"
+  [ -n "$out" ] || echo "EMPTY   $f"
+done
 ```
