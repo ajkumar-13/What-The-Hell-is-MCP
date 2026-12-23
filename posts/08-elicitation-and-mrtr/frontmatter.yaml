@@ -3,11 +3,11 @@ slug: 08-elicitation-and-mrtr
 title: "08 - Elicitation and MRTR: asking the user mid-call"
 summary: "How a server asks the user a question mid-call by returning an interim result that asks for input and being retried, and how to build a tool whose approval the model can neither see nor forge."
 date: 2026-07-23
-updated: 2026-10-08
+updated: 2026-12-23
 status: complete
 part: "Part II - Building servers"
 level: intermediate
-reading_time: 37
+reading_time: 23
 tags: [mcp, elicitation, mrtr, human-in-the-loop, request-state, python-sdk]
 hero: diagrams/01-mrtr-loop.svg
 prerequisites: [mcp-006]

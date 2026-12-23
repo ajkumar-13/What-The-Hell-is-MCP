@@ -1,10 +1,12 @@
-"""Post 08, section 10: a question that changes between rounds never converges.
+"""A question that changes between rounds is asked again and again.
 
-Two throwaway tools ask the same confirmation. The steady one builds its
-message from the tool's arguments only. The drifting one adds a counter that
-moves every time the resolver runs, standing in for a timestamp or a live
-reading. An in-memory client whose user always answers yes calls each one and
-prints how many dialogs the user saw and how the call ended.
+Two tools ask for the same confirmation. The steady one builds its message from
+the tool's argument only. The drifting one adds a counter that moves each time
+the question is built. The counter stands for anything that changes on its own,
+such as a clock or a memory reading.
+
+The user in this script always answers yes. Compare how often the user is
+asked for each tool, and how each call ends.
 """
 
 from __future__ import annotations
@@ -28,6 +30,8 @@ mcp = MCPServer("drift")
 tick = itertools.count(1)
 
 
+# A resolver is the function that builds the question. The SDK runs it before the
+# tool, and runs it again when the client comes back with the answer.
 def steady(pid: int) -> Elicit[Ok]:
     return Elicit(f"Terminate process {pid}? This cannot be undone.", Ok)
 
@@ -53,13 +57,15 @@ async def main() -> None:
         def emit(self, record: logging.LogRecord) -> None:
             discarded.append(record.getMessage())
 
+    # The SDK writes one log line for each answer it throws away. Count them.
     resolve_log = logging.getLogger("mcp.server.mcpserver.resolve")
     resolve_log.addHandler(Count())
-    resolve_log.propagate = False  # count the SDK's INFO lines instead of printing each one
+    resolve_log.propagate = False  # keep the lines themselves out of the output
 
     for name in ("steady_tool", "drifting_tool"):
         shown: list[str] = []
 
+        # Stands in for the person at the screen: notes the question, says yes.
         async def user(context, params):
             shown.append(params.message)
             return ElicitResult(action="accept", content={"confirm": True})
@@ -69,7 +75,7 @@ async def main() -> None:
             try:
                 result = await client.call_tool(name, {"pid": 4242})
                 ending = result.content[0].text
-            except Exception as exc:  # noqa: BLE001 - printing how the call ended
+            except Exception as exc:  # noqa: BLE001 - the way the call ends is the result
                 ending = f"{type(exc).__name__}: {exc}"
         print(f"== {name} ==")
         print(f"dialogs shown: {len(shown)}; first two: {shown[:2]}")

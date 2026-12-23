@@ -1,17 +1,14 @@
-"""Post 08, section 5: requestState across workers, with and without a shared key.
+"""Can another copy of the server finish a call that it never saw?
 
-Arguments:
-    (none)                               the client, which starts and drives three workers
-    --serve --port 8000 --key ephemeral  one worker, by hand
+The script starts three copies, called workers. A and B are given the same secret
+key. C keeps the SDK's default, a key of its own made at startup, which is also
+what a worker has after a restart.
 
-With no arguments the file starts itself three times as a Streamable HTTP
-worker on free loopback ports: workers A and B are given the same 32-byte key,
-worker C keeps the SDK's default, a key of its own generated at startup (which
-is also what any worker has after a restart). It asks worker A, sends the retry
-to B and then to C, replays it on A, and prints what each answers. Then it prints the two
-checks a key policy must pass (RequestStateSecurity's on the key, MCPServer's on the name). All three
-workers are stopped before the script exits. With --serve it is one worker and
-runs until interrupted.
+It asks worker A, then sends the retry to B, to C, and once more to A. Look at the
+line for C, which refuses, and at the last one, where the same answer works twice.
+
+After that it prints two checks on the settings: a key that is too short, and a
+server without a name. All three workers are stopped before the script ends.
 """
 
 from __future__ import annotations
@@ -45,7 +42,7 @@ def ask(service: str) -> Elicit[Confirm]:
 
 
 def build(key: str) -> MCPServer:
-    """One worker of the 'fleet' service. Every worker runs this same code."""
+    """One worker of the 'fleet' service. All workers run this same code; only the key differs."""
     security = None if key == "ephemeral" else RequestStateSecurity(keys=[bytes.fromhex(key)])
     mcp = MCPServer("fleet", request_state_security=security)
 
@@ -105,6 +102,7 @@ def body_of(response) -> dict:
 
 
 def outcome(response) -> str:
+    """One line for each reply: the HTTP status, and a result or an error."""
     body = body_of(response)
     if "error" in body:
         return f"HTTP {response.status_code}, error {body['error']['code']} {body['error']['message']!r}"
@@ -117,9 +115,10 @@ def outcome(response) -> str:
 def demo() -> None:
     import httpx
 
-    shared = secrets.token_bytes(32).hex()
+    shared = secrets.token_bytes(32).hex()  # 32 random bytes, the shortest key the SDK takes
     workers = {"A": shared, "B": shared, "C": "ephemeral"}
     ports = {name: free_port() for name in workers}
+    # The script starts itself three times. The --serve flag turns a copy into a worker.
     procs = {
         name: subprocess.Popen(
             [sys.executable, __file__, "--serve", "--port", str(ports[name]), "--key", key],

@@ -1,11 +1,14 @@
-"""Post 08, sections 8 and 10: the four answers a user can give, and how often the question is asked.
+"""The four answers a user can give, and what the tool makes of each.
 
-Imports the first-server project under posts/05-first-server/snippets/project/first-server/ and calls
-terminate_process through an in-memory client whose elicitation callback plays
-the user: accept with confirm true, accept with confirm false, decline, and
-cancel. The client drives the MRTR retry itself. The process id is 999999,
-which does not exist, so the accepted path reaches the lookup and stops there.
-Then it records every question the callback is shown for one call.
+A client calls `terminate_process` four times. Each time a small function plays
+the user: it submits the form with the box ticked, submits it with the box
+empty, declines, or closes the form. Look at the second line of the output:
+the form was accepted, and the answer in it is no.
+
+The last part counts how often the question is shown during one call.
+
+The process id is 999999, which does not exist, so even the first answer finds
+nothing to terminate.
 """
 
 from __future__ import annotations
@@ -15,7 +18,7 @@ import json
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
+sys.dont_write_bytecode = True  # leave no __pycache__ folder behind
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"))
 
@@ -45,6 +48,7 @@ async def main() -> None:
         ("cancel", None),
     ):
         async with Client(mcp, elicitation_callback=user(action, content)) as client:
+            # The client sees the question, collects the answer and retries by itself.
             result = await client.call_tool("terminate_process", {"pid": 999999})
         label = f"{action} {json.dumps(content)}" if content else action
         print(f"{label:<28} isError={json.dumps(result.is_error)}  {result.content[0].text}")

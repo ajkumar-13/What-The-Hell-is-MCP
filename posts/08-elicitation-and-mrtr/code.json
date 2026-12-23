@@ -1,0 +1,62 @@
+{
+  "standard": "2.1.0",
+  "post": "mcp-008",
+  "questions": [
+    {
+      "id": "mcp-008-q10",
+      "type": "code",
+      "track": "run",
+      "difficulty": 3,
+      "outcomes": [
+        "o1"
+      ],
+      "section": "3",
+      "est_minutes": 10,
+      "tags": [
+        "mrtr",
+        "retry"
+      ],
+      "status": "reviewed",
+      "updated": "2026-12-23",
+      "prompt": "Write `build_retry(original, result, responses)`. It takes three things: the JSON-RPC `tools/call` request that a client sent, the `result` object of the `input_required` response, and the `inputResponses` map that the client has built. It returns the retry request as a new dict. Follow the client's rules for a retry, and do not modify `original`. Use only the standard library.",
+      "kind": "implement",
+      "language": "python",
+      "starter": "def build_retry(original, result, responses):\n    \"\"\"Return the retry of `original` after `result`, an input_required result.\n\n    `original` is the JSON-RPC request dict that was sent, `result` is the\n    \"result\" object it got back, and `responses` is the inputResponses map\n    the client built. Do not modify `original`.\n    \"\"\"\n    raise NotImplementedError\n",
+      "solution": "import copy\n\n\ndef build_retry(original, result, responses):\n    \"\"\"Return the retry of `original` after `result`, an input_required result.\n\n    `original` is the JSON-RPC request dict that was sent, `result` is the\n    \"result\" object it got back, and `responses` is the inputResponses map\n    the client built. Do not modify `original`.\n    \"\"\"\n    retry = copy.deepcopy(original)\n    retry[\"id\"] = f\"{original['id']}-retry\"\n    params = retry[\"params\"]\n    params[\"inputResponses\"] = responses\n    if \"requestState\" in result:\n        params[\"requestState\"] = result[\"requestState\"]\n    return retry\n",
+      "tests": "\nimport copy\n\nSTATE = \"v1.4dP0_k3y-qz9Q\"\nKEY = \"system_info.interactive:_confirm_terminate\"\noriginal = {\n    \"jsonrpc\": \"2.0\",\n    \"id\": 1,\n    \"method\": \"tools/call\",\n    \"params\": {\n        \"name\": \"terminate_process\",\n        \"arguments\": {\"pid\": 999999},\n        \"_meta\": {\n            \"io.modelcontextprotocol/protocolVersion\": \"2026-07-28\",\n            \"io.modelcontextprotocol/clientCapabilities\": {\"elicitation\": {\"form\": {}}},\n        },\n    },\n}\nresult = {\"resultType\": \"input_required\", \"inputRequests\": {KEY: {\"method\": \"elicitation/create\", \"params\": {}}}, \"requestState\": STATE}\nresponses = {KEY: {\"action\": \"accept\", \"content\": {\"confirm\": True}}}\nbefore = copy.deepcopy(original)\n\nretry = build_retry(original, result, responses)\nassert original == before, \"the original request must not be modified\"\nassert retry[\"jsonrpc\"] == \"2.0\" and retry[\"method\"] == \"tools/call\"\nassert retry[\"id\"] != original[\"id\"], \"the retry is a new request and needs a new id\"\np = retry[\"params\"]\nassert p[\"name\"] == \"terminate_process\" and p[\"arguments\"] == {\"pid\": 999999}, \"re-send the original name and arguments\"\nassert p[\"_meta\"] == before[\"params\"][\"_meta\"], \"_meta is sent again, unchanged\"\nassert p[\"inputResponses\"] == responses\nassert p[\"requestState\"] == STATE, \"echo requestState exactly\"\nassert \"requestState\" not in p[\"_meta\"] and \"inputResponses\" not in p[\"_meta\"], \"both fields sit in params, not _meta\"\nassert isinstance(retry[\"id\"], (int, str)) and not isinstance(retry[\"id\"], bool), \"a JSON-RPC request id is a string or an integer\"\nassert \"inputRequests\" not in p, \"the requests are not echoed back; only the answers are\"\n\nstate_only = {\"resultType\": \"input_required\", \"requestState\": \"v1.abc\"}\nr2 = build_retry(original, state_only, {})\nassert r2[\"params\"][\"requestState\"] == \"v1.abc\"\n\nno_state = {\"resultType\": \"input_required\", \"inputRequests\": {KEY: {\"method\": \"elicitation/create\", \"params\": {}}}}\nr3 = build_retry(original, no_state, responses)\nassert \"requestState\" not in r3[\"params\"], \"a client must not invent a requestState\"\nassert original == before\nprint(\"all build_retry tests passed\")\n",
+      "explanation": "The retry is the original request again, with the same method, name, arguments and `_meta`, and with a new `id`. It adds `inputResponses`, and the exact `requestState` only if the result carried one. Both fields go into `params` and not into `_meta`. The deep copy keeps the caller's request intact, because `params` and `_meta` are nested dicts.",
+      "hints": [
+        "Start from a deep copy of the original request. Most of it is repeated unchanged.",
+        "Three rules decide the rest: a different id, the state only if there was one, and both new fields directly in `params`."
+      ]
+    },
+    {
+      "id": "mcp-008-q11",
+      "type": "code",
+      "track": "run",
+      "difficulty": 3,
+      "outcomes": [
+        "o3"
+      ],
+      "section": "8",
+      "est_minutes": 8,
+      "tags": [
+        "elicitation",
+        "outcomes"
+      ],
+      "status": "reviewed",
+      "updated": "2026-12-23",
+      "prompt": "This function decides what a tool with a confirmation should do with one `ElicitResult`, given as a dict. It should return `\"terminate\"` only when the user submitted the form with `confirm` true. It should return `\"answered-no\"` for any other submitted form, `\"declined\"` for a decline, and `\"dismissed\"` for a cancel. Fix it.",
+      "kind": "fix",
+      "language": "python",
+      "starter": "def decide(answer):\n    \"\"\"Map one ElicitResult dict to 'terminate', 'answered-no', 'declined' or 'dismissed'.\"\"\"\n    if answer[\"action\"] == \"accept\":\n        return \"terminate\"\n    if answer[\"action\"] == \"decline\":\n        return \"declined\"\n    return \"dismissed\"\n",
+      "solution": "def decide(answer):\n    \"\"\"Map one ElicitResult dict to 'terminate', 'answered-no', 'declined' or 'dismissed'.\"\"\"\n    if answer[\"action\"] == \"accept\":\n        if answer.get(\"content\", {}).get(\"confirm\") is True:\n            return \"terminate\"\n        return \"answered-no\"\n    if answer[\"action\"] == \"decline\":\n        return \"declined\"\n    return \"dismissed\"\n",
+      "tests": "\nassert decide({\"action\": \"accept\", \"content\": {\"confirm\": True}}) == \"terminate\"\nassert decide({\"action\": \"accept\", \"content\": {\"confirm\": False}}) == \"answered-no\", \"an accept can still say no\"\nassert decide({\"action\": \"accept\", \"content\": {\"confirm\": False, \"reason\": \"wrong pid\"}}) == \"answered-no\"\nassert decide({\"action\": \"accept\", \"content\": {\"reason\": \"no box\"}}) == \"answered-no\", \"no confirm field is not a yes\"\nassert decide({\"action\": \"decline\"}) == \"declined\"\nassert decide({\"action\": \"cancel\"}) == \"dismissed\", \"a closed dialog is not a refusal\"\nassert decide({\"action\": \"decline\", \"content\": {\"confirm\": True}}) == \"declined\", \"decline wins over stray content\"\nassert decide({\"action\": \"accept\", \"content\": {\"confirm\": \"false\"}}) == \"answered-no\", \"only the boolean true is a yes\"\nassert decide({\"action\": \"accept\"}) == \"answered-no\", \"an accept with no content is not a yes\"\nprint(\"all decide tests passed\")\n",
+      "explanation": "An accept means that the form came back. It does not mean that the answer is yes. So the accept branch has to look into `content` and act only when `confirm` is exactly true. A missing field is not a yes. Decline and cancel stay separate, because a refusal and a closed window are different facts.",
+      "hints": [
+        "Which of the four expected outcomes can the given function never return?",
+        "In the accept branch, compare `confirm` with the value `True`, and treat a missing field as no."
+      ]
+    }
+  ]
+}

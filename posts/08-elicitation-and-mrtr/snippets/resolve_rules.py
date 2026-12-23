@@ -1,12 +1,12 @@
-"""Post 08, sections 2, 6 and 9: the rules Resolve enforces, each one tried.
+"""The rules for a parameter that the server fills in, each one tried out.
 
-Registers deliberately wrong tools on throwaway MCPServer instances and prints
-the InvalidSignature each one raises at registration. Then it calls a few
-correct ones through an in-memory client and prints what happens: one resolver
-behind two parameters, the thread a plain resolver runs on, the bare-model
-annotation on a decline, a tool that tries the old back channel, a client with
-no elicitation capability, Resolve on a prompt, and a tool that raises the
-SDK's UrlElicitationRequiredError.
+The first part registers five tools that are wrong on purpose and prints the
+refusal for each. The refusal comes while the server is being built, long before
+anybody calls the tool.
+
+The second part makes calls and prints what happens: one question shared by two
+parameters, a user who declines, the old way of asking, a client that cannot show
+a question, the same trick on a prompt, and an error code that has been retired.
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ def ask_confirm(pid: int) -> Elicit[Ok]:
 threads: list[str] = []
 
 
-# ---- registration: each of these is refused when the decorator runs --------
+# ---- five tools that are refused as soon as they are registered -------------
 
 def in_a_union(pid: int, approval: Annotated[Ok, Resolve(ask_confirm)] | None = None) -> str: ...
 
@@ -48,13 +48,14 @@ def needs_user(user: str) -> Elicit[Ok]: ...
 def unknown_parameter(pid: int, approval: Annotated[Ok, Resolve(needs_user)]) -> str: ...
 
 
+# Python needs a name before it can be used, so cycle_a starts with a placeholder.
 def cycle_a(b: Annotated[Ok, Resolve(lambda: None)]) -> Elicit[Ok]: ...
 
 
 def cycle_b(a: Annotated[Ok, Resolve(cycle_a)]) -> Elicit[Ok]: ...
 
 
-cycle_a.__annotations__["b"] = Annotated[Ok, Resolve(cycle_b)]  # close the loop: a needs b, b needs a
+cycle_a.__annotations__["b"] = Annotated[Ok, Resolve(cycle_b)]  # close the circle: a needs b, and b needs a
 
 
 def cyclic(pid: int, approval: Annotated[Ok, Resolve(cycle_a)]) -> str: ...
@@ -72,11 +73,11 @@ def registration() -> None:
         try:
             MCPServer("rules").tool()(fn)
             print(f"{fn.__name__}: registered")
-        except Exception as exc:  # noqa: BLE001 - printing what the SDK raises
+        except Exception as exc:  # noqa: BLE001 - the SDK's refusal is the result
             print(f"{fn.__name__}: {type(exc).__name__}: {exc}")
 
 
-# ---- calls ------------------------------------------------------------------
+# ---- tools that register, and what happens when they are called -------------
 
 mcp = MCPServer("rules")
 
@@ -137,7 +138,8 @@ async def calls() -> None:
         except Exception as exc:  # noqa: BLE001 - printing what comes back
             print(f"ctx.elicit() called in the tool body: {type(exc).__name__} {exc.error.code}: {exc}")
 
-    async with Client(mcp) as client:  # no elicitation_callback, so no elicitation capability
+    # Without an elicitation_callback the client does not declare that it can ask a user.
+    async with Client(mcp) as client:
         try:
             await client.call_tool("bare", {"pid": 7})
         except Exception as exc:  # noqa: BLE001 - printing what comes back
@@ -159,6 +161,6 @@ async def calls() -> None:
 if __name__ == "__main__":
     import logging
 
-    logging.disable(logging.CRITICAL)  # the prompt failure logs a traceback; this prints only the outcome
+    logging.disable(logging.CRITICAL)  # the prompt's failure would log a long traceback
     registration()
     asyncio.run(calls())

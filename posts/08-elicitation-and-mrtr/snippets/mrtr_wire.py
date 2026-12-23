@@ -1,13 +1,15 @@
-"""Post 08, sections 4 and 5: one MRTR round trip on the wire, composed by hand.
+"""One question to the user, message by message, with no MCP library on the client side.
 
-Starts the first-server project (posts/05-first-server/snippets/project/first-server/) as a Streamable HTTP
-server on a free loopback port, then talks to it with nothing but httpx: a
-tools/call of terminate_process, the input_required result it gets back, the
-retry carrying the answer and the echoed requestState, and the complete result.
-Then it sends three requests the server refuses (a retry with other arguments, a modified
-requestState, a first call with no elicitation capability) and prints each refusal. The process
-id is 999999, which does not exist, so nothing is ever terminated. The server
-is stopped before the script exits.
+The script starts the system-information server on a free local port and talks to
+it over plain HTTP. It prints four messages: the tool call, the server's
+`input_required` result, the retry that carries the answer, and the final result.
+Compare messages 1 and 3: the retry repeats the whole call and has a new id.
+
+Then it sends three requests that the server refuses, and prints each refusal. The
+last lines come from the server's log, the only place that gives the real reason.
+
+The process id is 999999, which does not exist, so nothing is ever terminated. The
+server is stopped before the script ends.
 """
 
 from __future__ import annotations
@@ -30,6 +32,7 @@ PID = 999999
 
 
 def meta(capabilities: dict) -> dict:
+    """What every request says about itself: the revision, the client, and what the client can do."""
     return {
         "io.modelcontextprotocol/protocolVersion": REVISION,
         "io.modelcontextprotocol/clientInfo": {"name": "mrtr-by-hand", "version": "1.0.0"},
@@ -43,6 +46,7 @@ def call(request_id: int, arguments: dict, capabilities: dict, **extra) -> dict:
 
 
 def headers() -> dict[str, str]:
+    """The method and the tool name are repeated here, so a proxy need not read the body."""
     return {
         "Content-Type": "application/json",
         "Accept": "application/json, text/event-stream",
@@ -53,7 +57,7 @@ def headers() -> dict[str, str]:
 
 
 def short(state: str) -> str:
-    """requestState is long and different on every run; print only its format prefix."""
+    """The state is long and differs on every run, so print only how it starts."""
     return f"{state[:3]}<sealed, shortened here>"
 
 
@@ -75,7 +79,7 @@ def body_of(response: httpx.Response) -> dict:
 
 def main() -> None:
     with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
+        probe.bind(("127.0.0.1", 0))  # port 0 asks the system for any free port
         port = probe.getsockname()[1]
     url = f"http://127.0.0.1:{port}/mcp"
     env = {**os.environ, "PYTHONPATH": str(PROJECT_SRC), "PYTHONDONTWRITEBYTECODE": "1"}
@@ -102,7 +106,7 @@ def main() -> None:
             def post(message: dict) -> httpx.Response:
                 return http.post(url, json=message, headers=headers())
 
-            # Message 1: the model's call. Only pid; the tool publishes nothing else.
+            # Message 1: the model's call. It holds only pid, the one argument the tool publishes.
             first = call(1, {"pid": PID}, form)
             print("=== message 1, client to server")
             for key, value in headers().items():
@@ -120,7 +124,7 @@ def main() -> None:
             print(f"inputRequests key:      {key}")
             print(f"ttlMs or cacheScope:    {sorted(set(result) & {'ttlMs', 'cacheScope'}) or 'absent'}")
 
-            # Message 3: the retry. New id, same arguments, the answer, the state verbatim.
+            # Message 3: the retry. A new id, the same arguments, the answer, and the state unchanged.
             answer = {key: {"action": "accept", "content": {"confirm": True}}}
             third = call(2, {"pid": PID}, form, inputResponses=answer, requestState=state)
             print("\n=== message 3, client to server")
@@ -131,6 +135,7 @@ def main() -> None:
             print(printable(body_of(reply)))
 
             print("\n=== three requests the server refuses")
+            # Change one character near the end of the sealed state.
             tampered = state[:-6] + ("A" if state[-6] != "A" else "B") + state[-5:]
             cases = [
                 ("arguments changed to pid 4242", call(3, {"pid": 4242}, form, inputResponses=answer, requestState=state)),

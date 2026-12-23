@@ -1,9 +1,33 @@
 # 08 - Elicitation and MRTR: asking the user mid-call
 
-> **TL;DR.** A Model Context Protocol (MCP) server can still stop in the middle of a tool call to ask the user a question, but since revision 2026-07-28 it does so by *returning* an `input_required` result instead of *calling back* down the connection, and the client calls the same tool again with the original arguments, the answer, and an opaque `requestState` the server minted. That inversion is called Multi Round-Trip Requests (MRTR), and it is what lets the retry land on a different worker than the original call and still succeed. This post walks the loop message by message on the wire, then builds a tool that refuses to act until a human confirms, with an approval the model can neither see nor forge. Every frame, schema, error and outcome below is printed by a script in `snippets/` against `mcp==2.3.0`.
+> **TL;DR.** Some tools should not act until a person has agreed. The Model Context Protocol (MCP) used to let a server pause in the middle of a tool call and ask, but revision 2026-07-28 took that channel away. In this post we follow the replacement message by message, and build a tool whose approval the model cannot fill in for itself. And one harmless-looking detail in the wording of the question is enough to make that tool useless.
+
+![A sequence diagram with three lifelines, user, host and client, and server. Five numbered steps run down the page: a tools/call, an input_required result carrying inputRequests and requestState, an off-the-wire exchange between the host and the user, a second tools/call carrying inputResponses and the same requestState, and a complete result.](diagrams/01-mrtr-loop.svg)
+
+*The server never sends a request. It answers one, and the client comes back with a new one.*
+
+<details>
+<summary>In a hurry? The whole post in one minute</summary>
+
+Reading the full post? Leave this closed, because it gives away the answers.
+
+- **An `approved` flag is no protection.** It appears in the tool's published schema, so the model fills it in, like any other argument.
+- **The server asks by answering.** It returns a result marked `input_required`, and that call is over. The client asks the user and calls the same tool again with the answer. This is a Multi Round-Trip Request (MRTR).
+- **The server can forget everything in between.** The retry repeats the arguments and brings back `requestState`, a sealed note that the server wrote to itself.
+- **Several workers need one shared key.** By default each worker seals with a key of its own, and a retry that reached another worker was refused with error `-32602`.
+- **The model cannot forge the approval.** With `Resolve`, the approval is missing from the schema. When we sent one anyway, it was ignored and the user was still asked.
+- **"Accept" does not mean yes.** It means that the form was submitted, and the box in it may be empty.
+- **The question must not change on its own.** With a counter in its text, a user who always said yes was asked ten times, and the tool never ran.
+
+**Have ten minutes?** Read [Section 4](#4-the-complete-message-loop) for the messages, [Section 5](#5-carrying-state-across-round-trips-without-a-session) for the key, and [Section 10](#10-designing-questions-a-user-can-answer) for the question that never ends.
+
+</details>
+
+> **Before you start.**
 >
 > **Prerequisites:** [Post 06 - Tools in depth: schemas, structured output, and annotations](mcp-006).
-> **Safe to skip?** Skip it if the reader can already trace an `input_required` result and its retry field by field, gate a destructive tool behind a parameter the software development kit (SDK) resolves by elicitation, and say what a `requestState` key policy must look like behind a load balancer.
+>
+> **Safe to skip?** You can skip this post if you can trace an `input_required` result and its retry field by field, hide a tool's approval parameter from the model, and say which key your workers need behind a load balancer.
 >
 > **After reading, you will be able to:**
 >
@@ -12,15 +36,13 @@
 > - Handle accept, decline, and cancel as three separate outcomes rather than one.
 > - Protect requestState correctly on a server that runs more than one worker.
 
-![A sequence diagram with three lifelines, user, host and client, and server. Five numbered steps run down the page: a tools/call, an input_required result carrying inputRequests and requestState, an off-the-wire exchange between the host and the user, a second tools/call carrying inputResponses and the same requestState, and a complete result.](diagrams/01-mrtr-loop.svg)
-
-*The server never sends a request. It answers one, and the client comes back with a new one.*
-
 ---
 
 ## 1. The question: a tool that cannot finish without a human
 
-Here is a tool that should not ship as written. It is registered on a throwaway server in [`naive_tools.py`](codebox), which prints what it publishes and never calls it:
+Your laptop is slow, so you ask your assistant to free some memory. It lists the running processes, picks the largest one, and ends it. The largest one was your editor, with an hour of work in it.
+
+Nothing malfunctioned. The model had a tool that ends processes, and it used it:
 
 ```python
 @mcp.tool()
@@ -29,9 +51,9 @@ def terminate_process(pid: int) -> str:
     return f"Sent SIGTERM to {pid}."
 ```
 
-The model picks a process id, calls the tool, and something dies. There is no moment in that sequence where a person agreed. [Post 07](mcp-007) drew the line between the primitives by who pulls the trigger, and tools are the model-controlled one. Nothing in a tool call carries human intent.
+Your server has no sign that a person agreed. A host should let people refuse a tool call, but the server cannot tell whether it did. [Post 07](mcp-007) sorted MCP's building blocks by who pulls the trigger, and for tools that is the model. A tool call on its own carries no human intent.
 
-The obvious repair is worse. Add a parameter:
+The obvious repair is a flag:
 
 ```python
 @mcp.tool()
@@ -42,59 +64,74 @@ def terminate_process(pid: int, approved: bool) -> str:
     return f"Sent SIGTERM to {pid}."
 ```
 
-Now `approved` is in the published input schema, which is the description the model reads before it fills in the arguments. The same script prints it:
+It looks careful. But every ordinary parameter goes into the input schema, the description that the model reads before it fills in the arguments. [`naive_tools.py`](codebox) prints what this version publishes:
 
 ```
 properties: {"pid": {"title": "Pid", "type": "integer"}, "approved": {"title": "Approved", "type": "boolean"}}
 required:   ["pid", "approved"]
 ```
 
-That is a required field whose only purpose is to be set to `true` by the very thing it was meant to gate. Annotations do not help either: `destructiveHint` is a hint, the [Tools page](https://modelcontextprotocol.io/specification/2026-07-28/server/tools) says a client must treat annotations as untrusted unless they come from a trusted server, and [post 06](mcp-006) is blunt about hints not being enforcement.
+So the model is told that `approved` is required, and the model supplies it. We have asked the driver to sign their own speeding permit.
 
-What the tool actually needs is to get a question in front of a human and not act until the answer comes back. MCP calls that **elicitation**, and it is the only client feature in this revision that is not deprecated. How a server performs it changed completely in 2026-07-28, and the change is worth understanding for its own sake, because it is the clearest illustration of what statelessness did to the protocol. So the question for this post is: **how does a server ask the user a question in the middle of a tool call when there is no channel left to call back on?**
+> **Watch out.** Marking the tool with `destructiveHint` does not close the gap. The [Tools page](https://modelcontextprotocol.io/specification/2026-07-28/server/tools) says that clients must treat such annotations as untrusted unless they come from a trusted server. A hint may help a host decide what to show, and it enforces nothing ([post 06](mcp-006)).
+
+What we need is a question that reaches a person, and a tool that waits for the answer. MCP calls this **elicitation**. It is one of three features in which the client does something for the server. The other two, sampling and roots, are deprecated in this revision.
+
+How a server asks has changed completely, though. **How do you ask the user something in the middle of a tool call when there is no channel left to call back on?**
 
 ## 2. How this used to work, and why the back channel had to go
 
-Through revision 2025-11-25 the mechanism was the obvious one. JavaScript Object Notation Remote Procedure Call (JSON-RPC) 2.0 is symmetric by design: either end may send a request. So a tool handler, partway through its work, sent one of its own back down the connection, a request with its own `id` and the method `elicitation/create`, traveling from server to client.
+Up to and including revision 2025-11-25, a server simply asked. JSON-RPC 2.0, the message format under MCP, lets either side send a request. So a tool, halfway through its work, sent one back down the connection with the method `elicitation/create`. Then it waited for the reply, as if it had made a network call, and carried on. Sampling (`sampling/createMessage`) and roots (`roots/list`) worked the same way.
 
-It then awaited the client's response, exactly as if it had made a network call, and carried on. Nothing in JSON-RPC forbids this. MCP allowed it, and three client features used it, through the methods `elicitation/create`, `sampling/createMessage`, and `roots/list`.
+Three things had to hold while the user was reading the question:
 
-Three things had to be true for that to work. The connection had to be bidirectional and still open. The original `tools/call` had to remain in flight, unanswered, for as long as the user took to read the dialog. And the local variables of that half-finished handler had to stay in the memory of one specific process, because that process was the only one that could resume.
+- The connection stayed open in both directions.
+- The original `tools/call` stayed unanswered.
+- The half-finished tool, with all its local variables, stayed in the memory of one particular process.
 
-The last of those is the one that killed it. A request that must be finished by the same process that started it cannot be load balanced, cannot survive a deploy, and cannot be served by a stateless Hypertext Transfer Protocol (HTTP) worker. [Post 03](mcp-003) covered the sessionless model this revision adopted; the back channel was the last thing standing in its way.
+> **Predict first.** Your server works in this old way. A user has the question on the screen and goes to lunch. Meanwhile you install a new version, which restarts the server. The user comes back and clicks Yes. What happens to the call?
+>
+> - **A.** It continues, because the user's answer says what to do.
+> - **B.** It is lost, because nobody is left who can continue it.
+> - **C.** The new server asks the question a second time.
 
-So it was removed. The specification's Patterns overview page now says, without qualification:
+<details>
+<summary>Check your prediction</summary>
 
-> Servers **MUST NOT** initiate JSON-RPC requests, and clients do not send JSON-RPC responses.
+**B.** Only the old process knew how far the tool had got, and that process is gone. The new one has never heard of the call, so it can neither continue it nor ask again. The same happens with two copies of the server behind a load balancer, when the answer reaches the wrong copy.
 
-And the [MRTR page](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr) states the migration:
+</details>
 
-> Servers **MUST** send server-to-client requests (such as `roots/list`, `sampling/createMessage`, or `elicitation/create`) using the MRTR pattern. The previous pattern of server-initiated requests is no longer supported. **This is a breaking change.**
+The third condition is the expensive one. A call that only one process can finish does not survive a restart and cannot be handed to another worker. [Post 03](mcp-003) explained why this revision wants every request to stand on its own, and the back channel stood in the way. So it went. The [Patterns overview](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns) now says: "Servers **MUST NOT** initiate JSON-RPC requests, and clients do not send JSON-RPC responses."
+
+The [MRTR page](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr) spells out what that means for older code: "Servers **MUST** send server-to-client requests (such as `roots/list`, `sampling/createMessage`, or `elicitation/create`) using the MRTR pattern. The previous pattern of server-initiated requests is no longer supported. This is a breaking change."
 
 ![The old model on the left, where a server sends an elicitation/create request back down the connection and blocks waiting for a response, marked as removed; the new model on the right, where the server answers with an input_required result and the client returns with a second, independent tool call.](diagrams/02-back-channel-vs-return.svg)
 
 *Left, the server asks and waits. Right, the server answers and stops. Only the right-hand column exists in 2026-07-28.*
 
-Sampling and roots did not survive this transition as features worth teaching: both are deprecated as of 2026-07-28, and [post 18](mcp-018) covers what replaced sampling. Elicitation did survive, in a new shape. Older Python code that tries the old move meets an exception from the SDK. In [`resolve_rules.py`](codebox) a tool calls `ctx.elicit()` directly in its body, on a request at revision 2026-07-28, and the SDK refuses before anything reaches the wire:
+If you have Python code that still asks the old way, by calling `ctx.elicit()` inside the tool, the software development kit (SDK) stops it on a request of revision 2026-07-28, before anything is sent to the user. [`resolve_rules.py`](codebox) tries it:
 
 ```
 ctx.elicit() called in the tool body: NoBackChannelError -32600: Cannot send 'elicitation/create': this transport context has no back-channel for server-initiated requests.
 ```
 
-`NoBackChannelError` lives in `mcp.shared.exceptions`, and the client receives it as a JSON-RPC error with code `-32600` (`Invalid Request`). There is no path back.
+The client sees a JSON-RPC error with code `-32600` (`Invalid Request`). [Post 18](mcp-018) covers what replaced sampling. Here we stay with elicitation.
 
 ## 3. MRTR: return `input_required`, get retried
 
-The replacement is four steps. Quoting the MRTR page:
+The replacement is called a **Multi Round-Trip Request**, or MRTR. The MRTR page describes it in four steps:
 
-1. Client sends an initial request to the server with the parameters needed to perform the operation.
-2. Server determines that additional information is required to fulfill the request and responds requesting more information.
-3. Client gathers the requested information from the user or other sources, then retries the original request including the additional requested information.
-4. Server determines it has sufficient information to complete the operation, and responds with the final result.
+1. "Client sends an initial request to the server with the parameters needed to perform the operation."
+2. "Server determines that additional information is required to fulfill the request and responds requesting more information."
+3. "Client gathers the requested information from the user or other sources, then retries the original request including the additional requested information."
+4. "Server determines it has sufficient information to complete the operation, and responds with the final result."
 
-Step 2 is the whole idea. The server does not ask; it *answers*, and its answer happens to be "not yet, and here is what I need." The original request is then **finished**. It got a JSON-RPC result, it is closed, and the server holds nothing.
+Step 2 holds the whole idea. The server does not ask. It *answers*, and its answer is "not yet, and here is what I need". The original request is now finished, and the server has nothing to hold on to.
 
-The tag that marks such an answer is `resultType`, which [post 03](mcp-003) introduced. Every result in this revision carries one, and the core protocol defines two values, `"complete"` and `"input_required"`. The schema gives the interim result two optional fields:
+### What the server sends
+
+Every result carries a `resultType` ([post 03](mcp-003)). The core protocol defines two values: `"complete"`, and `"input_required"` for an answer of this kind. The second kind has two more fields:
 
 ```typescript
 export interface InputRequiredResult extends Result {
@@ -103,7 +140,7 @@ export interface InputRequiredResult extends Result {
 }
 ```
 
-`inputRequests` is a **map**, not a list. Its keys are identifiers the server invents and which must be unique within the request; its values are bare request objects, with `method` and `params` but no `jsonrpc` and no `id`. Only three methods may appear as values, and only one of them is not deprecated:
+**`inputRequests` holds the questions.** It is a map. The server makes up the keys, which must be unique within the request. Each value is a bare request with a `method` and `params`, and without the usual `jsonrpc` and `id`. Three methods may appear here:
 
 | `method` | Client capability required |
 |---|---|
@@ -111,9 +148,11 @@ export interface InputRequiredResult extends Result {
 | `"sampling/createMessage"` | `sampling`, deprecated |
 | `"roots/list"` | `roots`, deprecated |
 
-`requestState` is "an opaque string meaningful only to the server. Clients **MUST NOT** inspect, parse, modify, or make any assumptions about its contents." Section 5 is about what belongs in it.
+**`requestState` is the server's note to itself.** The specification calls it "an opaque string meaningful only to the server", and adds that clients "**MUST NOT** inspect, parse, modify, or make any assumptions about its contents". Section 5 looks at what goes into it.
 
-The retry side is the mirror image. `CallToolRequestParams`, `ReadResourceRequestParams`, and `GetPromptRequestParams` all extend a common base:
+### What the client sends back
+
+The client repeats the request and adds two fields:
 
 ```typescript
 export interface InputResponseRequestParams extends RequestParams {
@@ -122,31 +161,41 @@ export interface InputResponseRequestParams extends RequestParams {
 }
 ```
 
-That inheritance is the reason `tools/call`, `resources/read`, and `prompts/get` are the only three methods that participate in MRTR. Servers **must not** send an `InputRequiredResult` on anything else. Note also where the two fields sit: inside `params`, as siblings of `name` and `arguments`. They are **not** in `_meta`.
+Only `tools/call`, `resources/read`, and `prompts/get` accept these fields. A server **must not** answer any other request with an `InputRequiredResult`. The client has four rules to follow:
 
-**What a server may and must do.** The MRTR page lists eight requirements, and they are short enough to read in full.
+1. If the result has `inputRequests`, the client **must** collect those answers before it retries. If it has only `requestState`, the client **may** retry at once.
+2. The client **must** send back the exact `requestState` it received. If it received none, it **must not** send one.
+3. **The JSON-RPC `id` of the retry must be a new one**, because the two requests are independent.
+4. Both fields belong to the retry of this one request. The client **must not** use them for anything else that it has in flight.
+
+> **Watch out.** The two new fields go directly into `params`, next to `name` and `arguments`. In this revision so much else travels in `_meta` that it is easy to put them there by habit, where the server does not look for them.
+
+<details>
+<summary>Show the eight rules for the server</summary>
+
+The rules that matter most come back below, at the step where each one bites.
 
 1. A server **may** answer any supported client request with an `InputRequiredResult`.
-2. It **may** include `inputRequests`. Keys are server-assigned and **must** be unique within the scope of the request; values **must** be an `ElicitRequest`, a `CreateMessageRequest`, or a `ListRootsRequest`.
-3. It **may** include `requestState`, encoded however it likes: base64-encoded JSON, an encrypted JSON Web Token (JWT), serialized binary. The protocol never looks inside.
-4. It **must** treat `requestState` as attacker-controlled input. If that state influences authorization, resource access, or business logic, the server **must** protect its integrity and **must** reject state that fails verification. The protection may be omitted only when tampering can cause nothing worse than the request failing.
-5. To prevent replay it **should** bind three things inside the protected payload and check each on receipt: the authenticated principal, a short expiry, and an identifier for the originating request such as the method name plus a digest of its salient parameters.
-6. Every `InputRequiredResult` **must** carry at least one of `inputRequests` or `requestState`.
-7. A server **must not** send an `inputRequests` entry for a capability the client did not declare.
-8. A server **must not** assume the client will fulfill the requests or retry at all, and it **may** return `input_required` on repeated attempts at the same request.
+2. It **may** include `inputRequests`. Keys are assigned by the server and **must** be unique within the request. Values **must** be an `ElicitRequest`, a `CreateMessageRequest`, or a `ListRootsRequest`.
+3. It **may** include `requestState`, in any encoding: base64-encoded JSON, an encrypted JSON Web Token (JWT), serialised binary. The protocol never looks inside.
+4. It **must** treat `requestState` as input controlled by an attacker. If the state influences authorisation, access to resources, or business logic, the server **must** protect its integrity and **must** reject state that fails the check. It **may** leave out the protection only when tampering can cause nothing worse than a failed request.
+5. To prevent replay, it **should** put three things inside the protected state and check each on receipt: the authenticated user, a short expiry, and an identifier of the original request, such as the method name plus a digest of its important parameters.
+6. Every `InputRequiredResult` **must** carry `inputRequests`, `requestState`, or both.
+7. A server **must not** send an `inputRequests` entry that needs a capability the client did not declare.
+8. A server **must not** assume that the client will answer or retry at all. It **may** return `input_required` several times for the same request.
 
-**What a client must do.** Four requirements, and the third is the one that surprises people.
-
-1. If the result carries `inputRequests`, the client **must** construct those inputs before retrying. If it carries only `requestState`, the client **may** retry immediately.
-2. If the result carries `requestState`, the client **must** echo the exact value back and **must not** inspect, parse, or modify it. If there was no `requestState`, the client **must not** invent one.
-3. **The JSON-RPC `id` on the retry must differ from the original**, because they are two independent requests.
-4. Both fields affect only the retry of that one request. They **must not** be attached to anything else the client has in flight.
+</details>
 
 ## 4. The complete message loop
 
-Here is the whole thing on the wire, against the project's own server rather than an illustration. [`mrtr_wire.py`](codebox) starts [post 05](mcp-005)'s project over Streamable HTTP on a free loopback port and talks to it with nothing but `httpx`, composing every message by hand. The process id is `999999`, which does not exist, so nothing is ever terminated.
+Now let's watch it happen. [`mrtr_wire.py`](codebox) starts the server of [post 05](mcp-005) and talks to it over plain Hypertext Transfer Protocol (HTTP), with every message written by hand. We ask it to end process `999999`, which does not exist, so nothing gets hurt.
 
-**Message 1, client to server.** The model picked the tool and supplied the one argument it can see.
+### Message 1: the model calls the tool
+
+The model has filled in the one argument that it can see, `{"pid": 999999}`. The request is an ordinary `tools/call` with `id` 1. One line in its `_meta` matters here: the client declares `"elicitation": {"form": {}}`, which means "I can show a form to a user".
+
+<details>
+<summary>Show message 1 in full</summary>
 
 ```http
 Content-Type: application/json
@@ -182,9 +231,25 @@ Mcp-Name: terminate_process
 }
 ```
 
-The client declared `elicitation` with form mode. That declaration is what makes everything below legal, because server requirement 7 forbids an `inputRequests` entry for a capability the client did not declare. Section 12 shows what the server answers when the declaration is missing.
+</details>
 
-**Message 2, server to client.** HTTP `200`. The server has the process id but not the user's consent, so it answers with a question. The script shortens `requestState` for printing; the real value is a sealed token of about 400 characters that starts with `v1.` and is different on every run.
+> **Watch out.** Without that declaration the server is not allowed to ask, and the call fails before the tool runs. The error is `-32021` (`MissingRequiredClientCapability`) with HTTP status 400, and its `requiredCapabilities` field names what was missing. You will meet it in tests: a `Client(mcp)` without an `elicitation_callback` declares nothing.
+
+<details>
+<summary>Show the refusal</summary>
+
+```
+--- first call with no elicitation capability: HTTP 400
+{"code": -32021, "message": "Client did not declare the form elicitation capability required by resolver 'system_info.interactive:_confirm_terminate'", "data": {"requiredCapabilities": {"elicitation": {"form": {}}}}}
+```
+
+The message also names the function that wanted to ask, which is the fastest way to find it.
+
+</details>
+
+### Message 2: the server answers with a question
+
+The status is HTTP `200`. The script shortens `requestState` for printing. The real one is a sealed string of about 400 characters, different on every run.
 
 ```json
 {
@@ -231,13 +296,19 @@ The client declared `elicitation` with form mode. That declaration is what makes
 }
 ```
 
-Read that carefully, because four things in it are the post. `resultType` is `"input_required"`, so this is a result and not a request. Request `1` is now complete and closed, and the server retains nothing about it. `system_info.interactive:_confirm_terminate` is a key the server made up; section 6 shows where the SDK gets it. And the `elicitation/create` object has a `method` and `params` but no `jsonrpc` and no `id`, because it is a bare request object living inside a map, not a message. The SDK also writes `"mode": "form"` explicitly, which the specification allows a form-mode request to omit, and `serverInfo` rides in the result's `_meta` with an empty `version` because the project never sets one.
+Three things to notice:
 
-There is no `ttlMs` and no `cacheScope` either (the script checks for both and prints `absent`). The [Caching page](https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/caching) says interim results are not cacheable and carry no caching hints.
+- **This is a result.** It has `id` 1 and a `resultType`, so request 1 is closed.
+- **The question sits inside it as data.** The `elicitation/create` object has no `id` of its own, because it is an entry in a map and not a message.
+- **The long key is a name that the server chose.** Section 6 shows where the SDK gets it.
 
-**Off the wire.** The host shows which server is asking, renders a checkbox and a text field from `requestedSchema`, and lets the user review, edit, decline, or dismiss. The user checks the box and submits. No MCP message is involved in any of this.
+> **Good to know.** This answer has no caching fields, `ttlMs` and `cacheScope`, and the script checks that they are absent. The [Caching page](https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/caching) says that interim results are not cacheable. The final result of a retry **must not** be cached either, because it depends on an answer that is not part of the cache key.
 
-**Message 3, client to server.** The retry.
+### Off the wire: the user decides
+
+The host shows which server is asking, and draws a checkbox and a text field from `requestedSchema`. The user ticks the box and submits. No MCP message is involved.
+
+### Message 3: the client calls again
 
 ```json
 {
@@ -274,9 +345,18 @@ There is no `ttlMs` and no `cacheScope` either (the script checks for both and p
 }
 ```
 
-The `id` is `2`, not `1`. The method, the tool name, and all the original arguments are re-sent verbatim. `inputResponses` is keyed by the same string the server assigned, and its value is a bare `ElicitResult`. `requestState` goes back byte for byte; the client did not parse it and was forbidden to. The `_meta` keys are present again, because capabilities are declared per request and the specification says servers must not infer them from prior requests.
+Compare it with message 1:
 
-**Message 4, server to client.** HTTP `200`. The server verified the seal on `requestState`, checked what it binds (section 5), restored the answer, ran the tool body, and the body reached the process lookup.
+- **The `id` is new.** This is a second request, and it repeats the method, the name, and the arguments.
+- **The answer sits under the key of the question**, and `requestState` comes back exactly as it was.
+- **The capabilities are declared again**, because a server must not rely on what an earlier request said.
+
+### Message 4: the tool finally runs
+
+The server checks the state, takes out the answer, and only now runs the body of the tool. The body looks for the process and does not find it: `"No process with pid 999999 is running."`, with `resultType` `"complete"`.
+
+<details>
+<summary>Show message 4 in full</summary>
 
 ```json
 {
@@ -304,34 +384,65 @@ The `id` is `2`, not `1`. The method, the tool name, and all the original argume
 }
 ```
 
-Two HTTP request and response pairs. Two independent JSON-RPC exchanges. Zero server-initiated requests, and zero session state. Nothing in message 3 depends on which process answered message 1, which is the property section 5 puts to the test with more than one worker.
+</details>
+
+Two requests, two answers, and no session. Nothing in message 3 says which process answered message 1. So could a completely different process answer it?
 
 ## 5. Carrying state across round trips without a session
 
-Message 3 had to stand on its own. If the server had kept the half-finished tool call in a dictionary keyed by request id, a retry arriving at a second worker would have found an empty dictionary and the call would have failed. **State cannot live in memory.** Not in a module-level dict, not in an `asyncio` future, not in a `contextvar`.
+Suppose the server had kept the half-finished call in a Python dictionary. A retry that reached a second worker would find that worker's dictionary empty. If any worker may get the retry, **the state cannot live in one worker's memory**. The retry has to bring it along, and it does so in two ways.
 
-Exactly two things survive a round trip.
+**The arguments come back.** The retry is a complete call, and for many tools that is enough. SEP-2322, the Specification Enhancement Proposal that introduced MRTR, says so in its worked example: "No `requestState` is needed yet, since the original tool call arguments will be re-sent on retry".
 
-**The client re-sends the original parameters.** The retry is a complete request: same method, same tool name, same arguments. For many tools that is enough on its own, and SEP-2322, the Specification Enhancement Proposal that introduced MRTR, says so in its own worked example: "No `requestState` is needed yet, since the original tool call arguments will be re-sent on retry."
+**`requestState` carries the rest.** Whatever the server looked up or learned in an earlier round goes in here. The SDK records which questions it asked and which were answered, so that it need not ask the same one twice.
 
-**`requestState` carries whatever the arguments do not.** Anything the server computed, looked up, or already gathered in an earlier round goes here. When a call takes three rounds, the state typically grows each time to accumulate what has been answered so far. The SDK uses it exactly that way: it records each answered question in the state so that no question is asked twice.
+But this note travels through the client, and a client may be malicious or broken. The specification warns: "Because `requestState` passes through the client, malicious or compromised clients could attempt to modify it to alter server behavior, bypass authorization checks, or corrupt server logic."
 
-Because it travels through the client, `requestState` is attacker-controlled input by definition. The specification is direct about the threat:
+That is why the state must be protected. The SDK does it for you. It seals the state with AES-256-GCM, a cipher that hides the content and also detects any change to it. Inside the seal it puts an expiry time, the method, the tool's name, a digest of the arguments, the server's name, and the user's identity when the connection has one. Your tool never touches any of this.
 
-> Because `requestState` passes through the client, malicious or compromised clients could attempt to modify it to alter server behavior, bypass authorization checks, or corrupt server logic.
+> **Predict first.** The user has agreed to end process 999999. A dishonest client now sends the retry with that yes and the untouched `requestState`, but changes the argument to `"pid": 4242`. What does the server do?
+>
+> - **A.** It refuses the request with an error.
+> - **B.** It ends process 4242, because the seal is intact.
+> - **C.** It asks the user again, this time about process 4242.
 
-Hence server requirement 4. The example value the MRTR page prints is literally the string `"AEAD-protected blob"`, which is the specification signaling the expected construction rather than a format. AEAD is authenticated encryption with associated data: the payload is both encrypted and tamper-evident, so a modified blob fails verification instead of decrypting into something useful.
+<details>
+<summary>Check your prediction</summary>
 
-**What the Python SDK does, and where its default stops working.** `MCPServer` seals `requestState` itself. Tool code never touches the token; the SDK's own state is sealed and unsealed at the boundary, with Advanced Encryption Standard encryption with a 256-bit key in Galois/Counter Mode (AES-256-GCM), with an expiry, the method, the tool name, a digest of the arguments, and the server's name sealed inside, plus the authenticated principal when the transport has one. By default the key is a **process-local ephemeral key**, generated at startup.
+**A.** The seal is intact, and the arguments no longer match the digest inside it. A yes for one process cannot be spent on another. The server does not start a new question either: state that fails a check is rejected.
 
-That default is correct for `stdio` and for a single-process server, and it is wrong for anything else. Two workers behind a load balancer have two different keys, and a restarted worker has a new one. For a real deployment, every worker is given the same key. [`two_workers.py`](codebox) builds each worker of a small `fleet` service with this function:
+</details>
+
+The script tries this, and also changes a single character of the state:
+
+```
+--- arguments changed to pid 4242: HTTP 400
+{"code": -32602, "message": "Invalid or expired requestState", "data": {"reason": "invalid_request_state"}}
+--- one character of requestState changed: HTTP 400
+{"code": -32602, "message": "Invalid or expired requestState", "data": {"reason": "invalid_request_state"}}
+```
+
+Both refusals carry the code `-32602` (`Invalid params`) and look identical on purpose, so that the client cannot tell which check failed. The server's log tells them apart:
+
+```
+  mcp.server.request_state: requestState rejected on tools/call: request binding
+  mcp.server.request_state: requestState rejected on tools/call: seal
+```
+
+> **Tip.** When you see `Invalid or expired requestState`, go straight to the server's log. No amount of staring at the client's side will help, because the reason is never sent there.
+
+### One key for all workers
+
+A seal needs a key. By default the SDK makes up a fresh one when the process starts. That suits a server that runs as a single process, for example over stdio. Several workers each get a different key, and a restarted worker gets a new one.
+
+[`two_workers.py`](codebox) shows the difference. It starts three workers of a small `fleet` service, each built like this:
 
 ```python
     security = None if key == "ephemeral" else RequestStateSecurity(keys=[bytes.fromhex(key)])
     mcp = MCPServer("fleet", request_state_security=security)
 ```
 
-It starts three workers on loopback ports, A and B with one shared 32-byte key and C with the default, asks A, and sends the retry elsewhere:
+A and B share one key. C keeps the default. We ask A and send the retry to the others:
 
 ```
 tools/call on A          -> HTTP 200, input_required, key '__main__:ask'
@@ -340,9 +451,20 @@ retry on C (its own key) -> HTTP 400, error -32602 'Invalid or expired requestSt
 same retry replayed on A -> HTTP 200, complete: 'Restart of billing approved.'
 ```
 
-The retry that lands on B succeeds although B never saw the question. The one that lands on C fails, and C is exactly what every worker looks like with the default key, or after a restart. The error is deliberately uninformative: `-32602` (`Invalid params`) with the message `Invalid or expired requestState` and `data` of `{"reason": "invalid_request_state"}`, whatever the cause. The real reason goes only to the server's log.
+B finishes a call that it never saw. That is what all this machinery is for. C cannot open the seal, and C is what every worker looks like if you leave the default in place.
 
-Two constructors check the policy, `RequestStateSecurity` the key and `MCPServer` the name, and the same script prints both after the default lifetime:
+> **Watch out.** This fault hides well. With one worker on your laptop everything passes. With several workers on the default key, only the retries that happen to reach the worker that asked will succeed, so the failure looks random. Give every worker the same key from the start.
+
+The settings have three more rules, which the same script prints:
+
+- A key has at least 32 bytes.
+- `keys` is a list, so that you can change keys without an interruption. The first one seals, and all of them can open.
+- The server needs a name, or an explicit `audience`. The name goes into the seal, so that another service with the same keys cannot use the state.
+
+Sealed state is valid for ten minutes unless you set `ttl`. So the user from Section 2 who went to lunch needs two things from you: a key that survives the restart, and a `ttl` longer than lunch. Without them, the late yes is refused with the same `-32602`.
+
+<details>
+<summary>Show how the SDK refuses a bad setting</summary>
 
 ```
 default lifetime of sealed state: 600.0 seconds
@@ -350,17 +472,26 @@ a 16-byte key: ValueError: request-state keys must be at least 32 bytes of secre
 a policy on a server with no name: ValueError: request_state_security is configured but this server has no name. Sealed requestState carries the server name as an audience claim, so state minted by another service that shares the same keys is rejected; unnamed servers would all stamp the same placeholder and the check would mean nothing. Name the server (MCPServer("my-service", ...)) or set RequestStateSecurity(audience=...).
 ```
 
-Keys are at least 32 bytes each, and `keys` is a list so that keys can rotate: the first key seals and every key in the list unseals. A server given a key policy must have a name, or an explicit `audience`, because the name is sealed into the state as an audience claim. Sealed state lives for ten minutes unless `ttl` says otherwise.
+</details>
 
-Two further notes. Replay defenses bound the window; they do not make state single-use. The last line of the run above replays the same retry on A and it succeeds again. If a given `requestState` must be redeemable at most once, a one-time payment for instance, the server has to enforce that itself, server-side, as the MRTR page requires. And the Caching page says results produced by an MRTR retry **must not** be cached at all, because they depend on inputs that are not part of any cache key.
+> **Find the mistake.** A colleague reviews this design and writes: "The state is encrypted, tied to the arguments, and expires after ten minutes. So one yes from the user can lead to one restart at most." Look at the four lines from the workers again. What is wrong?
 
-Nothing here forbids a stateful server. Section 9 describes a flow that requires one. `requestState` then degenerates into a lookup key, and the specification suggests exactly that: "Servers needing to correlate an elicitation across retries encode their own identifier in `requestState`."
+<details>
+<summary>Show the mistake</summary>
+
+**The last line is the same retry, sent a second time, and it succeeds.** The seal says that the state is genuine, that it fits this call, and that it is not too old. It does not say that it has not been used. Within the ten minutes, one yes can be spent more than once.
+
+</details>
+
+If something may happen only once, such as a payment, your server has to remember that it has happened. The MRTR page makes this the server's duty. MCP keeps no state between requests, and nothing forbids your server a database.
+
+Once there is a database, `requestState` can be as small as a lookup key. The specification's change log suggests this for matching an elicitation across retries: servers "encode their own identifier in `requestState`".
 
 ## 6. Writing it: `Resolve` and `Elicit`
 
-None of the above appears in the tool body. The high-level SDK expresses an elicitation as a **parameter the model cannot see**, filled in by a resolver function. The complete file is [`interactive.py`](codebox), and the blocks below are excerpts of it.
+After all that wire format, the Python is short. The idea is a **parameter that the model cannot see**, filled in by a function on the server. The code comes from [`interactive.py`](codebox).
 
-First, the shape of the question, as an ordinary Pydantic model:
+First, the shape of the answer, as an ordinary Pydantic model:
 
 ```python
 class TerminateConfirmation(BaseModel):
@@ -375,19 +506,10 @@ class TerminateConfirmation(BaseModel):
     )
 ```
 
-Then a resolver, which returns an `Elicit(...)` rather than performing one:
+Next, a **resolver**: the function that fills in the parameter. It does not ask anybody anything. It returns an `Elicit`, a description of the question. Here it is without its docstring:
 
 ```python
 def _confirm_terminate(pid: int) -> Elicit[TerminateConfirmation]:
-    """Build the confirmation question for a specific pid.
-
-    The question is derived from the tool's arguments and a lookup keyed by
-    them. That is not a style preference. The SDK matches a recorded answer
-    against a digest of the exact rendered question, so if this string changed
-    between rounds, for example because it embedded a timestamp or a live
-    memory reading, the recorded answer would never match and the call would
-    never converge (the SDK client gives up after ten rounds).
-    """
     try:
         name = psutil.Process(pid).name()
     except (psutil.NoSuchProcess, psutil.AccessDenied):
@@ -399,19 +521,9 @@ def _confirm_terminate(pid: int) -> Elicit[TerminateConfirmation]:
     )
 ```
 
-The resolver takes `pid`, and the SDK supplies it by matching the parameter name against the tool's own arguments. Then the tool:
+The resolver wants a `pid`, and the SDK passes the tool's own argument of that name. Last, the tool, without its annotations, docstring and comments:
 
 ```python
-@mcp.tool(
-    title="Terminate a process",
-    annotations=ToolAnnotations(
-        title="Terminate a process",
-        read_only_hint=False,
-        destructive_hint=True,
-        idempotent_hint=False,
-        open_world_hint=False,
-    ),
-)
 def terminate_process(
     pid: int,
     approval: Annotated[
@@ -419,19 +531,6 @@ def terminate_process(
         Resolve(_confirm_terminate),
     ],
 ) -> str:
-    """Terminate a running process, after the user confirms.
-
-    Args:
-        pid: The process id to terminate.
-    """
-    # `approval` is invisible to the model. The published input schema for this
-    # tool contains `pid` and nothing else, so the model cannot fabricate an
-    # approval by passing one as an argument. That is the point.
-    #
-    # Annotating as ElicitationResult[...] rather than the bare model means we
-    # get the full three-way outcome to branch on. Annotating it as the bare
-    # TerminateConfirmation would instead raise a ToolError on decline, which is
-    # fine when there is nothing useful to say about a refusal.
     if isinstance(approval, DeclinedElicitation):
         return f"Not terminated. The user declined to confirm ending process {pid}."
     if isinstance(approval, CancelledElicitation):
@@ -442,7 +541,9 @@ def terminate_process(
         return f"Not terminated. The user answered no for process {pid}."
 ```
 
-**The security property is measured, not asserted.** The `approval` parameter is stripped from the published input schema. [`published_schema.py`](codebox) imports the project, connects an in-memory client, and prints the function's own parameters next to what `tools/list` publishes:
+After these lines the tool ends the process. It reads as if the answer had been there all along. The SDK does the returning and the retrying around it.
+
+[`published_schema.py`](codebox) compares the function with what the model is told about it:
 
 ```
 Python parameters of terminate_process: ['pid', 'approval']
@@ -450,60 +551,75 @@ published properties:                   ['pid']
 published required:                     ['pid']
 ```
 
-`approval` is absent. A model reading `tools/list` sees a tool that takes a process id and nothing else, so it has no field in which to fabricate its own approval. That is the difference between this and the `approved: bool` parameter from section 1, and it is the reason to reach for `Resolve` rather than rolling a flag by hand. The project's own suite asserts the same thing in `test_resolved_parameter_is_hidden_from_the_model`.
+The model cannot see `approval`. But a model can send fields that nobody asked for.
 
-**Transport selection is automatic and revision-gated.** The SDK reads the revision the client declared in `_meta` and branches on it; its source pins the switch as `_INPUT_REQUIRED_VERSION = "2026-07-28"`. At 2026-07-28 or later the questions are batched into an `InputRequiredResult`, as section 4 showed. For a client at 2025-11-25 or earlier the same tool sends the old server-to-client request instead. The tool is written once and serves both eras; this post exercises only the first.
+> **Predict first.** A model has read about this tool somewhere. It sends `pid` together with an `approval` of its own, which says that the user accepted and confirmed. What happens?
+>
+> - **A.** The tool runs without asking, because the parameter is already filled in.
+> - **B.** The call fails, because the schema does not list `approval`.
+> - **C.** The extra field is ignored, and the user is asked as usual.
 
-**The registration rules**, all enforced when the decorator runs, all worth knowing before fighting one. [`resolve_rules.py`](codebox) registers a deliberately wrong tool for each refusal and calls a correct one for each behavior.
+<details>
+<summary>Check your prediction</summary>
 
-- `Resolve` is honored **on tools only**. On a prompt the parameter is published as an ordinary prompt argument; section 12 shows what that costs.
-- Only a top-level `Annotated[T, Resolve(f)]` counts. `Annotated[T, Resolve(f)] | None` raises `InvalidSignature`.
-- A resolver's parameters must each be a `Context`, another `Resolve(...)`, or a tool argument matched **by name**. Anything else raises `InvalidSignature` at registration.
-- Resolver cycles raise `InvalidSignature`.
-- A resolver's return annotation may carry **at most one** `Elicit`, `Sample`, or `ListRoots` arm.
-- **`Resolve(...)` combined with a declared `InputRequiredResult` return type on the same tool is rejected at registration.** There is one `requestState` channel per call, and the multi-round flow is driven either by hand or by `Resolve`, not both.
-- Within one round, each resolver runs once, keyed by resolver identity, so two parameters backed by the same function ask one question.
-- Synchronous resolvers run on a worker thread.
-- The key that appears in `inputRequests` on the wire is derived from the resolver's `module:qualname`, which is stable across workers. That is what makes the whole thing work on stateless HTTP.
+**C.** The server fills this parameter only from its resolver, so what the model sends under that name goes nowhere. B is a reasonable guess, and a stricter server could behave that way. This SDK lets the call through and drops the field.
 
-Two of the printed refusals show the style of all five, each naming the rule it enforces:
+</details>
+
+The same script plays that model, with a user who declines:
 
 ```
-with_input_required: InvalidSignature: Tool 'with_input_required' combines Resolve(...) parameters with an InputRequiredResult return; a call has one input_required channel, so the multi-round flow is driven either by resolvers or by the tool body, not both
+arguments sent: {"pid": 999999, "approval": {"action": "accept", "data": {"confirm": true}}}
+dialogs shown:  1
+result:         Not terminated. The user declined to confirm ending process 999999.
+```
+
+This is the difference between `Resolve` and the flag of Section 1. Know its limit too. The server learns that the *client* reported a yes. That a person gave it is a promise of the host, and no server can check it from its side.
+
+### The rules of `Resolve`
+
+[`resolve_rules.py`](codebox) breaks these rules one at a time. These five are checked when the tool is registered, and a violation raises `InvalidSignature`:
+
+- `Annotated[T, Resolve(f)]` has to be the whole annotation. Adding `| None` is refused.
+- Each parameter of a resolver is a `Context`, another `Resolve(...)`, or a tool argument **of the same name**.
+- Resolvers must not depend on each other in a circle.
+- One resolver asks one question. Its return type names at most one `Elicit`, `Sample`, or `ListRoots`.
+- A tool uses `Resolve`, or returns an `InputRequiredResult` by hand. It cannot do both, because a call has only one `requestState`.
+
+The refusals say what is wrong:
+
+```
 unknown_parameter: InvalidSignature: Resolver 'needs_user' parameter 'user' cannot be resolved: expected a Context, an Annotated[_, Resolve(...)], or a tool argument by name
 ```
 
-The two call-time behaviors print as:
+> **Tip.** These errors appear while your server is starting, so the server never gets that far, and a host may only tell you that the process died. Start the server once in a terminal, and you will see the message.
 
-```
-one resolver behind two parameters: a=accept b=accept; questions shown: 1
-thread the plain resolver ran on: 'AnyIO worker thread' (the call itself: 'MainThread')
-```
+When a call comes in, two parameters with the same resolver share one question. A resolver that is not `async` runs on a worker thread. Its module and function name become the key in `inputRequests`, `system_info.interactive:_confirm_terminate` in our example. Every worker that runs the same code arrives at the same key.
+
+The SDK also looks at the revision that the client declares. For a client on 2025-11-25 or earlier, the same tool asks in the old way. You write it once.
+
+> **Watch out.** `Resolve` works on tools only, and on a prompt nothing warns you. The parameter is published as an ordinary argument that the user should fill in, and `prompts/get` fails with `-32603`, an internal server error. The protocol does allow a prompt to return `input_required`. It is this shortcut that does not reach that far.
 
 ## 7. Schema rules for what can be asked
 
-Form mode schemas are deliberately poor, because every client has to render them:
-
-> To simplify client user experience, form mode elicitation schemas are limited to **flat objects with primitive properties only**.
-
-Four property types are allowed, and that is the whole list.
+You cannot send any form you like. Every client has to be able to draw it, so the specification keeps the schema small. In its words, form schemas "are limited to flat objects whose properties are strings, numbers, booleans, or enums".
 
 | Type | Constraints a server may set |
 |---|---|
 | `string` | `minLength`, `maxLength`, `format`, `default` |
 | `number` or `integer` | `minimum`, `maximum`, `default` |
 | `boolean` | `default` |
-| enum | single-select or multi-select, four shapes |
+| enum | choose one or several, with or without display titles, `default` |
 
-The permitted string formats are exactly `email`, `uri`, `date`, and `date-time`. Enums come as a bare `enum` array, as `oneOf` with `const` and `title` when display labels are wanted, and in two array-typed multi-select forms with `minItems` and `maxItems`. An older `enumNames` shape still exists in the schema and is documented for removal, so new code should not be written against it.
+A string's `format` is `email`, `uri`, `date`, or `date-time`. An enum with several choices is the only list allowed, and it may set `minItems` and `maxItems`. There are no nested objects and no conditional fields. A client that supports defaults **should** fill them in for the user. Our own form is one boolean and one string, both flat.
 
-Everything else is out: no nested objects, no arrays of objects beyond enum multi-selects, no `$ref`, no conditionals. `ElicitResult.content` values are typed `string | number | boolean | string[]`, which is the same restriction seen from the other side. Every primitive supports `default`, and clients that support defaults **should** pre-populate the field. The `requestedSchema` in section 4 is what the SDK renders from `TerminateConfirmation`: one boolean, one string with a `default` of `""`, both flat.
+> **Good to know.** You may still meet a form that carries its display names in a field called `enumNames`. The schema keeps that shape for now and announces that it will be removed, so do not use it in new code.
 
-One rule is a hard prohibition rather than a limitation. Servers **must not** use form mode to request passwords, application programming interface (API) keys, access tokens, or payment credentials, and **must** use URL mode, which sends the user to a Uniform Resource Locator (URL) of the server's choosing, for anything involving them. The specification narrows what it means by sensitive: secrets and credentials that grant access or authorize transactions. A name, an email address, or a username is not categorically prohibited.
+There is also a rule about *what* you may ask. A form's answer passes through the client. So a server **must not** use a form to ask for passwords, API keys, access tokens, or payment credentials. A name, an email address, or a username is not ruled out as such. For secrets the server **must** use the other kind of elicitation, URL mode, which we come to in Section 9.
 
 ## 8. Accept, decline, cancel
 
-The client's answer is an `ElicitResult`, and it has three actions:
+The client's answer has one of three actions:
 
 ```typescript
 export interface ElicitResult {
@@ -512,15 +628,17 @@ export interface ElicitResult {
 }
 ```
 
-**Accept** means the user explicitly approved and submitted. In form mode `content` holds the submitted data; in URL mode it is omitted. **Decline** means the user explicitly said no: they clicked Reject, or Decline, or No. **Cancel** means the user dismissed without choosing: closed the dialog, clicked outside it, pressed Escape, or the browser failed to load.
+- **Accept:** the user submitted the form. `content` holds what they entered.
+- **Decline:** the user said no to the request, for example with a Decline button.
+- **Cancel:** the user made no choice. They closed the window or pressed Escape, or the browser failed to load.
 
-Decline and cancel are not errors and there is no separate channel for them. They travel back to the server inside `inputResponses` on the retry, exactly like an accept, and the tool sees them as a value to branch on.
+None of these is an error. All three travel back in `inputResponses`, and the tool reads them as an ordinary value.
 
 ![Three columns, one per action, answering the same four questions down the page: what the user did, which SDK class arrives, whether it carries data, and what the terminate_process tool does. Only accept carries data, and even it acts only when the confirm field is true. A footer notes that none of the three is an error, that all three ride back inside inputResponses on the retry, and that an accept in URL mode means consent rather than completion.](diagrams/03-three-outcomes.svg)
 
-*Three outcomes, three code paths. Collapsing decline and cancel into "no" throws away the difference between a refusal and a closed window.*
+*Three outcomes, three code paths. If you treat decline and cancel both as "no", you lose the difference between a refusal and a closed window.*
 
-[`four_outcomes.py`](codebox) drives the project's tool through an in-memory client whose elicitation callback plays the user, once per answer; the client performs the MRTR retry itself:
+[`four_outcomes.py`](codebox) plays a user who gives each answer in turn. Three actions make four outcomes:
 
 ```
 accept {"confirm": true}     isError=false  No process with pid 999999 is running.
@@ -529,23 +647,17 @@ decline                      isError=false  Not terminated. The user declined to
 cancel                       isError=false  Not terminated. The confirmation was dismissed for process 999999.
 ```
 
-The second row is the one worth pausing on. `action: "accept"` means the user submitted the form, not that the user said yes. A confirmation checkbox left unchecked arrives as an accept with `confirm: false`, and a tool that treats "accepted" as "approved" will terminate a process whose owner explicitly declined to confirm it.
+> **Watch out.** Look at the second line. The user left the box empty and pressed Submit, and the action is still `accept`. A tool that checks only the action would end a process that the user had just refused to end. Check the action, then check the answer.
 
-How the outcome arrives is the tool author's choice. Annotating the parameter as `Annotated[ElicitationResult[T], Resolve(f)]` gives the full three-way union to branch on, as above. Annotating it as the bare model, `Annotated[TerminateConfirmation, Resolve(f)]`, unwraps to the data on accept and raises `ToolError` on decline or cancel, which is fine when there is nothing useful to say about a refusal. [`resolve_rules.py`](codebox) shows what the model then receives:
+You choose how the outcome reaches your tool. With `ElicitationResult[T]`, as in our code, you get all three and decide for yourself. With the bare model, `Annotated[TerminateConfirmation, Resolve(f)]`, you get the data on accept, and the SDK stops the call otherwise. The model then reads a tool error that ends in `elicitation was decline` or `elicitation was cancel`. That is fine when you have nothing useful to add. An accept with an empty box still reaches your tool, so check `confirm` here too.
 
-```
-bare-model annotation, user declines: isError=True: Error executing tool bare: Resolver for parameter 'approval' could not resolve: elicitation was decline
-```
+The specification does not say what a tool must return after a decline. An error, a plain sentence, or the same question again are all allowed. Ours returns a sentence that the model can pass on, because a user who says no is not a failure of the tool. Pick one way and keep to it.
 
-**One honest hedge.** The specification says what a server should *do* with each action: process the data, handle the decline by offering alternatives, handle the cancel by perhaps asking again later. It does not say what the server must *return*. A `"complete"` result with `isError: true`, a `"complete"` result describing the abandonment without `isError`, and another `InputRequiredResult` re-asking are all permitted by the text, since server requirement 8 explicitly allows repeated prompting. Pick one and be consistent. The project's tool returns a plain `"complete"` result with a sentence the model can relay, on the grounds that a user declining is not a failure of the tool.
+## 9. URL mode, for authorisation flows and payments
 
-## 9. URL mode, for authorization flows and payments
+Now for the secrets. The second kind of elicitation, **URL mode**, sends the user to a web page instead of showing a form. The specification explains why: "URL mode elicitation enables servers to direct users to external URLs for out-of-band interactions that must not pass through the MCP client. This is essential for auth flows, payment processing, and other sensitive or secure operations."
 
-Form mode routes the answer through the client, which is precisely what is not wanted for a credential. URL mode exists for that case:
-
-> URL mode elicitation enables servers to direct users to external URLs for out-of-band interactions that must not pass through the MCP client. This is essential for auth flows, payment processing, and other sensitive or secure operations.
-
-The request carries three fields, and unlike form mode the `mode` is required with no default. As the [Elicitation page](https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation) prints it:
+The [Elicitation page](https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation) gives this example. Here `mode` is required:
 
 ```json
 {
@@ -558,37 +670,48 @@ The request carries three fields, and unlike form mode the `mode` is required wi
 }
 ```
 
-The client's answer is `{ "action": "accept" }` and nothing more. Here is the semantic that catches everyone:
+The client's answer is `{ "action": "accept" }` and nothing more. The specification is careful about what that means: "The response with `action: "accept"` indicates that the user has consented to the interaction. It does not mean that the interaction is complete."
 
-> The response with `action: "accept"` indicates that the user has **consented to the interaction**. It does **not** mean that the interaction is complete.
+The user agreed to open the page. Whether they finished there happens out of sight of the client. So on the retry your server looks into its own records, or into the returned `requestState`. If the work is done, it returns the result. If not, it may answer `input_required` again. In the meantime the client **should** let the user retry or cancel by hand.
 
-The user agreed to open the URL. Whether they finished whatever was on the other side happens out of band, and the client is never told. So on the retry the server determines from the echoed `requestState` or its own records whether the out-of-band work completed, and either returns the final result or answers `input_required` **again**, which is why server requirement 8 exists. Clients **should** give the user manual controls to retry or cancel the original request in the meantime.
+If your server collects a third party's tokens in this way, it has to store them, so it is a stateful server. That does not contradict Section 5. The protocol still carries no state between requests, and your database is your own affair.
 
-This is the flow that forces a stateful server. The specification says so directly: the MCP server is responsible for storing and managing the third-party tokens obtained through URL mode elicitation, in other words the server must be stateful. That is not a contradiction of section 5; the protocol still carries no state, and the server's database is its own business.
+### A link can be forwarded
 
-Four constraints are worth carrying away.
+URL mode comes with an attack that the specification describes step by step. Alice starts an elicitation, and the server creates a link for connecting an account. Instead of opening it, Alice sends it to Bob. Bob trusts the server, opens the link, and connects Bob's own account. The server files Bob's tokens under Alice.
 
-**The cross-user phishing attack is real and named.** URL mode hands out a URL, and a URL can be forwarded. Alice triggers an elicitation, the server mints an authorization URL, Alice tricks Bob into opening it, Bob authorizes, and the server binds Bob's third-party tokens to Alice's account. The server **must** ensure the user who started the elicitation is the user who completes the flow. The recommended pattern is to point the elicitation at a route on the server's own domain, check that the browser session's subject matches the subject the MCP authorization layer supplied, and only then redirect onward.
+So the server **must** make sure that the person who finishes the flow is the person who started it. The usual way is a link to a page of your own first. That page checks who is logged in, and only then sends the user on.
 
-**Never mint a pre-authenticated URL**, and never put credentials or personal data in the URL. A malicious client could use it to impersonate the user.
+Three more rules belong here:
 
-**Third-party credentials must not transit the client**, the server must not reuse the client's credentials against the third-party service, and the server must not use URL mode elicitation to authorize users for *itself*. That is what OAuth, the Open Authorization framework, is for, and [post 20](mcp-020) covers it.
+- The link **must not** be authenticated in advance, and it **must not** contain credentials or personal data.
+- Third-party credentials **must not** pass through the client, and the server **must not** use the client's credentials for the third party.
+- URL mode is not for logging users in to your *own* server. That is the job of OAuth, the standard for delegated access ([post 20](mcp-020)).
 
-**Three things remembered from 2025-11-25 are gone.** The `elicitationId` field and the `notifications/elicitation/complete` notification were both removed, because under MRTR the client learns the outcome by retrying rather than by being told. So is the error code `-32042` (`URL_ELICITATION_REQUIRED`), which existed in 2025-11-25 only and meant "use URL mode for this". It is retired: the code stays reserved and will never be reused, a client may still meet it coming from a server implementing an older revision, and an implementation of 2026-07-28 **must not** emit it. There is nothing to emit it *for* any more, because the elicitation request itself now names its own mode.
+> **Watch out.** Older code raises an error to ask for URL mode, with the code `-32042`. That code is retired, and servers of this revision **must not** send it. The SDK used here, `mcp==2.3.0`, still ships the matching `UrlElicitationRequiredError`, and raising it still sends the old code. Put a question with `"mode": "url"` into `inputRequests` instead.
 
-**A note on the SDK.** `mcp==2.3.0` still ships the old mechanism: `UrlElicitationRequiredError` in `mcp.shared.exceptions`, and a tool that raises it answers a 2026-07-28 request with the retired code. [`resolve_rules.py`](codebox) prints:
-
-```
-a tool raising UrlElicitationRequiredError: UrlElicitationRequiredError -32042: URL elicitation required
-```
-
-That is the SDK lagging the specification, not a second way to do URL mode. A 2026-07-28 server asks for URL mode by returning an `elicitation/create` entry with `"mode": "url"` in `inputRequests`, as above.
+Two more pieces from 2025-11-25 have gone: the field `elicitationId` and the notification `notifications/elicitation/complete`. The client now learns the outcome by retrying, so neither is needed.
 
 ## 10. Designing questions a user can answer
 
-The protocol will let a server ask anything. Most of the craft is in not doing that.
+The protocol lets you ask almost anything. Most of the skill lies in asking well.
 
-**Derive the question from the arguments, deterministically.** This is the pitfall that costs the most debugging time, so it gets its own paragraph. The SDK asks each question once per call, and it recognizes an already-answered question by comparing a **SHA-256 digest of the rendered question**, its message and its schema, against the digest recorded when it was asked; SHA-256 is the 256-bit Secure Hash Algorithm. Reword the message between rounds, or change the schema, and the digest changes, the recorded answer no longer matches, and the server asks again. Put a timestamp, a live memory reading, or a "3 processes match" count in the message and every answer looks stale. **The call never converges.** [`drifting_question.py`](codebox) gives two otherwise identical tools to a client whose user always answers yes; one message is built from the arguments, the other carries a counter that moves on every round:
+Our tool asks: "Terminate process 999999 (unknown)?" Suppose we want to help the user more and add how much memory the process uses at this moment. To see what that does, you need two facts about the SDK. It runs the resolver again on every round. And it records a digest, a short fingerprint made with SHA-256, of the exact question that it asked.
+
+> **Predict first.** The question now ends in "using 812 MB". That number changes all the time. The user reads it and says yes. What happens next?
+>
+> - **A.** The user is asked again, and again after every yes, until something gives up.
+> - **B.** The tool runs, because the user said yes to this process.
+> - **C.** The server refuses the retry, as it did when the arguments had changed.
+
+<details>
+<summary>Check your prediction</summary>
+
+**A.** On the retry, the resolver runs again and builds a question with a new number. Its digest no longer matches the recorded one, so the SDK treats the yes as an answer to a different question. It throws the answer away and asks the new one. C mixes up two checks: the arguments are the same as before, so the seal is fine.
+
+</details>
+
+[`drifting_question.py`](codebox) runs two tools that differ only in the text of the question. A counter stands in for the changing number, and the user always says yes:
 
 ```
 == steady_tool ==
@@ -603,105 +726,109 @@ server log line: Discarding the answer for resolver '__main__:drifting': the que
 ended: InputRequiredRoundsExceededError: Server returned InputRequiredResult for more than 10 rounds; raise input_required_max_rounds on the Client, or use client.session.<method>(..., allow_input_required=True) to drive the loop manually.
 ```
 
-The server never fails: it keeps returning `input_required` and logs one line at `INFO` per discarded answer. The user sees ten dialogs. The call ends only because the SDK's client stops after ten rounds, its default `input_required_max_rounds`; a client without such a cap would ask forever.
+The user said yes ten times, and the tool never ran. The server saw nothing wrong, and wrote only one line at level `INFO` each time. The call ended because the SDK's *client* gives up after ten rounds. A client without such a limit would go on asking.
 
-The project's resolver in section 6 is written the safe way. [`four_outcomes.py`](codebox) records every question its user is shown for one call:
+So **build the question from things that stay the same**: the arguments, and facts that you look up from them. No clock, no counter, no live reading. The form counts too: a list of choices that changes between rounds has the same effect. Our resolver looks up the name of the process, which stays the same for as long as the process does. And because resolvers run more than once, keep them quick and free of side effects.
 
-```
-asked 1 time(s)
-text: Terminate process 999999 (unknown)? This cannot be undone.
-```
+> **Good to know.** The check also protects the user. Suppose the process ends while the user is still reading, and the system gives its number to another program. If the new program has another name, the question changes, the old yes no longer counts, and the user is asked again. A new program with the same name would slip through, so the check narrows the risk and does not remove it.
 
-The process id comes from the tool's arguments and the name is looked up from it, so the string is identical on every round as long as the process does not change. Note also that resolver *bodies* may run again on each round; the counter in the drifting tool moved because its resolver ran every time, and the recorded answer is consulted only at the point the body asks. Keep resolvers cheap and free of side effects.
+Five more habits make a question worth asking:
 
-**Ask everything at once.** `inputRequests` is a map for a reason. Two questions in one result cost one round trip; two rounds of one question cost two, and give the user two dialogs.
-
-**Say what will happen, in the message.** `"Terminate process 999999 (unknown)? This cannot be undone."` names the target and the consequence. "Are you sure?" names neither. The message is the only text the user reads.
-
-**Do not ask for what can be looked up.** Every elicitation is a round trip and a dialog. If the answer is in the arguments, in the token, or in the server's database, take it from there.
-
-**Assume no answer ever comes.** Server requirement 8 says a server must not assume a retry. Because the original request already terminated with a result, there is nothing hanging on the wire and nothing to clean up; if the server stored something, a time to live (TTL) should expire it. And this is worth saying plainly: a user who is asked to confirm something they did not initiate will click through it. Elicitation is a consent mechanism only when the question is rare, specific, and expected.
+- **Ask everything at once.** `inputRequests` is a map, so two questions can share one round and spare the user a wait.
+- **Say what will happen.** "Terminate process 999999 (unknown)? This cannot be undone." names the target and the consequence. "Are you sure?" names neither.
+- **Do not ask for what you can look up.** Every question costs a round trip and the user's attention.
+- **Expect silence.** The user may never answer. The first call is already closed, so nothing hangs. If your server stored something for it, let that expire.
+- **Keep questions rare.** A person who has to confirm things all day may stop reading and click. A yes means most when the question is unusual, specific, and expected.
 
 ## 11. Make it run: the project and the scripts behind this post
 
-The project is [post 05](mcp-005)'s, in the [code panel](codebox). It serves stdio by default and Streamable HTTP on 127.0.0.1:8000 with `--http`, and its 22 tests pass, seven of them on `terminate_process`.
+The tool belongs to the server that you built in [post 05](mcp-005), whose 22 tests include seven for this tool. Seven scripts in the [code panel](codebox) print what this post quotes. Press Run on any of them: each takes a few seconds, stops whatever it started, and ends no real process.
 
-Seven scripts under `snippets/` produce every schema, frame, error and outcome quoted above. Each runs with no arguments, in a few seconds, in an environment that pins `mcp[cli]==2.3.0`, `psutil` and `httpx<1`. Two import [post 05](mcp-005)'s project in memory, one starts it as a subprocess, and every one stops whatever it started before it exits; none needs a host or any network beyond 127.0.0.1, and none terminates a real process.
+- [`naive_tools.py`](codebox): the flag that the model fills in (Section 1).
+- [`mrtr_wire.py`](codebox): the four messages, and three requests that are refused (Sections 4 and 5).
+- [`two_workers.py`](codebox): three workers, two keys (Section 5).
+- [`published_schema.py`](codebox): what the model sees, and what happens when it forges an approval (Section 6).
+- [`resolve_rules.py`](codebox): what `Resolve` refuses and allows (Sections 2, 6, 8 and 9).
+- [`four_outcomes.py`](codebox): four answers from one user (Section 8).
+- [`drifting_question.py`](codebox): the question that never settles (Section 10).
 
-- [`naive_tools.py`](codebox): section 1: what an approval flag publishes.
-- [`mrtr_wire.py`](codebox): sections 4 and 12: the loop on the wire, three refused requests.
-- [`two_workers.py`](codebox): section 5: shared and ephemeral keys, three workers.
-- [`published_schema.py`](codebox): section 6: approval is not in the schema.
-- [`resolve_rules.py`](codebox): sections 2, 6, 9 and 12: what Resolve refuses and allows.
-- [`four_outcomes.py`](codebox): sections 8 and 10: four answers, one question.
-- [`drifting_question.py`](codebox): section 10: a question that never converges.
+You can also see the question on a real screen. Connect the server to a desktop host as in post 05, and ask it to terminate a process id that does not exist. What you click decides which of the four lines from Section 8 comes back.
 
-[`two_workers.py`](codebox) is both halves of its experiment: with no argument it is the client, and it starts itself three times with `--serve --port N --key K` as the workers. The same flags also run one worker by hand, as in `--serve --port 8000 --key ephemeral`.
+## Case file: the concert that must not be cancelled
 
-To drive accept, decline, and cancel against a real host instead, connect the project to a desktop host as [post 05](mcp-005) does and ask it to terminate a process id that does not exist; the host renders the confirmation and the tool's answer comes back as one of the four rows in section 8.
+You have met all the parts. Now you decide whether something is ready. The hall below is invented.
 
-## 12. What can go wrong?
+A village hall sells its concert tickets online, and its manager works with an assistant. You review a new tool, `cancel_event(event_id)`. It cancels a concert and sends an email to everybody who holds a ticket. The server runs as three workers with one shared key. The approval goes through `Resolve`, and the question reads: "Cancel *Autumn Concert*? 212 ticket holders will get an email." The number comes from the database each time the question is built. The team wants to switch the tool on tomorrow.
 
-Three mistakes reach the wire, and one never gets that far. [`mrtr_wire.py`](codebox) and [`resolve_rules.py`](codebox) print each of them.
+> **Case question 1.** On a busy sales day the number changes every few seconds, so the manager would be asked again and again. How should the team repair this?
+>
+> - **A.** Raise the client's limit from ten rounds to a hundred.
+> - **B.** Write "everyone who holds a ticket will get an email", without the number.
+> - **C.** Keep the first number in a variable of the worker that asked.
 
-**A retry that is not the same request.** A client, or a hand-written test, that changes the arguments on the retry, or touches a single character of `requestState`, gets the frozen refusal, HTTP `400`:
+<details>
+<summary>Check your answer</summary>
 
-```
---- arguments changed to pid 4242: HTTP 400
-{"code": -32602, "message": "Invalid or expired requestState", "data": {"reason": "invalid_request_state"}}
---- one character of requestState changed: HTTP 400
-{"code": -32602, "message": "Invalid or expired requestState", "data": {"reason": "invalid_request_state"}}
-```
+**B.** The question now depends only on the event, and it still says what will happen. A asks the manager up to a hundred times instead of ten. C is worth a thought, but there are three workers, and the retry may reach one that has never seen that variable.
 
-The two responses are identical on purpose; only the server's log tells them apart:
+</details>
 
-```
-  mcp.server.request_state: requestState rejected on tools/call: request binding
-  mcp.server.request_state: requestState rejected on tools/call: seal
-```
+> **Case question 2.** For the night shift, somebody has written a small client whose `elicitation_callback` always returns an accept with `confirm` set to true. The team says: "The approval is still safe, because the model cannot forge it." What does the approval prove now?
+>
+> - **A.** That the manager agreed, because the state is sealed with the hall's key.
+> - **B.** Nothing at all, because the SDK discards answers that come from a program.
+> - **C.** That the client reported a yes, and no more.
 
-The first reason, `request binding`, is the SDK's implementation of server requirement 5: the state is bound to the tool name and a digest of the arguments, so it cannot be spent on a different process id. The same refusal is what section 5's worker C returned, and the log is the place to look for which check failed.
+<details>
+<summary>Check your answer</summary>
 
-**A client that never declared elicitation.** The resolver refuses to ask, because requirement 7 forbids it, and the call fails with `-32021` (`MISSING_REQUIRED_CLIENT_CAPABILITY`), HTTP `400`, before the tool body runs:
+**C.** The model still cannot forge the approval, and nobody is asked any more. The seal protects the server's own note, and it does not show that a person answered the question. The scripts of this post use exactly such callbacks, and the SDK accepts their answers. Whether a person decides is up to the host.
 
-```
---- first call with no elicitation capability: HTTP 400
-{"code": -32021, "message": "Client did not declare the form elicitation capability required by resolver 'system_info.interactive:_confirm_terminate'", "data": {"requiredCapabilities": {"elicitation": {"form": {}}}}}
-```
+</details>
 
-The `requiredCapabilities` payload names what was missing, and the resolver's `module:qualname` is in the message, which is the fastest way to find the one that asked. A test client built with `Client(mcp)` and no `elicitation_callback` hits the same error.
+> **Case question 3.** The manager confirms, the emails go out, and the network drops before the result arrives. The client sends the same retry again a minute later. What keeps 212 people from getting a second email?
+>
+> - **A.** Nothing yet. The tool has to record in the hall's database that the event is cancelled, and check that before it sends anything.
+> - **B.** The seal, because it ties the state to this event.
+> - **C.** The expiry, because a state is good for one use within ten minutes.
 
-**`Resolve` on a prompt.** The SDK honors `Resolve` only on tools, and it does not refuse it elsewhere. On a prompt the parameter is published as an argument the user is expected to fill in, and getting the prompt fails as an internal error:
+<details>
+<summary>Check your answer</summary>
 
-```
-Resolve on a prompt: published arguments ['pid', 'approval']
-prompts/get confirm_prompt: MCPError -32603: Internal server error
-```
+**A.** The state is genuine, it fits the event, and it is still younger than ten minutes, so it passes every check. That is the replay from Section 5. "Only once" is a promise that the server has to keep with a record of its own. Checking and recording have to be one step in the database, because two workers may receive the retry at the same moment.
 
-**A wrong signature.** The other mistakes in section 6's list never reach the wire: the decorator raises `InvalidSignature` at import, the server never starts, and a host reports only that the process died. Running the server once in a terminal shows the message.
+</details>
+
+<details>
+<summary>Close the case</summary>
+
+Do not switch the tool on tomorrow. First the question loses its number, the cancellation is checked and recorded in one step before any email goes out, and the night client may no longer answer for a person. The shared key and the hidden approval are right as they are.
+
+</details>
 
 ## Common pitfalls
 
-1. **Letting the question text vary between rounds.** A timestamp, a live reading, or a changing count in the message changes its SHA-256 digest, so the recorded answer never matches and the call never converges; build the message from the tool's arguments and nothing else.
-2. **Shipping the SDK's default `requestState` key to more than one worker.** It is a process-local ephemeral key, so a retry that reaches another worker, or a restarted one, gets `-32602`; pass `RequestStateSecurity(keys=[...])` with the same key of at least 32 bytes to every worker.
-3. **Treating `action: "accept"` as approval.** Accept means the form came back; in form mode the answer inside it may still be no, and in URL mode it means only that the user consented to open the URL.
-4. **Reusing the JSON-RPC `id` on the retry.** It **must** differ, because the two requests are independent.
-5. **Putting `inputResponses` or `requestState` in `_meta`.** They are siblings of `name` and `arguments` inside `params`, which is easy to get wrong by analogy with the revision and capability keys that every request now carries in `_meta`.
-6. **Asking for a secret in form mode.** Passwords, API keys, tokens, and payment credentials are a **must not**, because the answer would pass through the client; use URL mode.
+A last look at the traps, each of which you have now met:
+
+1. An `approved` flag in the schema, which the model fills in for itself.
+2. The default key on more than one worker, so that some retries fail and others do not.
+3. Reading `accept` as yes, although the box may be empty and a web page may still be unfinished.
+4. A question that changes on its own, in its text or its form, so that no answer ever counts.
+5. Trusting the seal to stop a second use of the same yes.
+6. Asking for a password or an API key in a form, where the answer passes through the client.
 
 ## Further reading
 
-- Specification, [*"Multi Round-Trip Requests"*](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr), revision 2026-07-28. The four steps, the three types, and the eight server and four client requirements quoted in section 3.
-- Specification, [*"Patterns overview"*](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns), revision 2026-07-28. The rule that servers must not initiate JSON-RPC requests, quoted in section 2.
-- Specification, [*"Elicitation"*](https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation), revision 2026-07-28. Capability declaration, the schema restrictions in section 7, the three actions, URL mode, and the phishing and statefulness requirements in section 9.
-- Specification, [*"Base protocol"*](https://modelcontextprotocol.io/specification/2026-07-28/basic), revision 2026-07-28. `resultType`, the per-request `_meta` keys, and the error codes, including the retired `-32042`.
-- Specification, [*"Caching"*](https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/caching), revision 2026-07-28. Why interim results carry no caching hints and MRTR retries are never cacheable.
-- SEP-2322, [*"Multi Round-Trip Requests"*](https://modelcontextprotocol.io/seps/2322-MRTR) (2026), status Final. The design rationale and the worked example section 5 quotes on re-sent arguments.
-- SEP-1036 (URL-mode elicitation) and SEP-1034 (elicitation defaults). The proposals behind section 9's mode and section 7's `default` values.
-- [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk), release 2.3.0. `MCPServer`, `Resolve`, `Elicit`, `ElicitationResult`, `RequestStateSecurity`, and `Client` with an `elicitation_callback`.
-- The project of [post 05](mcp-005), in the [code panel](codebox). The complete project, with [`interactive.py`](codebox) and the elicitation tests.
+- Specification, [*"Multi Round-Trip Requests"*](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr), revision 2026-07-28: the four steps, the types, and all the rules for server and client.
+- Specification, [*"Patterns overview"*](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns), revision 2026-07-28: the rule that servers must not initiate requests.
+- Specification, [*"Elicitation"*](https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation), revision 2026-07-28: both modes, the limits of the schema, the three actions, and the forwarded link.
+- Specification, [*"Base protocol"*](https://modelcontextprotocol.io/specification/2026-07-28/basic), revision 2026-07-28: `resultType`, the `_meta` keys, and the error codes, including the retired `-32042`.
+- Specification, [*"Caching"*](https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/caching), revision 2026-07-28: why neither the interim result nor the result of a retry is cached.
+- SEP-2322, [*"Multi Round-Trip Requests"*](https://modelcontextprotocol.io/seps/2322-MRTR) (2026), status Final: why the design looks like this, with worked examples.
+- SEP-1036 and SEP-1034: the proposals behind URL mode and behind default values in forms.
+- [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk), release 2.3.0: `Resolve`, `Elicit`, `ElicitationResult`, and `RequestStateSecurity`.
 
 ## What to read next
 
-- **[Post 09 - Tasks: work that outlives a single request](mcp-009):** the other thing a server can return instead of a finished result, and the difference between waiting for a person and waiting for a long job.
-- **[Post 14 - Project 1: Writes, transactions, and an audit trail](mcp-014):** this loop doing real work, gating every database mutation behind a preview a human has to approve.
+- **[Post 09 - Tasks: work that outlives a single request](mcp-009):** the other thing a server can return instead of a finished result, for when the wait is for a long job and not for a person.
+- **[Post 14 - Project 1: Writes, transactions, and an audit trail](mcp-014):** this loop doing real work, with a person approving every change to a database.
