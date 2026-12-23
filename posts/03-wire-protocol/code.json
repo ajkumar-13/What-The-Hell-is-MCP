@@ -1,0 +1,66 @@
+{
+  "standard": "2.1.0",
+  "post": "mcp-003",
+  "questions": [
+    {
+      "id": "mcp-003-q12",
+      "type": "code",
+      "track": "run",
+      "difficulty": 3,
+      "outcomes": [
+        "o1"
+      ],
+      "section": "9",
+      "est_minutes": 12,
+      "tags": [
+        "hand-written-client",
+        "headers",
+        "meta"
+      ],
+      "status": "reviewed",
+      "updated": "2026-12-23",
+      "prompt": "Complete `build_call` so that it returns the body and the headers of a `tools/call` POST that a server of revision 2026-07-28 accepts over Streamable HTTP. The body must carry both required `_meta` keys. It must also carry `io.modelcontextprotocol/clientInfo`, which the specification recommends so that a server's log can name the caller. It must declare `capabilities` as given, or no optional capabilities when it is `None`. The headers must include everything that a `tools/call` needs.",
+      "kind": "complete",
+      "language": "python",
+      "starter": "PROTOCOL_VERSION = \"2026-07-28\"\n\n\ndef build_call(request_id, tool, arguments, capabilities=None):\n    \"\"\"Return (body, headers) for one tools/call POST over Streamable HTTP.\"\"\"\n    body = {\n        \"jsonrpc\": \"2.0\",\n        \"id\": request_id,\n        \"method\": \"tools/call\",\n        \"params\": {\"name\": tool, \"arguments\": arguments},\n    }\n    headers = {\n        \"Content-Type\": \"application/json\",\n        \"Accept\": \"application/json, text/event-stream\",\n    }\n    return body, headers\n",
+      "solution": "PROTOCOL_VERSION = \"2026-07-28\"\n\n\ndef build_call(request_id, tool, arguments, capabilities=None):\n    \"\"\"Return (body, headers) for one tools/call POST over Streamable HTTP.\"\"\"\n    body = {\n        \"jsonrpc\": \"2.0\",\n        \"id\": request_id,\n        \"method\": \"tools/call\",\n        \"params\": {\n            \"name\": tool,\n            \"arguments\": arguments,\n            \"_meta\": {\n                \"io.modelcontextprotocol/protocolVersion\": PROTOCOL_VERSION,\n                \"io.modelcontextprotocol/clientInfo\": {\"name\": \"hand-client\", \"version\": \"1.0.0\"},\n                \"io.modelcontextprotocol/clientCapabilities\": dict(capabilities or {}),\n            },\n        },\n    }\n    headers = {\n        \"Content-Type\": \"application/json\",\n        \"Accept\": \"application/json, text/event-stream\",\n        \"MCP-Protocol-Version\": PROTOCOL_VERSION,\n        \"Mcp-Method\": \"tools/call\",\n        \"Mcp-Name\": tool,\n    }\n    return body, headers\n",
+      "tests": "import json\n\nbody, headers = build_call(7, \"find_process\", {\"name\": \"python\"})\njson.dumps(body)\nassert body[\"jsonrpc\"] == \"2.0\" and body[\"id\"] == 7 and body[\"method\"] == \"tools/call\"\nparams = body[\"params\"]\nassert params[\"name\"] == \"find_process\" and params[\"arguments\"] == {\"name\": \"python\"}\nassert \"_meta\" in params, \"the per-request metadata goes in params._meta\"\nmeta = params[\"_meta\"]\nassert meta.get(\"io.modelcontextprotocol/protocolVersion\") == \"2026-07-28\"\nassert \"io.modelcontextprotocol/clientCapabilities\" in meta, \"clientCapabilities is required, even when empty\"\nassert meta[\"io.modelcontextprotocol/clientCapabilities\"] == {}, \"no optional capabilities means an empty object\"\ninfo = meta.get(\"io.modelcontextprotocol/clientInfo\")\nassert isinstance(info, dict) and info.get(\"name\") and info.get(\"version\"), \"send clientInfo with a name and a version\"\n\nwanted = {k.lower(): v for k, v in headers.items()}\nassert wanted.get(\"content-type\") == \"application/json\"\naccept = wanted.get(\"accept\", \"\")\nassert \"application/json\" in accept and \"text/event-stream\" in accept\nassert wanted.get(\"mcp-protocol-version\") == meta[\"io.modelcontextprotocol/protocolVersion\"], \"header and body revisions must match\"\nassert wanted.get(\"mcp-method\") == \"tools/call\"\nassert wanted.get(\"mcp-name\") == \"find_process\", \"a tools/call mirrors the tool name into Mcp-Name\"\n\ncaps = {\"elicitation\": {\"form\": {}}}\nbody2, headers2 = build_call(\"c-2\", \"terminate_process\", {\"pid\": 4242}, caps)\nmeta2 = body2[\"params\"][\"_meta\"]\nassert meta2[\"io.modelcontextprotocol/clientCapabilities\"] == {\"elicitation\": {\"form\": {}}}\nassert {k.lower(): v for k, v in headers2.items()}.get(\"mcp-name\") == \"terminate_process\"\n\nbody3, _ = build_call(8, \"get_system_info\", {})\nbody3[\"params\"][\"_meta\"][\"io.modelcontextprotocol/clientCapabilities\"][\"elicitation\"] = {}\nbody4, _ = build_call(9, \"get_system_info\", {})\nassert body4[\"params\"][\"_meta\"][\"io.modelcontextprotocol/clientCapabilities\"] == {}, \"each request needs its own capabilities object\"\nprint(\"all tests passed\")\n",
+      "explanation": "The metadata of a request goes into `params._meta`, as in `build` of Section 9: the revision, `clientInfo`, and `clientCapabilities`, which must be there even as `{}`. Section 6 adds the headers: `MCP-Protocol-Version` with the same revision as the body, `Mcp-Method`, and for a `tools/call` also `Mcp-Name` with the name of the tool. Each call builds a new capabilities object, so that a change to one request does not leak into the next.",
+      "hints": [
+        "For the body, follow the shape of `build` in Section 9. The `_meta` object belongs inside `params`.",
+        "Step 5 in Section 6 shows the headers of a `tools/call`. One of them repeats the name of the tool.",
+        "When `capabilities` is `None`, declare an empty object, and build a new one on each call."
+      ]
+    },
+    {
+      "id": "mcp-003-q13",
+      "type": "code",
+      "track": "edge",
+      "difficulty": 4,
+      "outcomes": [
+        "o4"
+      ],
+      "section": "8",
+      "est_minutes": 15,
+      "tags": [
+        "error-channels",
+        "result-type",
+        "client"
+      ],
+      "status": "reviewed",
+      "updated": "2026-12-23",
+      "prompt": "A client sorts every parsed JSON-RPC response with `classify`. The function reports a failed tool as a success, and it crashes on results from older servers. Fix it so that it returns `\"protocol-error\"` for an `error` response, `\"tool-error\"` for a completed result with `isError` true, `\"input-required\"` for `input_required`, `\"complete\"` for a completed result without an error, the value itself for an extension value that the client has advertised, and `\"invalid\"` for any other `resultType`. Treat a missing `resultType` and a missing `isError` as the specification says.",
+      "kind": "fix",
+      "language": "python",
+      "starter": "def classify(message, advertised=()):\n    \"\"\"Sort one parsed JSON-RPC response into the channel it arrived on.\n\n    Returns \"protocol-error\", \"tool-error\", \"input-required\", \"complete\",\n    an advertised extension value unchanged, or \"invalid\".\n    advertised holds the extra resultType values of extensions the client\n    has advertised in its capabilities.\n    \"\"\"\n    if \"error\" in message:\n        return \"protocol-error\"\n    result = message[\"result\"]\n    kind = result[\"resultType\"]\n    if kind == \"input_required\":\n        return \"input-required\"\n    return \"complete\"\n",
+      "solution": "def classify(message, advertised=()):\n    \"\"\"Sort one parsed JSON-RPC response into the channel it arrived on.\n\n    Returns \"protocol-error\", \"tool-error\", \"input-required\", \"complete\",\n    an advertised extension value unchanged, or \"invalid\".\n    advertised holds the extra resultType values of extensions the client\n    has advertised in its capabilities.\n    \"\"\"\n    if \"error\" in message:\n        return \"protocol-error\"\n    result = message[\"result\"]\n    kind = result.get(\"resultType\", \"complete\")\n    if kind == \"input_required\":\n        return \"input-required\"\n    if kind == \"complete\":\n        return \"tool-error\" if result.get(\"isError\", False) else \"complete\"\n    if kind in advertised:\n        return kind\n    return \"invalid\"\n",
+      "tests": "ok = {\"jsonrpc\": \"2.0\", \"id\": 1, \"result\": {\"resultType\": \"complete\", \"content\": []}}\nassert classify(ok) == \"complete\"\n\nfailed = {\"jsonrpc\": \"2.0\", \"id\": 4, \"result\": {\"resultType\": \"complete\", \"isError\": True,\n          \"content\": [{\"type\": \"text\", \"text\": \"Invalid departure date: must be in the future.\"}]}}\nassert classify(failed) == \"tool-error\", \"isError: true is a tool execution error, not a success\"\n\nexplicit_false = {\"jsonrpc\": \"2.0\", \"id\": 5, \"result\": {\"resultType\": \"complete\", \"isError\": False, \"content\": []}}\nassert classify(explicit_false) == \"complete\"\n\nlegacy = {\"jsonrpc\": \"2.0\", \"id\": 2, \"result\": {\"tools\": []}}\nassert classify(legacy) == \"complete\", \"an absent resultType must be treated as complete\"\n\nlegacy_failed = {\"jsonrpc\": \"2.0\", \"id\": 3, \"result\": {\"isError\": True, \"content\": []}}\nassert classify(legacy_failed) == \"tool-error\"\n\nerror = {\"jsonrpc\": \"2.0\", \"id\": 6, \"error\": {\"code\": -32602, \"message\": \"Unknown tool: get_wether\"}}\nassert classify(error) == \"protocol-error\"\n\nparse = {\"jsonrpc\": \"2.0\", \"id\": None, \"error\": {\"code\": -32700, \"message\": \"Parse error\"}}\nassert classify(parse) == \"protocol-error\"\n\nasking = {\"jsonrpc\": \"2.0\", \"id\": 7, \"result\": {\"resultType\": \"input_required\", \"requestState\": \"opaque\"}}\nassert classify(asking) == \"input-required\"\n\ntask = {\"jsonrpc\": \"2.0\", \"id\": 8, \"result\": {\"resultType\": \"task\", \"taskId\": \"t-1\"}}\nassert classify(task) == \"invalid\", \"a value from an extension the client did not advertise is invalid\"\nassert classify(task, advertised=(\"task\",)) == \"task\"\n\nodd = {\"jsonrpc\": \"2.0\", \"id\": 9, \"result\": {\"resultType\": \"partial\", \"content\": []}}\nassert classify(odd) == \"invalid\", \"an unrecognized resultType must be treated as invalid\"\nodd_failed = {\"jsonrpc\": \"2.0\", \"id\": 10, \"result\": {\"resultType\": \"partial\", \"isError\": True, \"content\": []}}\nassert classify(odd_failed) == \"invalid\", \"isError marks a tool error only on a result recognized as complete\"\nprint(\"all tests passed\")\n",
+      "explanation": "A tool that ran and failed comes back in a successful result with `isError: true`, and a missing `isError` counts as false (Section 8). So the `error` member alone cannot tell a client that the work failed. Section 5 adds the rules for `resultType`: a missing value is `\"complete\"`, a value from an advertised extension is accepted, and any other unknown value is invalid.",
+      "hints": [
+        "Two fields can be missing in a valid response. Read both with a default.",
+        "Section 5 gives the rules for `resultType`, and the starter applies only one of them.",
+        "Only a `complete` result can carry a tool execution error. So recognise the type of the result first, and then check `isError`."
+      ]
+    }
+  ]
+}

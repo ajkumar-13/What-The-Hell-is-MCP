@@ -1,20 +1,18 @@
 """A complete MCP client for two methods, with no SDK.
 
-Speaks protocol revision 2026-07-28 over Streamable HTTP using nothing but an
-HTTP client. Sends server/discover, then tools/list, and prints both.
+It speaks revision 2026-07-28 of the protocol over HTTP, and uses nothing but
+httpx, a plain HTTP client. It sends server/discover, then tools/list, and
+prints what came back.
 
-With no argument, it starts the post 05 server
-(posts/05-first-server/snippets/project/first-server) on 127.0.0.1 and a free port, queries it, and stops it.
+Without an argument, it starts the server of post 05 on this machine, asks its
+two questions, and stops the server again. Given a URL such as
+http://127.0.0.1:8000/mcp, it asks a server that is already running there.
 
-Arguments:
-    (none)                     start the post 05 server, query it, stop it
-    http://127.0.0.1:8000/mcp  query a server that is already running there instead
+In the output, look for three things: which revisions and capabilities the
+server names, how many bytes the metadata adds to every request, and which
+arguments each tool requires.
 
-The root pyproject.toml pins httpx below 1.0 (`httpx<1`); this file is written
-against the 0.x API, so keep the upper bound if you copy it elsewhere.
-
-When something goes wrong later in the series, this is the fastest way to find
-out whether the problem is your server or the thing calling it.
+The code is written for httpx below version 1.0.
 """
 
 from __future__ import annotations
@@ -49,28 +47,30 @@ def build(request_id: int, method: str, params: dict | None = None) -> dict:
 
 
 def headers(method: str, name: str | None = None) -> dict[str, str]:
+    """The HTTP headers of one request. Three of them repeat what the body says."""
     result = {
         "Content-Type": "application/json",
-        # Both are accepted: a server may answer with one JSON object, or with
-        # an SSE stream when it has progress or notifications to interleave.
+        # A client must accept both. A server may answer with one JSON object, or
+        # with a stream of Server-Sent Events (SSE), which has room for
+        # notifications before the answer.
         "Accept": "application/json, text/event-stream",
         "MCP-Protocol-Version": PROTOCOL_VERSION,
-        # Lets a proxy or load balancer route without parsing the body.
+        # With this, a load balancer can route the request without parsing the body.
         "Mcp-Method": method,
     }
     if name is not None:
-        # tools/call, resources/read and prompts/get also mirror the name.
+        # tools/call and prompts/get repeat the name here, and resources/read its URI.
         result["Mcp-Name"] = name
     return result
 
 
 def read_result(response: httpx.Response) -> dict:
-    """Return the JSON-RPC message, whether it arrived plain or as SSE."""
+    """Return the JSON-RPC message, whether it came as plain JSON or in an SSE stream."""
     content_type = response.headers.get("content-type", "")
 
     if content_type.startswith("text/event-stream"):
-        # Take the last complete `data:` frame that has an id; earlier frames
-        # are usually progress notifications, which are not the answer.
+        # A notification has no id, and the answer has one. So we keep the last
+        # `data:` line whose message carries an id.
         message = None
         for line in response.text.splitlines():
             if line.startswith("data:"):
@@ -85,10 +85,11 @@ def read_result(response: httpx.Response) -> dict:
 
 
 def call(client: httpx.Client, url: str, request_id: int, method: str, params=None) -> dict:
+    """Send one request and return its result. A JSON-RPC error ends the program."""
     response = client.post(url, json=build(request_id, method, params), headers=headers(method))
 
-    # A malformed request comes back as 400 with a JSON-RPC error in the body,
-    # so read the body before trusting the status line.
+    # A malformed request comes back as 400, and the reason stands in the body.
+    # So we give up at once only if there is no body to read.
     if response.status_code >= 400 and not response.content:
         raise SystemExit(f"{method}: HTTP {response.status_code} with an empty body")
 
@@ -100,20 +101,21 @@ def call(client: httpx.Client, url: str, request_id: int, method: str, params=No
 
 
 def server_info(result: dict) -> tuple[dict, str]:
-    """Find serverInfo and say where it was: result._meta is where the specification puts it."""
+    """Find serverInfo and say where it was. The specification puts it in result._meta."""
     meta = result.get("_meta") or {}
     if "io.modelcontextprotocol/serverInfo" in meta:
         return meta["io.modelcontextprotocol/serverInfo"], "in result._meta"
     if "serverInfo" in result:
-        # Some servers put it at the top level of the result instead.
+        # A server that puts it at the top level is reported, and not taken for one without a name.
         return result["serverInfo"], "a top-level result field"
     return {}, "absent"
 
 
 @contextlib.contextmanager
 def local_server():
-    """Run the post 05 server over Streamable HTTP on 127.0.0.1 for one block."""
+    """Run the server of post 05 on this machine for as long as the `with` block lasts."""
     with socket.socket() as probe:
+        # Port 0 asks the operating system for any free port.
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
     env = dict(os.environ, PYTHONPATH=str(FIRST_SERVER_SRC))
@@ -125,6 +127,7 @@ def local_server():
         stderr=subprocess.DEVNULL,
     )
     try:
+        # The server needs a moment to start, so we try to connect until it answers.
         deadline = time.monotonic() + 60
         while True:
             if process.poll() is not None:
@@ -145,6 +148,7 @@ def local_server():
 
 
 def discover_and_list(url: str) -> None:
+    """Ask the two questions and print the answers."""
     with httpx.Client(timeout=30.0) as client:
         discover = call(client, url, 1, "server/discover")
         listing = call(client, url, 2, "tools/list")
@@ -159,6 +163,7 @@ def discover_and_list(url: str) -> None:
         print(f"capabilities  {', '.join(discover.get('capabilities', {})) or 'none'}")
         if discover.get("ttlMs") is not None:
             print(f"cacheable     {discover['ttlMs']} ms, scope {discover.get('cacheScope', '?')}")
+        # Compact JSON, without spaces: these bytes travel with every single request.
         envelope = json.dumps(build(1, "server/discover")["params"]["_meta"], separators=(",", ":"))
         print(f"_meta         {len(envelope.encode())} bytes on every request")
 
