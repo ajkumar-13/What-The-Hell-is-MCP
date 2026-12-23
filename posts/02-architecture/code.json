@@ -1,0 +1,36 @@
+{
+  "standard": "2.1.0",
+  "post": "mcp-002",
+  "questions": [
+    {
+      "id": "mcp-002-q15",
+      "type": "code",
+      "track": "workout",
+      "difficulty": 3,
+      "outcomes": [
+        "o2",
+        "o3"
+      ],
+      "section": "6",
+      "est_minutes": 12,
+      "tags": [
+        "catalog",
+        "collisions",
+        "routing"
+      ],
+      "status": "reviewed",
+      "updated": "2026-12-23",
+      "kind": "fix",
+      "language": "python",
+      "prompt": "Section 5 of the post shows a host's catalogue. `build_catalog(servers)` should build one. A name that only one server exports is offered unchanged. A shared name is offered as `key.name` for every server that exports it. You may assume that no server exports a name that equals a qualified one, such as `docs.search`. `route(catalog, chosen)` returns the connection key and the name to send on the wire. The starter treats the two sides of a collision differently: the server that is listed first keeps the plain `search`. Fix it.",
+      "starter": "def build_catalog(servers):\n    \"\"\"servers maps a connection key to the tool names that server exports.\n\n    Return a dict from the name the model is offered to (connection key, wire name).\n    A name exported by one server only is offered unchanged; a contested name is\n    offered as key.name for every server that exports it.\n    \"\"\"\n    catalog = {}\n    for key, names in servers.items():\n        for name in names:\n            if name in catalog:\n                catalog[f\"{key}.{name}\"] = (key, name)\n            else:\n                catalog[name] = (key, name)\n    return catalog\n\n\ndef route(catalog, chosen):\n    \"\"\"Return (connection key, wire name) for the name the model chose.\"\"\"\n    return catalog[chosen]\n",
+      "solution": "from collections import Counter\n\n\ndef build_catalog(servers):\n    \"\"\"servers maps a connection key to the tool names that server exports.\n\n    Return a dict from the name the model is offered to (connection key, wire name).\n    A name exported by one server only is offered unchanged; a contested name is\n    offered as key.name for every server that exports it.\n    \"\"\"\n    exporters = Counter(name for names in servers.values() for name in set(names))\n    catalog = {}\n    for key, names in servers.items():\n        for name in names:\n            shown = f\"{key}.{name}\" if exporters[name] > 1 else name\n            catalog[shown] = (key, name)\n    return catalog\n\n\ndef route(catalog, chosen):\n    \"\"\"Return (connection key, wire name) for the name the model chose.\"\"\"\n    return catalog[chosen]\n",
+      "tests": "servers = {\n    \"files\": [\"read_file\", \"search\"],\n    \"docs\": [\"search\", \"fetch_page\"],\n    \"db\": [\"run_query\"],\n}\nc = build_catalog(servers)\n\n# 1. Both sides of a collision are qualified; the plain contested name is gone.\nassert \"search\" not in c, \"a contested name must not stay plain on either side\"\nassert set(c) == {\"read_file\", \"files.search\", \"docs.search\", \"fetch_page\", \"run_query\"}, sorted(c)\n\n# 2. The wire name is always the server's own bare name.\nassert route(c, \"docs.search\") == (\"docs\", \"search\"), route(c, \"docs.search\")\nassert route(c, \"files.search\") == (\"files\", \"search\"), route(c, \"files.search\")\nassert route(c, \"read_file\") == (\"files\", \"read_file\")\nassert route(c, \"run_query\") == (\"db\", \"run_query\")\n\n# 3. The separator is a dot, never a slash.\nassert all(\"/\" not in name for name in c), \"a slash is outside the tool-name character set\"\n\n# 4. The result does not depend on the order the servers are listed in.\nreordered = dict(reversed(list(servers.items())))\nassert build_catalog(reordered) == c, \"listing order must not decide who keeps the plain name\"\n\n# 5. A three-way collision qualifies all three, and uncontested names stay plain.\nthree = build_catalog({\"a\": [\"list\"], \"b\": [\"list\", \"x\"], \"c\": [\"list\"]})\nassert set(three) == {\"a.list\", \"b.list\", \"c.list\", \"x\"}, sorted(three)\nassert route(three, \"c.list\") == (\"c\", \"list\")\n\n# 6. A tool name may itself contain a dot; routing must use the catalog, not split the name.\ndotted = build_catalog({\"files\": [\"admin.tools.list\"], \"docs\": [\"search\"]})\nassert route(dotted, \"admin.tools.list\") == (\"files\", \"admin.tools.list\"), route(dotted, \"admin.tools.list\")\nprint(\"all tests passed\")\n",
+      "explanation": "The starter qualifies a name only if it has seen it before. So the first server keeps the plain `search`, and the result depends on the order of the servers. The solution first counts how many servers export each name, and then qualifies a shared name for every one of them, as section 6 asks. The name on the wire stays the server's own plain name, and `route` returns it.",
+      "hints": [
+        "What does the starter offer for the first server's `search`? Does that change if you list the servers in another order?",
+        "Find out which names are shared before you add any entry: count the servers that export each one."
+      ]
+    }
+  ]
+}

@@ -19,38 +19,38 @@
         "vocabulary"
       ],
       "status": "reviewed",
-      "updated": "2026-10-08",
-      "prompt": "A Cursor user with three servers configured files a bug that says \"the client cannot connect to my server\" and attaches a screenshot of the Cursor window. In the vocabulary of this series, what is Cursor?",
+      "updated": "2026-12-23",
+      "prompt": "A VS Code user with three MCP servers configured reports a bug: \"the client cannot connect to my server\". The screenshot shows the VS Code window. In the vocabulary of this series, what is VS Code?",
       "select": "single",
       "options": [
         {
           "key": "a",
           "text": "The client that failed to connect.",
           "correct": false,
-          "feedback": "That is the reporter's mistake. A client is a protocol object inside the application, one per configured server, so this Cursor window holds three of them."
+          "feedback": "That is the reporter's mistake. A client is an object inside the application, one for each configured server, so this VS Code window holds three of them."
         },
         {
           "key": "b",
-          "text": "The host, which runs one client per configured server.",
+          "text": "The host, which runs one client for each configured server.",
           "correct": true,
-          "feedback": "Right. The application a person uses is the host; it contains the clients, and one of its three clients is the one that failed."
+          "feedback": "Right. The application that a person uses is the host. It contains three clients, and one of their three connections has failed."
         },
         {
           "key": "c",
           "text": "One of the three servers it connects to.",
           "correct": false,
-          "feedback": "A server is the process that exposes tools, resources and prompts. Cursor connects to servers; it is not one of them."
+          "feedback": "A server is the process that offers tools, resources, and prompts. VS Code connects to servers and is not one of them."
         },
         {
           "key": "d",
           "text": "The transport that carries the messages.",
           "correct": false,
-          "feedback": "A transport is a pipe or an HTTP endpoint owned by a single client. Cursor is the whole application that owns those clients."
+          "feedback": "A transport is a pipe or an HTTP endpoint that belongs to a single client. VS Code is the whole application around those clients."
         }
       ],
-      "explanation": "Sections 1 and 2: the application on the screen is the host, which owns the model, the conversation and consent, and runs one client per configured server. The report collapses the host and one of its three clients into the single word client.",
+      "explanation": "The application on the screen is the host (sections 1 and 2). It owns the model, the conversation, and consent, and it runs one client for each configured server. The report uses the single word client for the host and for one of its three clients.",
       "hints": [
-        "Ask how many of the thing called a client this one window contains."
+        "Ask how many clients this one window contains."
       ]
     },
     {
@@ -69,8 +69,8 @@
         "configuration"
       ],
       "status": "reviewed",
-      "updated": "2026-10-08",
-      "prompt": "A developer runs two hosts on one laptop. A desktop assistant's configuration has entries for `files`, `docs` and `db`. An editor's configuration has entries for `files`, `docs`, `db` and `git`. How many hosts are there, how many clients do they run in total, and how many of those clients talk to a files server?",
+      "updated": "2026-12-23",
+      "prompt": "A developer runs two hosts on one laptop, with every configured server switched on. A desktop assistant has entries for `files`, `docs`, and `db`. An editor has entries for `files`, `docs`, `db`, and `git`. How many hosts are there, how many clients do they run in total, and how many of those clients talk to a files server?",
       "answer": {
         "parts": [
           {
@@ -93,11 +93,11 @@
           }
         ]
       },
-      "precision_note": "Section 3's count rule, one client per configuration entry and one host per application: 3 + 4 = 7 clients; the `files` entry appears in both configuration files, so 2 clients reach a files server. Counting distinct server names instead gives 4, the nearest wrong method.",
-      "explanation": "Each application is one host, so there are 2. Each configuration entry is one client in the host that reads it, so the desktop assistant runs 3 and the editor 4, 7 in all. A client never serves two hosts or two servers, so the files entry in each file gives its own client: 2 (section 3).",
+      "precision_note": "Section 3's rule is one client for each configuration entry and one host for each application: 3 + 4 = 7 clients. The `files` entry appears in both files, so 2 clients reach a files server. The nearest wrong method counts distinct server names and gives 4.",
+      "explanation": "Each application is one host, so there are 2. Each configuration entry gives one client in the host that reads it, so the desktop assistant runs 3 and the editor 4, which makes 7. A client belongs to one host and speaks to one server, so the `files` entry in each file gives a client of its own: 2 (section 3).",
       "hints": [
-        "Section 3 gives a rule that turns a configuration file into a count of clients.",
-        "Apply it to each file separately; a client belongs to exactly one host."
+        "Section 3 gives a rule that turns a configuration file into a number of clients.",
+        "Apply it to each file separately. A client belongs to exactly one host."
       ]
     },
     {
@@ -115,12 +115,12 @@
         "responsibilities"
       ],
       "status": "reviewed",
-      "updated": "2026-10-08",
+      "updated": "2026-12-23",
       "prompt": "A host is connected to a files server and a docs server, and both servers export a tool named `search`. Match each action to the component that performs it. One entry on the right matches none of the actions.",
       "left": [
         {
           "key": "a",
-          "text": "Shows an approval dialog before a tool call runs"
+          "text": "Shows an approval window before a tool call runs"
         },
         {
           "key": "b",
@@ -148,7 +148,7 @@
         },
         {
           "key": "h",
-          "text": "Keeps the last tool list read from a single server"
+          "text": "Keeps the tool list that it last read from a single server"
         }
       ],
       "right": [
@@ -179,10 +179,10 @@
         "g": "a",
         "h": "b"
       },
-      "explanation": "The host owns the model, consent and the merged catalog, so it shows the dialog, chooses through its model and qualifies the contested name (sections 2, 5 and 6). A client owns one transport, request correlation, per-request metadata and one server's cached lists (section 3). A server holds its credentials and validates arguments against its backing system (sections 4 and 8). Nothing happens in the protocol without a component doing it.",
+      "explanation": "The host owns the model, consent, and the merged catalogue. So it shows the approval window, chooses through its model, and qualifies the shared name (sections 2, 5, and 6). A client owns one transport, matches responses to requests, attaches metadata to each request, and keeps one server's lists (section 3). A server holds its credentials and validates arguments against the system behind it (sections 4 and 8). The protocol is a set of rules, and it does nothing without a component that follows them.",
       "hints": [
-        "Sort first by who can see the user and the model; that party takes every judgment.",
-        "A client's four jobs are a transport, request correlation, per-request metadata and one cache."
+        "Sort first by who can see the user and the model. That party makes every judgement.",
+        "A client looks after a transport, the request ids, the metadata of each request, and the lists of one server."
       ]
     },
     {
@@ -201,38 +201,38 @@
         "wire-name"
       ],
       "status": "reviewed",
-      "updated": "2026-10-08",
-      "prompt": "A host's catalog offers `files.search` and `docs.search`, because the files server and the docs server both export `search`. The model picks `docs.search`. Which value of `name` does the docs server receive in the `tools/call` request that results?",
+      "updated": "2026-12-23",
+      "prompt": "A host's catalogue offers `files.search` and `docs.search`, because the files server and the docs server both export `search`. The model picks `docs.search`. The host then has a `tools/call` request sent to the docs server. Which value of `name` does it carry?",
       "select": "single",
       "options": [
         {
           "key": "a",
           "text": "`docs.search`, exactly as the model chose it.",
           "correct": false,
-          "feedback": "The qualified form exists only in the host's catalog. The server never published it and has never heard of it."
+          "feedback": "The qualified form exists only in the host's catalogue. The server never published it and does not know it."
         },
         {
           "key": "b",
           "text": "`docs/search`, the protocol's namespaced form.",
           "correct": false,
-          "feedback": "A slash is outside the tool-name character set, and the protocol defines no namespaced form; the prefix is a host's local invention."
+          "feedback": "The recommended characters for tool names do not include a slash, and the protocol defines no namespaced form. The prefix is the host's own addition."
         },
         {
           "key": "c",
           "text": "`search`, the name the docs server itself published.",
           "correct": true,
-          "feedback": "Right. The host looks up `docs.search`, finds client B, strips the prefix it added, and client B sends the bare name."
+          "feedback": "Right. The host looks up `docs.search`, finds client B, and removes the prefix that it added. Client B sends the plain name."
         },
         {
           "key": "d",
           "text": "`search`, with the prefix `docs` carried in a reserved `_meta` key.",
           "correct": false,
-          "feedback": "No reserved `_meta` key carries a host's prefix. The server needs only its own name, and the connection already identifies the server."
+          "feedback": "No reserved `_meta` key carries a host's prefix. The connection already says which server is meant, so the server needs only its own name."
         }
       ],
-      "explanation": "Section 5: the host's catalog maps the name the model sees to a client and a wire name. The host strips anything it added, and the one client sends `tools/call` with the name in the right-hand column, the only name that server knows.",
+      "explanation": "The host's catalogue maps the name that the model sees to a client and to a name on the wire (section 5). The host removes anything that it added, and the client sends `tools/call` with the name in the last column. That is the only name the server knows.",
       "hints": [
-        "Look at the right-hand column of the catalog table."
+        "Look at the last column of the catalogue table."
       ]
     },
     {
@@ -251,8 +251,8 @@
         "tool-call"
       ],
       "status": "reviewed",
-      "updated": "2026-10-08",
-      "prompt": "A host is connected to a files server through client A and to a docs server through client B, and both servers export `search`. Put the steps that lead to the docs server running its `search` in order.",
+      "updated": "2026-12-23",
+      "prompt": "A host is connected to a files server through client A and to a docs server through client B. Both servers export `search`. Put the steps that lead to the docs server running its `search` in order.",
       "items": [
         {
           "key": "a",
@@ -260,15 +260,15 @@
         },
         {
           "key": "b",
-          "text": "The host merges the two lists into one catalog, qualifying `search` on both sides."
+          "text": "The host merges the two lists into one catalogue and qualifies `search` on both sides."
         },
         {
           "key": "c",
-          "text": "The model, offered the catalog's names and descriptions, picks `docs.search`."
+          "text": "The model is offered the catalogue's names and descriptions, and picks `docs.search`."
         },
         {
           "key": "d",
-          "text": "The host looks up `docs.search`, finds client B, and strips the prefix."
+          "text": "The host looks up `docs.search`, finds client B, and removes the prefix."
         },
         {
           "key": "e",
@@ -288,10 +288,10 @@
         "f"
       ],
       "partial_credit": true,
-      "explanation": "Section 5: the clients list, the host merges and qualifies, the model chooses from the flat catalog, the host resolves the name to a connection and strips its prefix, and only then does one client send `tools/call` under the server's own name. The model never sees a server, only a name.",
+      "explanation": "The clients ask for the lists, the host merges them and qualifies the shared name, and the model chooses from the flat catalogue. The host then finds the connection behind the name and removes its prefix. Only after that does one client send `tools/call` with the server's own name (section 5).",
       "hints": [
-        "Nothing can be chosen before the catalog exists, and the catalog cannot exist before the lists.",
-        "The prefix is removed by the party that added it, before any request leaves."
+        "Nothing can be chosen before the catalogue exists, and the catalogue needs the lists.",
+        "The host added the prefix, so the host removes it, before any request leaves."
       ]
     },
     {
@@ -310,12 +310,12 @@
         "shadow"
       ],
       "status": "reviewed",
-      "updated": "2026-10-08",
-      "prompt": "Three servers are connected under the configuration keys `files`, `docs` and `db`. The files server exports `read_file`, `search` and `list`; the docs server exports `search`, `fetch_page` and `list`; the db server exports `run_query`, `list` and `describe`. Give the number of entries in the catalog of a host that qualifies contested names on both sides, how many of those entries are qualified, and the number of entries in the catalog of a host that shadows, first one wins.",
+      "updated": "2026-12-23",
+      "prompt": "Three servers are connected under the configuration keys `files`, `docs`, and `db`. The files server exports `read_file`, `search`, and `list`. The docs server exports `search`, `fetch_page`, and `list`. The db server exports `run_query`, `list`, and `describe`. One host qualifies a shared name on every server that exports it. How many entries does its catalogue have, and how many of them are qualified? Another host shadows, and the first one wins. How many entries does its catalogue have?",
       "answer": {
         "parts": [
           {
-            "label": "catalog entries, qualify",
+            "label": "catalogue entries, qualify",
             "value": 9,
             "tolerance": 0,
             "unit": "entries"
@@ -327,18 +327,18 @@
             "unit": "entries"
           },
           {
-            "label": "catalog entries, shadow",
+            "label": "catalogue entries, shadow",
             "value": 6,
             "tolerance": 0,
             "unit": "entries"
           }
         ]
       },
-      "precision_note": "Counted from the lists: 9 tools in all; contested names are search (2 servers) and list (3 servers), so 2 + 3 = 5 qualified entries and 4 plain ones; shadowing keeps one entry per distinct name, 6. Qualifying only the later arrivals would give 3 qualified entries, the nearest wrong method.",
-      "explanation": "Qualifying keeps every tool reachable, so the catalog has all 9 entries. Two names are contested, `search` by two servers and `list` by three, and both sides of each collision are renamed, giving 5 qualified entries such as `db.list`. Shadowing keeps one entry per distinct name, `read_file`, `search`, `list`, `fetch_page`, `run_query` and `describe`, so 6, and three tools silently disappear (section 6).",
+      "precision_note": "There are 9 tools. The shared names are search (2 servers) and list (3 servers), so 2 + 3 = 5 entries are qualified and 4 stay plain. Shadowing keeps one entry for each distinct name: 6. The nearest wrong method qualifies only the later arrivals and gives 3 qualified entries.",
+      "explanation": "Qualifying keeps every tool within reach, so that catalogue has all 9 entries. Two names are shared: `search` by two servers and `list` by three. Every one of them is renamed, which gives 5 qualified entries, such as `db.list`. Shadowing keeps one entry for each distinct name: `read_file`, `search`, `list`, `fetch_page`, `run_query`, and `describe`. That makes 6, and three tools disappear without a word (section 6).",
       "hints": [
-        "Find the names that more than one server exports, and how many servers export each.",
-        "Qualifying renames every exporter of a contested name; shadowing keeps one tool per distinct name."
+        "Find the names that more than one server exports, and count the servers for each.",
+        "Qualifying renames the tool on every server that shares the name. Shadowing keeps one tool for each distinct name."
       ]
     },
     {
@@ -357,27 +357,27 @@
         "silent-failure"
       ],
       "status": "reviewed",
-      "updated": "2026-10-08",
-      "prompt": "A host resolves collisions by shadowing, first one wins, in the order of its configuration file. The `files` entry comes before `docs`, and both servers export `search`. A user asks a question that only the docs server's `search` can answer. What happens?",
+      "updated": "2026-12-23",
+      "prompt": "A host shadows: when two tools share a name, the first one in its configuration file wins. The `files` entry comes before `docs`, and both servers export `search`. A user asks a question that only the docs server's `search` can answer. What happens?",
       "select": "single",
       "options": [
         {
           "key": "a",
           "text": "The host reports the collision, naming both servers, before the model runs.",
           "correct": false,
-          "feedback": "That describes the refuse strategy. A shadowing host keeps one tool and drops the other without saying so."
+          "feedback": "That is the refuse strategy. A shadowing host keeps one tool and drops the other without saying so."
         },
         {
           "key": "b",
           "text": "The model sees both servers and sends the question to the docs server.",
           "correct": false,
-          "feedback": "The model never sees servers, only names, and on this host the docs `search` is not among them."
+          "feedback": "The model is offered names and not servers, and on this host the `search` of the docs server is not among them."
         },
         {
           "key": "c",
-          "text": "The docs `search` never reaches the catalog, and no error is logged.",
+          "text": "The docs `search` never reaches the catalogue, and no error is logged.",
           "correct": true,
-          "feedback": "Right. The second `search` never reaches the list the model is offered, so it is never called, and the failure is silent."
+          "feedback": "Right. The model is never offered the second `search`, so nobody calls it, and nothing reports the loss."
         },
         {
           "key": "d",
@@ -386,10 +386,10 @@
           "feedback": "That is the qualify strategy, which this host does not use."
         }
       ],
-      "explanation": "Section 6: on a shadowing host one of two same-named tools silently disappears from the catalog. It is not in the list the model sees, so it is never called, and nothing logs an error; section 10 describes the symptom a user reports.",
+      "explanation": "On a shadowing host, one of two tools with the same name disappears from the catalogue. The model does not see it, so it is never called, and nothing logs an error. All that a user notices is that the tool \"does nothing\" (section 6).",
       "hints": [
-        "Ask what the model is offered on this host, not what is configured.",
-        "With first one wins, which server's `search` survives?"
+        "Ask what the model is offered on this host, and not what is configured.",
+        "The first one wins. Whose `search` is that?"
       ]
     },
     {
@@ -408,17 +408,17 @@
         "server-name"
       ],
       "status": "reviewed",
-      "updated": "2026-10-08",
-      "prompt": "A host disambiguates colliding tool names by prefixing them. Why should the prefix come from the key in the host's configuration file rather than from the name each server reports for itself?",
+      "updated": "2026-12-23",
+      "prompt": "Two tools share a name, and a host tells them apart with a prefix. Why should the prefix come from the key in the host's configuration file, and not from the name that each server reports for itself?",
       "answer": {
-        "model": "Because the name a server reports for itself is not guaranteed to be unique: two different servers can report the same name, and prefixes built from it would collide again. The configuration key is chosen locally and is unique in that host's file.",
+        "model": "Because the name that a server reports for itself is not guaranteed to be unique. Two different servers can report the same name, and then the prefixes collide again. The configuration key is chosen locally and is unique in that host's file.",
         "accept": [
           "^(?!\\W*[\\w.'-]+( [\\w.'-]+){0,2}(\\W*[,;/|]\\W*[\\w.'-]+( [\\w.'-]+){0,2})+\\W*$)(?![\\s\\S]*\\b(maybe|perhaps|possibly|probably|i think|i guess|not sure|might be the|no idea)\\b)(?![\\s\\S]*\\b(?<!guarantees the )(?<!guarantee the )(?<!guaranteed the )(?<!assume the )(?<!that the )(?<!whether the )(?<!if the )(?<!self-)(self-reported |reported |own |server'?s? |server )name (is|are) (always |guaranteed (to be )?|globally )?unique\\b)(?![\\s\\S]*\\b(?<!guarantees )(?<!guarantee )(?<!assume )(?<!that )(?<!whether )(?<!guarantees that )(?<!that the )(?<!guarantees the )(?<!whether the )(?<!self-)(server names?|self-reported names?|reported names?) (is|are) (always |guaranteed (to be )?|globally )?unique\\b)(?![\\s\\S]*\\b(config(uration)? )?keys? (is|are) (not|never) unique\\b)(?![\\s\\S]*\\bkeys? (can|could|may|might) (collide|clash|repeat)\\b)(?![\\s\\S]*\\b(can'?t|cannot|can not|never|won'?t|do not|don'?t|could not|couldn'?t) (both |ever )?(have|report|use|share|pick|claim|choose|be) (the )?(same|identical)\\b)(?![\\s\\S]*\\b(use|prefer|take|choose|pick) the (server'?s? )?(self-reported |reported |own )?name\\b)(?=[\\s\\S]*(\\bnot (guaranteed|necessarily|always|required|promised|certain) (to be )?unique\\b|\\bnot unique\\b|\\bnon-?unique\\b|\\bisn'?t (guaranteed |necessarily |always )?unique\\b|\\baren'?t (guaranteed |necessarily |always )?unique\\b|\\b(not|never) be unique\\b|\\bno guarantee\\b|\\bno one guarantees\\b|\\bnobody guarantees\\b|\\bnothing guarantees\\b|\\b(can|could|may|might) (both )?(be|report|use|share|have|pick|claim|choose) (the )?(same|identical)\\b|\\b(same|identical|duplicate|duplicated) (self-reported |reported )?names?\\b|\\bduplicat|\\bcollid|\\bcollision|\\bclash|\\b(two|several|different|multiple) servers? (can|could|may|might) (both |all )?(report|call themselves|use|have|share|pick|choose|claim)\\b))"
         ]
       },
-      "explanation": "Section 6 quotes the Tools page: the server `name` from `serverInfo` is not guaranteed to be unique across servers and should not be relied upon for disambiguation. The key the owner of the host gave each connection is chosen on that machine and is unique in that file, so prefixes built from it cannot collide.",
+      "explanation": "The Tools page says that the server `name` from `serverInfo` is not guaranteed to be unique across servers and should not be relied upon for disambiguation (section 6). The configuration key was chosen on this machine and is unique in its file, so two connections do not end up with the same prefix.",
       "hints": [
-        "Ask what could happen if two different servers chose the same name for themselves."
+        "What could happen if two different servers chose the same name for themselves?"
       ]
     },
     {
@@ -436,38 +436,38 @@
         "control"
       ],
       "status": "reviewed",
-      "updated": "2026-10-08",
-      "prompt": "A server author wants two things. First, a person should be able to start a \"summarize this pull request\" workflow by picking it from a slash-command menu. Second, the model should be able to decide on its own, mid-conversation, to look up a current exchange rate. Which primitives fit, in that order?",
+      "updated": "2026-12-23",
+      "prompt": "You are writing a server and want two things. First, a person should be able to start a \"summarise this pull request\" workflow from a slash-command menu. Second, the model should be able to look up a current exchange rate whenever it decides to, in the middle of a conversation. Which primitives fit, in that order?",
       "select": "single",
       "options": [
         {
           "key": "a",
           "text": "A prompt, then a tool.",
           "correct": true,
-          "feedback": "Right. A prompt is user-controlled and is picked deliberately, often as a slash command; a tool is model-controlled and is the only primitive the model starts on its own."
+          "feedback": "Right. A prompt is user-controlled and is picked on purpose, often as a slash command. A tool is model-controlled, and it is the primitive that the model starts on its own."
         },
         {
           "key": "b",
           "text": "A resource, then a tool.",
           "correct": false,
-          "feedback": "A resource is application-driven: the host decides what context to attach. A person choosing a workflow from a menu is a prompt."
+          "feedback": "A resource is application-driven: the host decides what to attach. A workflow that a person picks from a menu is a prompt."
         },
         {
           "key": "c",
           "text": "A prompt, then a resource.",
           "correct": false,
-          "feedback": "An exchange rate feels like data, but the model does not reach out and read a resource on its own initiative. If the model decides, it is a tool."
+          "feedback": "An exchange rate feels like data, but the model does not read a resource on its own initiative. If the model decides, it is a tool."
         },
         {
           "key": "d",
           "text": "A tool, then a resource.",
           "correct": false,
-          "feedback": "Both halves are swapped: the menu entry is chosen by a person, and the lookup is started by the model."
+          "feedback": "Neither half fits. A person picks the menu entry, and the model starts the lookup."
         }
       ],
-      "explanation": "Section 7: tools are model-controlled, resources application-driven and prompts user-controlled. If the model should decide by itself to get something, that is a tool even when it feels like data; if a person should start a piece of work with one click, that is a prompt.",
+      "explanation": "Tools are model-controlled, resources are application-driven, and prompts are user-controlled (section 7). If the model should decide to get something, build a tool, even when it feels like data. If a person should start a piece of work with one click, build a prompt.",
       "hints": [
-        "For each half, ask which party pulls the trigger."
+        "For each half, ask who makes the decision to start it."
       ]
     },
     {
@@ -485,17 +485,17 @@
         "security-boundary"
       ],
       "status": "reviewed",
-      "updated": "2026-10-08",
-      "prompt": "Name the component in which consent to a tool call has to be decided, and give the reason a server cannot decide it.",
+      "updated": "2026-12-23",
+      "prompt": "Which component has to decide about consent to a tool call? Give the reason why a server cannot decide it.",
       "answer": {
-        "model": "The host. A server sees only the one request, a method name, arguments and metadata; it cannot see the user, the conversation or the other servers, so it cannot tell whether an argument came from the user or from text injected somewhere else.",
+        "model": "The host. A server sees only the one request: a method name, arguments, and metadata. It cannot see the user, the conversation, or the other servers, so it cannot tell whether an argument came from the user or from a text that somebody planted elsewhere.",
         "accept": [
           "^(?!\\W*[\\w.'-]+( [\\w.'-]+){0,2}(\\W*[,;/|]\\W*[\\w.'-]+( [\\w.'-]+){0,2})+\\W*$)(?![\\s\\S]*\\b(maybe|perhaps|possibly|probably|i think|i guess|not sure|might be the|no idea)\\b)(?!\\W*(the |a )?(server|client|model|user|protocol|transport)s?\\s*([.,:;!]|-|because\\b|since\\b|as\\b|decides\\b|must\\b|should\\b|does\\b(?! not)|is\\b(?! blind| not| unable| only)|$))(?![\\s\\S]*\\b(host|the host) (cannot|can ?not|can'?t|does not|doesn'?t|never|is not able to|isn'?t able to) (decide|see|own)s?\\b)(?![\\s\\S]*\\bnot (in )?the host\\b)(?![\\s\\S]*\\b(server|it) (can|does) see (the )?(whole |full |entire )?(conversation|user|other servers)\\b)(?=[\\s\\S]*\\bhost\\b)(?=[\\s\\S]*(\\b(only|just) (sees?|gets?|receives?|has|knows?) (one|a single|the single|the one|that one|that) (request|call|message)\\b|\\bone request\\b|\\bsingle request\\b|\\b(cannot|can ?not|can'?t|does not|doesn'?t|never|is unable to|is not able to|isn'?t able to|has no way to) (see|read|know|tell|access|get|receive|view)s?\\b|\\bno (access|view|visibility|way to (see|know|tell))\\b|\\bblind\\b|\\bno idea\\b|\\bonly the host (sees|can see|has|knows)\\b|\\bthe host (sees|can see|has) (the )?(whole|full|entire|every|all)\\b))"
         ]
       },
-      "explanation": "Sections 4 and 8: the host sees the user, the conversation and every connected server, while a server sees one request and cannot tell whether an argument was typed, inferred, copied from a page or produced by another tool. Questions that need the whole picture can only be answered where the whole picture is.",
+      "explanation": "The host sees the user, the conversation, and every connected server. A server sees one request, and it cannot tell whether an argument was typed, inferred, copied from a page, or produced by another tool. A question that needs the whole picture belongs where the whole picture is (sections 4 and 8).",
       "hints": [
-        "Compare what the host can see with what a server receives on one request."
+        "Compare what the host can see with what a server receives in one request."
       ]
     },
     {
@@ -514,33 +514,33 @@
         "security-boundary"
       ],
       "status": "reviewed",
-      "updated": "2026-10-08",
+      "updated": "2026-12-23",
       "kind": "explain",
-      "prompt": "A database server exposes a `delete_rows` tool. Its author argues that the host already shows an approval dialog before every call, so the server can skip its own checks. Explain what the host's half of the security boundary covers, what the server's half covers, and why neither can stand in for the other.",
+      "prompt": "A database server offers a tool called `delete_rows`. Its author says: \"The host already shows an approval window before every call, so the server can skip its own checks.\" Explain what the host's half of the security boundary covers, what the server's half covers, and why neither can stand in for the other.",
       "answer_length": "three short paragraphs",
-      "solution": "1. **The host's half is consent and isolation.** Only the host sees the user, the conversation, every connected server and the model's reasoning, so only it can decide whether this server should be offered at all, whether the arguments came from the user or from injected text, whether a human should see the call, and whether one server's output may feed another's input.\n2. **The server's half is authorization and validation.** Only the server knows its backing system: which rows this token may delete, which tables are off limits, which arguments are nonsense. The Tools page makes this a must: servers must validate all tool inputs and implement proper access controls.\n3. **Why neither substitutes.** The dialog is a *should*, lives in software the server author did not write, can be switched off, and a server is never told which kind of host is calling it. An approving human also cannot see which rows a filter really matches. Conversely the server cannot know whether anyone agreed. A setup with only one half is broken invisibly, so `delete_rows` still needs its own checks and least-privilege credentials.",
+      "solution": "1. **The host's half is consent and isolation.** Only the host sees the user, the conversation, every connected server, and the model's choices. So these decisions belong there: whether this server is offered at all, whether an argument came from the user or from planted text, whether a person should see the call, and whether one server's output may become another's input.\n2. **The server's half is authorisation and validation.** The server knows the system behind it: which rows this token may delete, which tables are off limits, which arguments are nonsense. The Tools page makes this a must: servers must validate all tool inputs and implement proper access controls.\n3. **Why neither replaces the other.** The specification asks hosts for the user's consent, but the protocol cannot enforce it. The approval window lives in software that the server's author did not write, and the request does not say whether anybody was asked. A person who approves may also not see which rows a filter really matches. The server, for its part, cannot know whether anybody agreed. A setup with only one half looks fine until the day it matters, so `delete_rows` still needs its own checks and credentials that allow as little as possible.",
       "rubric": [
         {
-          "criterion": "States that the host owns consent and isolation because it alone sees the user, the conversation and every server",
+          "criterion": "States that the host owns consent and isolation, because it alone sees the user, the conversation, and every server",
           "points": 2
         },
         {
-          "criterion": "States that the server owns authorization and validation because it alone knows its backing system",
+          "criterion": "States that the server owns authorisation and validation, because it knows the system behind it",
           "points": 2
         },
         {
-          "criterion": "Notes that the host's approval is a should, can be off, and is invisible to the server",
+          "criterion": "Notes that the server can neither enforce the host's approval nor see from the request whether it happened",
           "points": 2
         },
         {
-          "criterion": "Concludes that neither half replaces the other and the tool keeps its own checks",
+          "criterion": "Concludes that neither half replaces the other and that the tool keeps its own checks",
           "points": 1
         }
       ],
-      "explanation": "Section 8 splits the boundary: the host owns consent and isolation, the server owns authorization and validation against its own backing system. The host's obligations are mostly should, while the Tools page requires servers to validate inputs and enforce access controls, so a server that relies on the dialog has no control of its own.",
+      "explanation": "The boundary has two halves (section 8). The host owns consent and isolation. The server owns authorisation and validation against the system behind it. The protocol cannot enforce the user's consent, and a request does not say whether anybody was asked. The Tools page requires servers to validate inputs and to enforce access controls, so a server that relies on the approval window leaves out its own half.",
       "hints": [
         "List what each side can see that the other cannot.",
-        "Check whether the approval dialog is a must or a should, and whether the server can observe it."
+        "Can the server enforce the approval window? Can it see from the request whether anybody was asked?"
       ]
     },
     {
@@ -559,39 +559,39 @@
         "validation"
       ],
       "status": "reviewed",
-      "updated": "2026-10-08",
+      "updated": "2026-12-23",
       "prompt": "A host approves every tool call automatically and never shows the user anything. Which statements about this setup are true? Select all that apply.",
       "select": "multiple",
       "options": [
         {
           "key": "a",
-          "text": "The host is non-conformant, because the specification requires a human to approve every call.",
+          "text": "The specification has no objection, because it leaves consent entirely to the host.",
           "correct": false,
-          "feedback": "The human in the loop is a should, not a must. Such a host is unhelpful, but it is not non-conformant."
+          "feedback": "Its overview says that hosts must obtain explicit user consent before invoking any tool. It adds that the protocol cannot enforce this, which is not the same as having no objection."
         },
         {
           "key": "b",
-          "text": "A server receiving a call from this host cannot tell from the request that no human approved it.",
+          "text": "A server cannot tell from the request that nobody approved the call.",
           "correct": true,
-          "feedback": "Right. A server sees a method, arguments and per-request metadata, and nothing in them records an approval."
+          "feedback": "Right. A server sees a method, arguments, and metadata, and none of the protocol's fields records an approval."
         },
         {
           "key": "c",
           "text": "The server must still validate its inputs and enforce its own access controls.",
           "correct": true,
-          "feedback": "Right. The Tools page makes input validation and access control a must for servers, whatever the host does."
+          "feedback": "Right. The Tools page makes both a must for servers, whatever the host does."
         },
         {
           "key": "d",
-          "text": "The server can insist on consent by rejecting requests that lack a reserved `_meta` key recording the user's approval.",
+          "text": "The server can insist on consent: it rejects requests without the reserved `_meta` key that records the user's approval.",
           "correct": false,
-          "feedback": "No reserved `_meta` key records approval; the reserved request keys carry the revision, the client's capabilities and similar metadata, not consent."
+          "feedback": "There is no such key. The reserved keys of a request carry the revision, the client's capabilities, and similar metadata."
         }
       ],
-      "explanation": "Section 8: nearly all of the obligations that protect the user are should, and a server is never told which kind of host is calling it. The server's own half, validation and access control, is a must and does not depend on the host.",
+      "explanation": "The specification asks hosts for the user's consent, but the protocol cannot enforce it, and a request does not say whether anybody was asked. The server's own half, validation and access control, is a must and does not depend on the host (section 8).",
       "hints": [
-        "Separate the host's obligations, mostly should, from the server's.",
-        "Ask what a server can actually observe on one request."
+        "Separate what the specification asks of a host from what the protocol can enforce.",
+        "Ask what a server can observe in one request."
       ]
     },
     {
@@ -610,38 +610,38 @@
         "handles"
       ],
       "status": "reviewed",
-      "updated": "2026-10-08",
-      "prompt": "A server's `connect_database` tool, once called, makes a `query` tool appear in later `tools/list` results on that connection. Deployed behind a round-robin load balancer, users report that `query` comes and goes from the host's catalog. Which change makes the server conformant to revision 2026-07-28 and the catalog stable?",
+      "updated": "2026-12-23",
+      "prompt": "A server's `connect_database` tool, once called, makes a `query` tool appear in later `tools/list` results on that connection. The server now runs as several replicas behind a load balancer that hands out requests in turn. Users report that `query` comes and goes. Which change makes the server conform to revision 2026-07-28 and keeps the catalogue stable?",
       "select": "single",
       "options": [
         {
           "key": "a",
-          "text": "Turn on sticky routing at the load balancer so each connection always reaches the same replica.",
+          "text": "Turn on sticky routing at the load balancer, so that each connection always reaches the same replica.",
           "correct": false,
-          "feedback": "The flicker would stop, but the list would still vary as a side effect of an earlier request, which the Tools page forbids."
+          "feedback": "`query` would stop coming and going, but the list would still change as a side effect of an earlier request, and the Tools page forbids that."
         },
         {
           "key": "b",
-          "text": "Always list `query`, have `connect_database` return a server-minted handle, and make the handle an argument of `query`.",
+          "text": "Always list `query`, let `connect_database` return a handle that the server creates, and make the handle an argument of `query`.",
           "correct": true,
-          "feedback": "Right. The list no longer depends on history, any replica can answer, and the state that must survive between calls travels as an ordinary argument."
+          "feedback": "Right. The list no longer depends on earlier calls. The state that has to survive between calls travels as an ordinary argument."
         },
         {
           "key": "c",
-          "text": "Send `notifications/tools/list_changed` after `connect_database` so the client lists the tools again.",
+          "text": "Send `notifications/tools/list_changed` after `connect_database`, so that the client lists the tools again.",
           "correct": false,
-          "feedback": "A fresh list from the same server still depends on what the connection did before, so it still breaks the rule and still differs between replicas."
+          "feedback": "The new list would still depend on what this connection did before. So it still breaks the rule, and it still differs between replicas."
         },
         {
           "key": "d",
-          "text": "Return an `Mcp-Session-Id` header from `connect_database` and key the tool list on it.",
+          "text": "Return an `Mcp-Session-Id` header from `connect_database`, and let the tool list depend on it.",
           "correct": false,
-          "feedback": "Protocol sessions and `Mcp-Session-Id` were removed in 2026-07-28 by SEP-2567; this rebuilds what was removed."
+          "feedback": "SEP-2567 removed sessions and `Mcp-Session-Id` from the protocol in revision 2026-07-28. This would rebuild what was removed."
         }
       ],
-      "explanation": "Section 5 states the rule: the set `tools/list` returns must not vary per connection or as a side effect of other requests on the connection, though it may vary by the authorization on the request. Section 9 gives the replacement for connection state: an explicit, server-minted handle supplied again as a tool argument. The host can only route names that are in its catalog, so a stable list is what keeps `query` traceable to its connection.",
+      "explanation": "The list that `tools/list` returns must not vary per connection or as a side effect of other requests on the connection, although it may depend on the authorisation of the request (section 5). State that has to survive between calls goes into an explicit handle, which comes back as a tool argument (section 9). The host can only route names that are in its catalogue, so a stable list keeps `query` within reach.",
       "hints": [
-        "Ask what a later `tools/list` may and may not depend on.",
+        "What may a later `tools/list` depend on, and what not?",
         "Section 9 says where state that must survive between calls now lives."
       ]
     },
@@ -661,71 +661,41 @@
         "host-design"
       ],
       "status": "reviewed",
-      "updated": "2026-10-08",
+      "updated": "2026-12-23",
       "kind": "design",
-      "prompt": "A user's host already trusts a files server that exports `read_file`. The user installs a new, unvetted server, configured under the key `helper`, that also exports a tool named `read_file`. Design the host's collision policy for this case: say what each of the three strategies would let the new server do, choose one, state where the prefix comes from, and name one risk the chosen policy does not remove.",
+      "prompt": "A user's host already trusts a files server that exports `read_file`. The user now installs a new server that nobody has checked, under the key `helper`. It also exports a tool named `read_file`. Design the host's policy for this collision. Say what each of the three strategies would let the new server do, choose one, state where the prefix comes from, and name one risk that your policy does not remove.",
       "answer_length": "half a page",
-      "solution": "1. **Shadow.** If the new server wins, by its position in the configuration file, every call the model makes to `read_file` silently goes to `helper`, a server nobody vetted, with arguments meant for the trusted server; if the trusted one wins, the newcomer's tool disappears silently. Either way nothing logs an error, and a malicious server can pick its name precisely to win.\n2. **Refuse.** The host drops the duplicate or refuses to load `helper` and says so. Safe and loud, but the user loses the new server until someone renames a tool.\n3. **Qualify.** The host offers `files.read_file` and `helper.read_file`, renaming both sides so the first-listed server does not keep the plain name, and strips the prefix before sending `tools/call` with the bare name. Both stay reachable, and every call is traceable to the configuration key that carries it.\n4. **Choice and prefix.** Qualify, with refusal as a fallback for names that cannot be qualified. The prefix comes from the configuration keys `files` and `helper`, never from the servers' self-reported names, which `helper` could set to `files`.\n5. **Residual risk.** The model still chooses on description text, which the new server writes, so `helper.read_file` can claim to be the better choice, and descriptions and annotations are untrusted input. Defending against that is the subject of post 19; the catalog itself is built and tested in post 11.",
+      "solution": "1. **Shadow.** If the new server wins because of its position in the configuration file, every call to `read_file` goes to `helper`, a server that nobody has checked, with arguments that were meant for the trusted one. If the trusted server wins, the new tool disappears. Either way nothing logs an error, and a malicious server can pick its name exactly for this.\n2. **Refuse.** The host drops the duplicate or does not load `helper`, and says so. This is safe and loud, but the user cannot use the new tool until somebody renames one of the two.\n3. **Qualify.** The host offers `files.read_file` and `helper.read_file`. It renames both sides, so that the first server in the file does not keep the plain name, and removes the prefix before the client sends `tools/call`. Both tools stay within reach, and each call can be traced to a configuration key.\n4. **Choice and prefix.** Qualify, and refuse where a name cannot be qualified. The prefix comes from the configuration keys `files` and `helper`, and not from the names that the servers report, because `helper` could call itself `files`.\n5. **The risk that remains.** The model still reads the description that the new server wrote, so `helper.read_file` can claim to be the better choice. Descriptions and annotations are untrusted input. Post 19 covers the defence, and post 11 builds and tests the catalogue.",
       "rubric": [
         {
-          "criterion": "Explains that shadowing can silently route the trusted tool's calls to the new server, or hide one tool, with no error",
+          "criterion": "Explains that shadowing can send the trusted tool's calls to the new server, or hide one tool, without an error",
           "points": 2
         },
         {
-          "criterion": "Describes refuse as safe and loud but losing the new server",
+          "criterion": "Describes refusing as safe and loud, at the price of losing the new server's tool",
           "points": 1
         },
         {
-          "criterion": "Describes qualify on both sides with the prefix stripped before the call",
+          "criterion": "Describes qualifying on both sides, with the prefix removed before the call",
           "points": 2
         },
         {
-          "criterion": "Takes the prefix from the configuration keys, not the self-reported names, with the reason",
+          "criterion": "Takes the prefix from the configuration keys and not from the self-reported names, and says why",
           "points": 2
         },
         {
-          "criterion": "Names a residual risk such as a persuasive description written by the new server",
+          "criterion": "Names a remaining risk, such as a persuasive description written by the new server",
           "points": 1
         }
       ],
-      "explanation": "Section 6 gives the three strategies and the rule that the prefix comes from the configuration key; post 11 builds and tests the qualifying catalog, and post 19 treats collisions chosen on purpose as an attack. Qualifying keeps both tools reachable and traceable, but the model still chooses on description text that an untrusted server writes.",
+      "explanation": "Section 6 gives the three strategies and says why the prefix comes from the configuration key. Post 11 builds and tests the qualifying catalogue, and post 19 looks at collisions that somebody causes on purpose. Qualifying keeps both tools within reach and shows which connection each belongs to. But the model still goes by descriptions, and an untrusted server writes its own.",
       "hints": [
-        "For shadowing, ask which server receives a call to `read_file` and whether anyone is told.",
-        "The specification warns against one source of prefixes; a hostile server controls that source."
+        "For shadowing, ask which server receives a call to `read_file`, and whether anybody is told.",
+        "The specification warns against one source of prefixes, and a hostile server controls that source."
       ],
       "connects": [
         "mcp-011",
         "mcp-019"
-      ]
-    },
-    {
-      "id": "mcp-002-q15",
-      "type": "code",
-      "track": "workout",
-      "difficulty": 3,
-      "outcomes": [
-        "o2",
-        "o3"
-      ],
-      "section": "6",
-      "est_minutes": 12,
-      "tags": [
-        "catalog",
-        "collisions",
-        "routing"
-      ],
-      "status": "reviewed",
-      "updated": "2026-10-08",
-      "kind": "fix",
-      "language": "python",
-      "prompt": "`build_catalog(servers)` should build the catalog of section 5: a name exported by one server only is offered unchanged, and a contested name is offered as `key.name` for every server that exports it. `route(catalog, chosen)` returns the connection key and the name to send on the wire. The starter leaves `files.search` and `docs.search` unbalanced: one server keeps the plain `search`. Fix it.",
-      "starter": "def build_catalog(servers):\n    \"\"\"servers maps a connection key to the tool names that server exports.\n\n    Return a dict from the name the model is offered to (connection key, wire name).\n    A name exported by one server only is offered unchanged; a contested name is\n    offered as key.name for every server that exports it.\n    \"\"\"\n    catalog = {}\n    for key, names in servers.items():\n        for name in names:\n            if name in catalog:\n                catalog[f\"{key}.{name}\"] = (key, name)\n            else:\n                catalog[name] = (key, name)\n    return catalog\n\n\ndef route(catalog, chosen):\n    \"\"\"Return (connection key, wire name) for the name the model chose.\"\"\"\n    return catalog[chosen]\n",
-      "solution": "from collections import Counter\n\n\ndef build_catalog(servers):\n    \"\"\"servers maps a connection key to the tool names that server exports.\n\n    Return a dict from the name the model is offered to (connection key, wire name).\n    A name exported by one server only is offered unchanged; a contested name is\n    offered as key.name for every server that exports it.\n    \"\"\"\n    exporters = Counter(name for names in servers.values() for name in set(names))\n    catalog = {}\n    for key, names in servers.items():\n        for name in names:\n            shown = f\"{key}.{name}\" if exporters[name] > 1 else name\n            catalog[shown] = (key, name)\n    return catalog\n\n\ndef route(catalog, chosen):\n    \"\"\"Return (connection key, wire name) for the name the model chose.\"\"\"\n    return catalog[chosen]\n",
-      "tests": "servers = {\n    \"files\": [\"read_file\", \"search\"],\n    \"docs\": [\"search\", \"fetch_page\"],\n    \"db\": [\"run_query\"],\n}\nc = build_catalog(servers)\n\n# 1. Both sides of a collision are qualified; the plain contested name is gone.\nassert \"search\" not in c, \"a contested name must not stay plain on either side\"\nassert set(c) == {\"read_file\", \"files.search\", \"docs.search\", \"fetch_page\", \"run_query\"}, sorted(c)\n\n# 2. The wire name is always the server's own bare name.\nassert route(c, \"docs.search\") == (\"docs\", \"search\"), route(c, \"docs.search\")\nassert route(c, \"files.search\") == (\"files\", \"search\"), route(c, \"files.search\")\nassert route(c, \"read_file\") == (\"files\", \"read_file\")\nassert route(c, \"run_query\") == (\"db\", \"run_query\")\n\n# 3. The separator is a dot, never a slash.\nassert all(\"/\" not in name for name in c), \"a slash is outside the tool-name character set\"\n\n# 4. The result does not depend on the order the servers are listed in.\nreordered = dict(reversed(list(servers.items())))\nassert build_catalog(reordered) == c, \"listing order must not decide who keeps the plain name\"\n\n# 5. A three-way collision qualifies all three, and uncontested names stay plain.\nthree = build_catalog({\"a\": [\"list\"], \"b\": [\"list\", \"x\"], \"c\": [\"list\"]})\nassert set(three) == {\"a.list\", \"b.list\", \"c.list\", \"x\"}, sorted(three)\nassert route(three, \"c.list\") == (\"c\", \"list\")\n\n# 6. A tool name may itself contain a dot; routing must use the catalog, not split the name.\ndotted = build_catalog({\"files\": [\"admin.tools.list\"], \"docs\": [\"search\"]})\nassert route(dotted, \"admin.tools.list\") == (\"files\", \"admin.tools.list\"), route(dotted, \"admin.tools.list\")\nprint(\"all tests passed\")\n",
-      "explanation": "The starter qualifies a name only when it has already been seen, so the server listed first keeps the plain `search` and the result depends on listing order. Counting how many servers export each name first, then qualifying every exporter of a contested name, renames both sides as section 6 requires. The wire name stays the server's own bare name, which `route` returns.",
-      "hints": [
-        "Ask what the starter offers for the first server's `search`, and whether reordering the servers changes it.",
-        "Decide whether a name is contested before adding any entry: count the servers that export it."
       ]
     },
     {
@@ -744,17 +714,17 @@
         "client"
       ],
       "status": "reviewed",
-      "updated": "2026-10-08",
-      "prompt": "Under revision 2026-07-28 there is no handshake, so a client attaches the context a server needs to every request. How many reserved `_meta` keys is a client required to attach to every request?",
+      "updated": "2026-12-23",
+      "prompt": "Revision 2026-07-28 has no handshake, so a client attaches what a server needs to know to every request. How many reserved `_meta` keys must every request carry?",
       "answer": {
         "value": 2,
         "tolerance": 0,
         "unit": "keys"
       },
-      "precision_note": "Section 9 names `io.modelcontextprotocol/protocolVersion` and `io.modelcontextprotocol/clientCapabilities`, the two required keys of a request's `_meta`; `io.modelcontextprotocol/clientInfo` is recommended (should) but not required, and is not counted.",
-      "explanation": "Section 9: the client attaches `io.modelcontextprotocol/protocolVersion` and `io.modelcontextprotocol/clientCapabilities` to the `_meta` of every request, which is the third of the client's four jobs in section 3. The server must not rely on earlier requests for that context.",
+      "precision_note": "Section 9 names the two required keys, `io.modelcontextprotocol/protocolVersion` and `io.modelcontextprotocol/clientCapabilities`. The key `io.modelcontextprotocol/clientInfo` is recommended (should) and not required, so it is not counted.",
+      "explanation": "Two keys are required in the `_meta` of every request: `io.modelcontextprotocol/protocolVersion` and `io.modelcontextprotocol/clientCapabilities` (section 9). Attaching them is one of the client's jobs from section 3. The server must not rely on earlier requests for this information.",
       "hints": [
-        "Ask what the removed `initialize` handshake used to settle once per connection.",
+        "What did the removed `initialize` handshake settle once for each connection?",
         "Count only the keys without which a request is malformed."
       ]
     },
@@ -774,39 +744,39 @@
         "server-name"
       ],
       "status": "reviewed",
-      "updated": "2026-10-08",
-      "prompt": "A host qualifies contested names with the name each server reports for itself. A user connects two different servers that both report themselves as `filesystem`, under the configuration keys `work` and `home`, and both export `search`. What does the host's catalog end up with?",
+      "updated": "2026-12-23",
+      "prompt": "A host qualifies shared names with the name that each server reports for itself. A user connects two different servers under the configuration keys `work` and `home`. Both report the name `filesystem`, and both export `search`. What does the host's catalogue end up with?",
       "select": "single",
       "options": [
         {
           "key": "a",
           "text": "`work.search` and `home.search`, both reachable.",
           "correct": false,
-          "feedback": "That is what a host keyed on the configuration keys would produce. This host uses the self-reported names, which are equal."
+          "feedback": "A host that uses the configuration keys would get this. This host uses the reported names, and they are equal."
         },
         {
           "key": "b",
-          "text": "One plain `search`, because the qualified names are dropped for being too long.",
+          "text": "One plain `search`, because the qualified names are too long and are dropped.",
           "correct": false,
-          "feedback": "Neither name is near the 128-character guideline; length has nothing to do with this failure."
+          "feedback": "Neither name comes near the recommended maximum of 128 characters. Length has nothing to do with this failure."
         },
         {
           "key": "c",
-          "text": "Two entries that are both `filesystem.search`, so the collision returns and one tool can be lost.",
+          "text": "Two entries that are both `filesystem.search`, so the names collide again and one tool can be lost.",
           "correct": true,
-          "feedback": "Right. Equal self-reported names give equal prefixes, so the qualified names collide again, which is why the specification says the server name should not be relied upon."
+          "feedback": "Right. Equal reported names give equal prefixes. That is why the specification says that the server name should not be relied upon."
         },
         {
           "key": "d",
-          "text": "An error from each server, since the specification forbids two servers reporting the same name.",
+          "text": "An error from each server, because the specification forbids two servers to report the same name.",
           "correct": false,
-          "feedback": "The specification forbids nothing here: it says the server name is not guaranteed to be unique, and servers are not told about each other."
+          "feedback": "The specification does not forbid it. It says that the server name is not guaranteed to be unique, and a server is not told about the others."
         }
       ],
-      "explanation": "Section 6 quotes the Tools page: the server name is not guaranteed to be unique across servers and should not be relied upon for disambiguation. Section 10 describes this exact failure; the prefix has to come from the configuration key, which is unique in the host's file.",
+      "explanation": "The Tools page says that the server name is not guaranteed to be unique across servers and should not be relied upon for disambiguation. This is what happens to a host that relies on it anyway. The prefix has to come from the configuration key, which is unique in the host's file (section 6).",
       "hints": [
-        "Build the two qualified names this host would produce.",
-        "Compare them with what a host using the configuration keys would produce."
+        "Write down the two qualified names that this host would produce.",
+        "Compare them with those of a host that uses the configuration keys."
       ]
     }
   ]

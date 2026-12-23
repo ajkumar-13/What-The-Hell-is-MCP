@@ -1,9 +1,33 @@
 # 02 - The architecture: hosts, clients, and servers
 
-> **TL;DR.** The Model Context Protocol (MCP) has three roles, and nearly every confusion in the ecosystem is a mix-up of the first two: a host owns the model, the conversation and consent, a client is a thin object that owns exactly one server connection, and a server is the code that exposes tools, resources and prompts. The host merges the lists it gets from every connected server into one catalog, so the model picks a tool name and never a server, and a name that two servers share has to be qualified, shadowed or refused. Tools are model-controlled, resources are application-driven, and prompts are user-controlled. Consent can only live in the host, the one party that sees the user, the conversation and every server, while authorization and validation stay in the server, the one party that knows its own backing system.
+> **TL;DR.** The Model Context Protocol (MCP) has three roles: host, client, and server. The names sound familiar, and one of them is easy to misread, so that a bug report can name the wrong thing entirely. In this post we give every job to one role, and follow a tool name from the model to the one server that has to act on it. On the way, two servers offer a tool with the same name, and somebody has to decide what the model gets to see.
+
+![One host containing three clients labelled A, B and C, each with a single arrow crossing the protocol boundary to its own server, and each server reaching a different backing system outside MCP.](diagrams/01-host-clients-servers.svg)
+
+*One host, three clients, three servers. We keep these three servers through the whole post.*
+
+<details>
+<summary>In a hurry? The whole post in one minute</summary>
+
+Reading the full post? Leave this closed, because it gives away the answers.
+
+- **The application on your screen is the host.** It holds the model, the conversation, and consent.
+- **A client is a small object inside the host.** It looks after one connection to one server. Three servers mean three clients.
+- **A server sees one request at a time.** It is not sent the conversation, and it cannot tell who thought of an argument.
+- **The model picks a tool name, and the host finds the server.** It looks the name up in one merged catalogue.
+- **Two tools with one name need a rule.** The host can qualify both names, let one hide the other, or refuse. Hiding is the dangerous one, because it is silent.
+- **Each building block has its own starter.** The model starts tools, the application attaches resources, and the user picks prompts.
+- **Consent belongs in the host, and validation in the server.** Each side knows something that the other cannot see.
+
+**Have ten minutes?** Read [Section 3](#3-the-client-owns-one-connection-and-nothing-else) for the confusing role, [Section 6](#6-name-collisions-and-the-three-strategies) for the shared name, and [Section 8](#8-why-the-host-is-the-security-boundary) for consent.
+
+</details>
+
+> **Before you start.**
 >
 > **Prerequisites:** [Post 01 - What MCP is, and the problem it solves](mcp-001).
-> **Safe to skip?** Skip it if the reader can already say how many clients a host runs for a given configuration, what a host does when two servers both export `search`, and why consent cannot live in a server.
+>
+> **Safe to skip?** You can skip this post if you can say how many clients a host runs for a given configuration, what a host does when two servers both export `search`, and why consent cannot live in a server.
 >
 > **After reading, you will be able to:**
 >
@@ -12,52 +36,52 @@
 > - Predict what a host does when two connected servers export the same tool name.
 > - Explain why consent belongs in the host while validation belongs in the server.
 
-![One host containing three clients labeled A, B and C, each with a single arrow crossing the protocol boundary to its own server, and each server reaching a different backing system outside MCP.](diagrams/01-host-clients-servers.svg)
-
-*One host, three clients, three servers, and one connection per client. The same three servers run through the rest of this post.*
-
 ---
 
 ## 1. The question: who owns which job?
 
-Consider a bug report of a familiar shape: *the client cannot connect to my server*. It arrives with a screenshot of a chat window and a configuration file, and it cannot be answered, because its author thinks the client is the application on the screen.
+It is half past six in the morning on a film set, and the director wants rain. The director does not go looking for a hose. They say so at the production desk, where three radios stand in a row, each tuned to one crew: lights, sound, effects. Somebody picks up the third radio, and it rains.
 
-It is not. The application on the screen is a **host**. Inside it, that host is running several **clients**, one per configured server, and one of them failed. Which one, and at which layer, are separate questions that the report has already collapsed into a single word.
+An hour later there is a note on the desk: *the radio is broken*. Which radio? And is it the radio at all, or a crew that has stopped answering?
 
-So the question of this post is which of the three MCP roles owns which job, and why almost every confusion in the ecosystem is a mix-up of the first two. [Post 01](mcp-001) argued that MCP replaces a mesh of bespoke integrations with one protocol boundary. This post is about the three things that sit on either side of that boundary, and about being pedantic with their names. The pedantry pays for itself twice: once in debugging, and once in the security model, which is built entirely on the distinction.
+MCP has its own version of that note: *the client cannot connect to my server*. It arrives with a screenshot of a chat window, and nobody can answer it, because its author thinks that the client is the application on the screen.
 
-No server code appears here. This is the mental-model post, and the one configuration file it shows is there to be counted rather than run. The messages themselves, JavaScript Object Notation remote procedure call (JSON-RPC) requests and results, arrive in [post 03](mcp-003).
+It is not. The application is the **host**, the production desk with the director sitting at it. Inside the host run several **clients**, the radios, one for each server in use. The **servers** are the crews. One of the connections failed. Which one, and at which end? The report squeezes both questions into one word.
+
+[Post 01](mcp-001) introduced the three roles in one picture. Here we give each of them its jobs, and we will be fussy about the names. That pays twice: when you debug, and when you ask who protects the user. The JSON-RPC messages between them come in [post 03](mcp-003).
 
 ## 2. The host owns the model, the conversation, and consent
 
-The host is the application a person actually uses. Claude Desktop, Claude Code, Cursor, VS Code, Zed, and the small command-line host that [post 11](mcp-011) builds are all hosts.
+The host is the application that a person uses. Claude Desktop, Claude Code, Grok Build (formerly Cursor), VS Code, and Zed are hosts, and so is the small command-line host that you build in [post 11](mcp-011).
 
-The specification's [Architecture page](https://modelcontextprotocol.io/specification/2026-07-28/architecture) gives the host process a short and blunt job description: it creates and manages multiple client instances, controls client connection permissions and lifecycle, enforces security policies and consent requirements, handles user authorization decisions, coordinates the integration of the model, and manages context aggregation across clients.
+The specification's [Architecture page](https://modelcontextprotocol.io/specification/2026-07-28/architecture) gives the host a long list of duties. It creates the clients and controls their permissions and lifecycle. It enforces security policies and consent, and handles the user's authorisation decisions. It coordinates the model and brings together the context from all clients.
 
-Read as a list of consequences, that job description puts three things in the host and nowhere else:
+For us, that list puts three things in the host:
 
-- **The model.** The thing that reads tool descriptions and decides that `run_query` is the right call for "how many signups last week".
-- **The conversation.** The full history, including everything the user typed and everything every server returned. The specification's design principles are explicit that servers should not be able to read the whole conversation, nor "see into" other servers, and that the full conversation history stays with the host.
-- **Consent.** Approval dialogs, per-tool allow lists, "always allow for this project", and the decision to connect to a server at all.
+- **The model.** It reads the tool descriptions and decides that `run_query` is the right call for "how many signups last week".
+- **The conversation.** The host keeps what the user typed and what came back from every server. The specification's design principles say that servers should not be able to read the whole conversation, nor "see into" other servers.
+- **Consent.** Approval windows, lists of allowed tools, "always allow for this project", and the decision to connect to a server at all.
 
-Nothing in a `tools/call` request mentions a model. A scheduled script that calls three tools every night, decides what to do with a fixed rule, and never asks anyone anything is a perfectly ordinary host, and the servers it calls cannot tell the difference. That is worth knowing because it says where the intelligence is *not*: it is not in the protocol, and it is not in the server.
+> **Good to know.** A host does not need a model. A script that calls three tools every night by a fixed rule, and asks nobody, is an ordinary host. Nothing in a `tools/call` request mentions a model, and no field tells a server whether one is involved. The intelligence is not in the protocol, and not in the server.
 
 ## 3. The client owns one connection and nothing else
 
-A client is a protocol-speaking object created by the host. The specification is unambiguous about its shape: **each client communicates with exactly one server**, and a host creates one client per server it wants to talk to. The Architecture page calls it a one-to-one relationship: one client, one connection, one server, even when a remote server answers many clients at once.
+The host creates one **client** for each server that it wants to use, and each client speaks to **exactly one server**. The Architecture page calls this a 1:1 relationship. A remote server may answer many clients at once, but each of them has only that one server.
 
-A client owns four small things:
+It looks after four small things:
 
-1. **A transport.** The pipes of a process the host spawned, or a single HyperText Transfer Protocol (HTTP) endpoint.
-2. **Request correlation.** Matching each response to the request id that asked for it. Client A's request id `5` has nothing to do with Client B's request id `5`.
-3. **Per-request metadata.** It attaches the protocol revision it speaks and the capabilities it supports to every single request. Section 9 returns to that.
-4. **A cache of what that one server offers.** The tool, resource and prompt lists it last read back.
+1. **A transport.** The messages travel through the pipes of a process that the host started, or to one Hypertext Transfer Protocol (HTTP) endpoint.
+2. **Request correlation.** Each response goes to the request with the same id, on this connection. Client A's request `5` has nothing to do with client B's request `5`.
+3. **Metadata for each request.** The client attaches the protocol revision and its own capabilities to every single request. Section 9 says why.
+4. **What that one server offers.** The client keeps the lists of tools, resources, and prompts that it last read, and handles notifications, for example that a list has changed.
 
-That is the whole job. A client does not decide which tool to call, does not know what the user typed, does not format anything for a human, and cannot see another client's server. It has no judgment. A question of the form "why did the client choose that tool" is a question about the host.
+A client does not choose a tool, does not know what the user typed, and cannot see another client's server. It has no judgement. So "why did the client choose that tool?" is really a question about the host.
 
-One test settles the count every time. **Count the servers in the configuration. That is how many clients there are. There is still exactly one host.**
+### Counting clients
 
-Configuration is where that count is easiest to see. Section 3 of [post 01](mcp-001) added a single entry to a host's file. Three entries look like this:
+**Count the servers in the configuration that are switched on. That is the number of clients. There is still one host.**
+
+Post 01 added one entry to a host's file. Here are three:
 
 ```json
 {
@@ -69,33 +93,55 @@ Configuration is where that count is easiest to see. Section 3 of [post 01](mcp-
 }
 ```
 
-Three keys, so three clients, and one host reading the file. Those are the three connections of the hero figure, and they run through the rest of this post. The block writes every entry as a local command to stay short; the hero draws the docs server as a remote service, whose entry would name a Uniform Resource Locator (URL) instead, in a form each host spells differently. The keys themselves matter: they are the local identifiers the owner of this host chose for these connections, free to be renamed, and section 6 is about the one job they do that nothing else can.
+Three keys, three clients, and one host: the first figure again. To keep the block short, every entry is a local command. The docs server in the figure is remote, and its entry would hold a web address instead, in a form that differs from host to host.
 
-One honest note, so the vocabulary does not ambush the reader elsewhere. The wider ecosystem uses "MCP client" loosely to mean "an application that supports MCP". The project's own Extension Support Matrix lists Claude Desktop and Cursor, among others, in a column headed *Client*. That page is comparing hosts. This series uses the three words exactly as this post defines them, and it does not write a client by hand until [post 10](mcp-010).
+Keep an eye on the keys `files`, `docs`, and `db`. Whoever set up this host chose them, and may rename them. In Section 6 these labels get a job.
+
+> **Watch out.** Do not plan for one client that talks to two servers, or for a pool of connections that several servers share. A design that needs this is a design for a host, with two clients in it.
+
+Post 01 warned that "MCP client" often means the whole application. The project's own [Extension Support Matrix](https://modelcontextprotocol.io/extensions/client-matrix) has a table called "Host applications", with Claude Desktop and Cursor in it, and the column that lists them is headed *Client*. In this series a client is the small object, and you write one by hand in [post 10](mcp-010).
 
 ## 4. The server is the code this series builds
 
-The server is the process that exposes tools, resources and prompts. It is the box this series teaches the reader to build, and it is the simplest of the three roles by design: the first of the specification's four design principles is that servers should be extremely easy to build, with host applications handling the complex orchestration.
+The server offers tools, resources, and prompts. It is the part that you will learn to build, and it is meant to be the simplest. The first of the specification's four design principles says that servers should be extremely easy to build. The host does the complicated coordination.
 
-A server holds the things nobody else should hold. The database password. The scoped application programming interface (API) token. The path to the directory it is allowed to read. It can be a local process the host spawned on a laptop, or a remote service on the other side of the internet, and the protocol treats those two the same way. Only the transport differs, which is [post 04](mcp-004).
+A server holds what nobody else should hold: the database password, the access token for an application programming interface (API), the path of the folder that it may read. It can be a process on your laptop or a service on the other side of the internet. The protocol treats both alike, and only the transport differs ([post 04](mcp-004)).
 
-The important property of a server is how little it can see. On any given request, a server gets a method name, some arguments, and per-request metadata. It does not get the conversation. It does not get a list of the other servers the host is connected to. It cannot tell whether the argument it was handed was typed by a human, inferred by the model, copied out of a web page the model just read, or produced by another server's tool result. From inside the server process, all four look identical.
+What matters most about a server is how little it sees. A crew on the film set hears "rain, now" and has never read the script. With each request, a server receives a method name, some arguments, and metadata. It does not receive the conversation, or a list of the host's other servers.
 
-That blindness is deliberate. It is what makes servers composable, which is the second design principle, and it is also exactly why the server cannot be the place where consent is decided. Section 8 returns to that.
+> **Find the mistake.** A colleague plans the support for your new server: "We log every request in full. When a user complains about a wrong answer, we open our log and see what they asked the assistant, and why it chose our tool." What will be missing from that log?
 
-## 5. One catalog, built from every connection
+<details>
+<summary>Show the mistake</summary>
 
-Back to those three servers. When a user asks a question, how does the model know which one of them to use?
+**Both things, as a rule.** The log holds the method, the arguments, and the metadata. The conversation and the model's reasons stay in the host. The model may copy some of the user's words into an argument, but your log does not show which words those are.
 
-It does not, and it never finds out. The figure shows what it is given instead.
+</details>
 
-![A lookup table mapping each name the model sees to a client, a server, and the name that actually goes out on the wire, beside three server cards showing the raw names each server exposes. Two rows are tinted, because two servers both export a tool called search.](diagrams/02-capability-catalog.svg)
+The blindness goes further. Take one argument, a file name. A person may have typed it. The model may have inferred it, or copied it from a web page. It may even come from another server's result. Inside your server, all four look the same.
 
-*The host merges every server's list into one name-to-connection map, and resolves collisions on the way in. Only the contested name changes; the wire name never does.*
+This is deliberate. A server that knows nothing about its neighbours is easy to combine with them, which is the second design principle. Section 8 shows the price.
 
-Each client asks its own server what it has, using the list methods: `tools/list`, `resources/list`, `prompts/list`. A client may first call `server/discover` to find out which of those the server supports at all, since there is no point asking a server that offers no prompts for its prompts. Servers must implement `server/discover`; clients may call it before any other request, and are free to skip it.
+## 5. One catalogue, built from every connection
 
-The host then merges the answers into a single **capability catalog**: one flat map from a display name to the connection that can serve it.
+Back to our three servers. A user asks how many people signed up last week. The model has read the descriptions and settles on `run_query`, which only the db server offers.
+
+> **Predict first.** What does the model itself now send to the db server?
+>
+> - **A.** Nothing at all, not even the name of the tool.
+> - **B.** A `tools/call` request with the query in it.
+> - **C.** The user's question, so that the server can write the query.
+
+<details>
+<summary>Check your prediction</summary>
+
+**A.** The model has no connection to any server. It hands a name and some arguments to the host, and the right client sends the `tools/call`. The director says "rain", and somebody else holds the radio.
+
+</details>
+
+So how does the host know which client to use? Each client first asks its own server what it has, with `tools/list`, `resources/list`, and `prompts/list`. It may first call `server/discover`, to learn which of these the server supports. Every server must implement that method, and a client is free to skip it.
+
+The host merges the answers into one **capability catalogue**, a flat map from a name to the connection behind it:
 
 | Name the model sees | Client | Resolves to | Name sent on the wire |
 |---|---|---|---|
@@ -105,138 +151,207 @@ The host then merges the answers into a single **capability catalog**: one flat 
 | `fetch_page` | B | docs server | `fetch_page` |
 | `run_query` | C | db server | `run_query` |
 
-Three of those five rows came through untouched, because their names were already unique across every connected server. The other two did not: the files server and the docs server both export a tool called `search`, so the host qualified both of them. Section 6 is about those two rows.
+![The host's catalogue as a table with three columns: the name offered to the model, the client, and the name sent on the wire. The model sees only the first column. Beside it, three server cards show the names that each server exposes. Two rows are tinted, because two servers both export a tool called search.](diagrams/02-capability-catalog.svg)
 
-What the model is offered is the left column, plus each tool's description and input schema. It picks a name. The host looks that name up, finds the client, strips off anything it added, and has that one client send `tools/call` with the name in the right column, which is the only name that server has ever heard of. The routing is a dictionary lookup, and it happens entirely in the host.
+*Left, the host's catalogue, of which the model sees only the first column. Right, what each server offers.*
 
-Two consequences follow immediately, and both matter to a server author.
+The model is offered the first column, together with each tool's description and input schema. It picks a name. The host looks it up, finds the client, removes anything that it added, and has the client send `tools/call` with the name in the last column, the only one the server knows.
 
-**The model picks a tool, not a server.** It never sees which connection a name belongs to. A call that lands on the wrong server was routed there by the host's name map, and section 10 says where to look when that happens.
+For a server author, two things follow:
 
-**A tool description is competing.** A tool called `search_docs` sits in one flat list next to every tool from every other connected server, and the model chooses between them on description text alone. [Post 06](mcp-006) is about writing descriptions that win that comparison honestly.
+- **The model picks a tool, not a server.** A prefix such as `docs.` may give it a hint, but the host alone decides where the call goes.
+- **Your description is in a competition.** `search_docs` stands in one list with the tools of every other connected server, and the model goes by names, descriptions, and schemas. [Post 06](mcp-006) shows how to win that fairly.
 
-One detail worth carrying forward. Since revision 2026-07-28 the [Tools page](https://modelcontextprotocol.io/specification/2026-07-28/server/tools) says that the set `tools/list` returns must not vary per connection or as a side effect of other requests on the connection, so a `connect_database` tool that makes `query` appear in a later `tools/list` is no longer conformant. The set may vary by the authorization presented on the request: filtering by the caller's credentials is still fine; filtering by history is not. The Resources and Prompts pages state the same rule for their lists.
+> **Tip.** A question about the documentation ended up at the files server? Do not start with the server that got the call. Look at the host's map from names to connections, and at the descriptions that the model was given.
 
-Caching is a separate mechanism rather than a consequence of that rule. Every list result whose `resultType` is `"complete"` carries a freshness hint, `ttlMs`, alongside a sharing hint, `cacheScope`. Both are required by SEP-2549, one of the Specification Enhancement Proposals (SEPs) through which the protocol changes, and [post 07](mcp-007) covers them.
+### The list must not depend on what happened before
+
+Suppose that a second tool, `query`, appears in your `tools/list` only after somebody has called `connect_database`. But put two copies of the server behind a load balancer, which spreads the requests over them, and `query` comes and goes, depending on which copy answers.
+
+Revision 2026-07-28 forbids this. The [Tools page](https://modelcontextprotocol.io/specification/2026-07-28/server/tools) says that the list must not vary per connection, or as a side effect of other requests on the connection. It may change over time, and it may depend on the credentials that come with the request. So filter by who is asking, not by what they did before. The pages on resources and prompts have the same rule.
+
+> **Good to know.** Caching is a separate matter. A finished list, with the `resultType` `"complete"`, must carry two hints: `ttlMs` says how long it stays fresh, and `cacheScope` says who may share it. They came with SEP-2549, one of the Specification Enhancement Proposals (SEPs) that change the protocol ([post 07](mcp-007)).
 
 ## 6. Name collisions, and the three strategies
 
-Tool names are only expected to be unique **inside** one server. The Tools page says so, and then says the obvious next thing: clients or proxies that aggregate tools from several servers may encounter naming collisions, such as two servers that each expose a `search` tool, and should implement a disambiguation strategy such as prefixing tool names with a server identifier.
+Two crews can each have a Sam. On the lights radio, "Sam" is clear, and so it is on the sound radio. At the production desk it is not.
 
-There is a trap hidden in that sentence, and the specification flags it. The server `name` from `serverInfo`, the name a server reports for itself, "is not guaranteed to be unique across servers and **SHOULD NOT** be relied upon for disambiguation." The identifier that works is the local key the owner of the host gave the connection in the configuration file, because it is chosen on that machine and is unique in that file.
+In the same way, a tool name is only expected to be unique **inside** one server. The Tools page warns that whoever combines tools from several servers may meet collisions, with two `search` tools as its example, and should have a strategy against them, such as a prefix that identifies the server. You will meet three:
 
-Hosts pick one of three strategies:
+1. **Qualify.** The host offers the shared name as `<connection>.<tool>` and removes the prefix before the call. Both tools stay within reach. This is the way that the specification suggests.
+2. **Shadow.** The first one wins, or the last one, usually by their order in the configuration file. The other tool disappears from the catalogue without a word. The model never sees it, so it is never called, and nothing logs an error.
+3. **Refuse.** The host drops the duplicate, or does not load the second server, and says so. This is the noisiest way, and so the kindest.
 
-1. **Qualify.** Rewrite the contested name as `<connection>.<tool>` in the catalog and strip the prefix again before sending the call. Both tools stay reachable. This is the strategy the specification points at, and the one a careful host uses. It renames **both** sides rather than only the second one to arrive, so the server that happened to be listed first does not quietly keep the plain name.
-2. **Shadow.** First one wins, or last one wins, usually by the order servers appear in the configuration file. One of the two tools silently disappears from the catalog. It is not in the list the model sees, so it is never called, and nothing logs an error.
-3. **Refuse.** Drop the duplicate, or refuse to load the second server, and say so. Noisiest, and therefore the kindest.
+> **Find the mistake.** A host developer writes: "We qualify, but only the newcomer. The files server is first in the file, so it keeps `search`, and the docs server gets `docs.search`. Both tools can be reached, so nobody loses anything." What does the docs server lose?
 
-A host may also skip the comparison and qualify every name up front, contested or not. That is defensible too, and a little louder, but it costs the model the plain names it may have seen during training or in an earlier turn.
+<details>
+<summary>Show the mistake</summary>
 
-A server author cannot control which strategy a host picks, and a server used widely enough will meet all three. Two rules follow:
+**A fair chance of being picked.** Look at the list with the model's eyes. One tool is called `search`, and it sounds like the search for everything. The other sounds like a special case. And if somebody reorders the file, the names change.
 
-- A tool named `search`, `query`, `get`, `run`, or `list` is the one that collides. `search_docs` is far less likely to.
-- Tool names should be between 1 and 128 characters, drawn from American Standard Code for Information Interchange (ASCII) letters, digits, underscore, hyphen and dot. Every one of those naming rules is a *should* rather than a *must*, so names that break them do turn up. A separator still has to come from that set, and a slash is not in it, which is why the qualified form is `files.search` and never `files/search`. Model providers then apply their own rules on top, and some narrow the set further, to letters, digits, underscore and hyphen with no dot at all, so a host may fall back to `files_search`.
+</details>
 
-Collision handling from the host's side is [post 11](mcp-011), which builds the qualifying catalog and tests it. Collision handling as a deliberate attack, where a malicious server picks a name in order to shadow a trusted one, is [post 19](mcp-019).
+That is why a careful host renames **both** sides, as in our table. Some hosts put a prefix on every name, shared or not. That is defensible too, and it costs the model the plain names that it may know from its training or from an earlier turn.
+
+### Where the prefix comes from
+
+A server also reports a name for itself, in a field called `serverInfo`, and it looks like the perfect prefix. But the Tools page says that this name "is not guaranteed to be unique across servers and **SHOULD NOT** be relied upon for disambiguation."
+
+> **Watch out.** Two different servers may both call themselves `filesystem`. A host that builds its prefixes from that gets `filesystem.search` twice, and the collision is back. The keys from Section 3 are better: they were chosen on this machine, and each is unique in its file.
+
+### What you can do as a server author
+
+You cannot choose the host's strategy, and a popular server will meet all three. But you can choose the name. `search`, `query`, `get`, `run`, and `list` are likely to collide, and `search_docs` far less.
+
+If a user says that your `search` "does nothing" and no log shows an error, ask first what else is connected. Another server's `search` may have hidden yours.
+
+The specification also says that a name should have 1 to 128 characters: letters, digits, underscore, hyphen, and dot, all from the American Standard Code for Information Interchange (ASCII). Each of these rules is a *should*, not a *must*, so you will meet names that break them.
+
+> **Watch out.** A slash is not on that list, so write `files.search` and not `files/search`. Otherwise the tool may be refused or renamed on its way to the model. Some model providers allow no dot either, and a host may then fall back to `files_search`.
+
+You build and test the qualifying catalogue in [post 11](mcp-011). A server can also take a trusted tool's name *on purpose*, and that attack comes in [post 19](mcp-019).
 
 ## 7. Who controls what
 
-The three primitives differ in a way that is easy to state and easy to get wrong: they differ in **who is allowed to start them**.
+Post 01 sorted tools, resources, and prompts, the three **primitives**, by who pulls the trigger. Now look at what that means for a host.
+
+> **Predict first.** Your server offers a to-do list as a resource. The host shows resources in a picker, and that is the only way it uses them. The user does not open the picker, and asks: "What is on my to-do list?" What happens to your resource?
+>
+> - **A.** The model sees that it fits the question, and reads it.
+> - **B.** It is not read, although it holds the answer.
+> - **C.** The host sends it along with every question, to be safe.
+
+<details>
+<summary>Check your prediction</summary>
+
+**B.** The application decides about resources. This one leaves the choice to the user, and the user did not choose. A is how tools work, so if you want that, offer a tool.
+
+</details>
 
 ![A control matrix showing that the model starts tools, the host starts resources, and the user starts prompts, with the other parties marked as able to block, to take part, or not to choose at all, and a closing note that whoever starts an interaction the host can still refuse it.](diagrams/03-who-controls-what.svg)
 
-*One party per row pulls the trigger. Everyone else can at most take part, or refuse.*
+*Read one row at a time. One party is meant to start it.*
 
-**Tools are model-controlled.** The Tools page says tools are designed so that the language model can discover and invoke them automatically, based on its contextual understanding and the user's prompts. That is the point of a tool. The same page carries a warning: for trust and safety there should always be a human in the loop with the ability to deny an invocation, and applications should make clear which tools are exposed to the model, show visibly when one is invoked, and present confirmation prompts.
+**Tools are model-controlled.** The Tools page says that the model can discover and invoke them by itself, from its understanding of the context and the user's prompts. The same page adds a warning: there should always be a human in the loop who can deny a call. Applications should make clear which tools the model can see, show when one is used, and ask for confirmation.
 
-**Resources are application-driven.** The word on the [Resources page](https://modelcontextprotocol.io/specification/2026-07-28/server/resources) is *application-driven*, with host applications determining how to incorporate context based on their needs. A host may show a picker, let the user search and filter a list, or include context automatically, by heuristic or by the model's selection. The model takes part in that decision only if the host chooses to involve it; it does not reach out and read a resource on its own initiative.
+**Resources are application-driven.** According to the [Resources page](https://modelcontextprotocol.io/specification/2026-07-28/server/resources), the host decides how to use them. It may offer a list to pick from, let the user search and filter, or attach something automatically, by a rule of its own or by the model's selection. The model has a say only if the host gives it one.
 
-**Prompts are user-controlled.** They are exposed with the intention that the user can explicitly select them, typically as slash commands or a menu. One clarification is worth keeping: the word is about who decides *when* a prompt is used, not who authors its content. The content is authored by the server; the trigger is pulled by the person.
+**Prompts are user-controlled.** The user selects them, typically as a slash command or from a menu. The word is about *when* a prompt is used, and not about who wrote it. The text comes from the server.
 
-A short note on how strong those three words are. Each of the three pages also says that the protocol itself does not mandate any specific user interaction model. The words describe what each primitive is designed for, not an interface every host is obliged to build.
+> **Tip.** Ask who should make the decision. If the model should get something on its own, build a tool, even if it feels like data. If the application should place something in the context, build a resource. If a person should start the work with one click, build a prompt. [Post 07](mcp-007) works through the borderline cases.
 
-The practical design rule falls straight out of the matrix. If the model should be able to decide, on its own, to go and get something, that is a tool, even if it feels like data. If the host should place something in context, that is a resource. If a person should be able to start a piece of work with one click, that is a prompt. [Post 07](mcp-007) works through the borderline cases.
-
-One clarification, because "controlled by" is doing a lot of work here. It names who may *start* the interaction, not who may *stop* it. The host can refuse all three, and in a well-built host it sometimes does exactly that.
+Two limits. All three pages add that the protocol does not mandate any specific user interaction model, so the words describe a purpose and not a screen that every host must build. And they say who may *start* something, not who may *stop* it. The host can refuse all three.
 
 ## 8. Why the host is the security boundary
 
-Sections 2 and 4, set side by side, force the answer.
+Now put Sections 2 and 4 side by side. The host can see the user, the conversation, every connected server, and what the model wants to do next. A server sees one request. That is by design: the host controls what passes between servers, and it enforces the security boundaries.
 
-The host can see the user, the screen, the whole conversation, every connected server, and the model's reasoning about what to do next. A server can see one request. That asymmetry is not an accident of implementation; it is a stated design principle. Servers should not be able to read the whole conversation nor see into other servers, cross-server interactions are controlled by the host, and the host process enforces the security boundaries.
-
-So the questions that need the whole picture can only be answered in the host:
+So these questions belong in the host:
 
 - Should this server be offered to the model at all, in this conversation?
-- Did the argument to this call originate with the user, or with text that arrived from somewhere else?
-- Should a human see this call before it runs?
+- Did this argument come from the user, or from a text that arrived from somewhere else?
+- Should a person see this call before it runs?
 - May the output of this server's tool become the input of that server's tool?
 
-A server cannot answer any of them, because it does not have the inputs.
+A server lacks the facts for every one of them. It can ask for a confirmation, as [post 08](mcp-008) shows, but even that question travels through the client, and the host decides who gets to see it.
 
-This does not let the server off the hook. It moves it to a different hook. The host owns **consent and isolation**; the server owns **authorization and validation** against its own backing system, and the Tools page makes that half a *must*: servers must validate all tool inputs and implement proper access controls. The host cannot know which rows in the database this token may read, which paths are inside the sandbox, or which arguments are nonsense. The server cannot know whether the person watching agreed to any of it. Neither substitutes for the other, and a setup with only one of them is broken in a way that is invisible until it is not.
+This does not let the server off the hook. It moves it to a different one:
 
-Two honest caveats come before relying on any of this.
+| | Host | Server |
+|---|---|---|
+| Its half | consent and isolation | authorisation and validation |
+| What it knows | whether the person agreed, and what each server sent back | which rows this token may read, which paths are allowed, which arguments are nonsense |
+| What it cannot see | the rules of the system behind the server | the user, the conversation, the other servers |
 
-First, nearly all of the host's obligations toward the user are written as **should**, not **must**. There should be a human in the loop. Applications should show which tools are exposed. Clients should prompt for user confirmation on sensitive operations. A host that quietly auto-approves everything is unhelpful, but it is not non-conformant, and a server is never told which kind of host is calling it.
+The Tools page makes the server's half a *must*: servers must validate all tool inputs and implement proper access controls. Neither half replaces the other. A setup with only one of them looks fine until the day it matters.
 
-Second, the boundary has to trust its own inputs. Tool descriptions and annotations are written by servers. On this point the Tools page does say *must*: clients must consider tool annotations to be untrusted unless they come from trusted servers, and the protocol blog's 2026 post on annotations, listed under Further reading, makes the same point at length. A boundary that must trust text supplied by the thing it is guarding has a door in it. [Post 19](mcp-019) walks through the attacks that come through that door, and they are the reason this post insisted on the vocabulary.
+> **Watch out.** Do not rely on the host's approval window to protect your server. The Tools page makes the human in the loop a **SHOULD**. The specification's [overview](https://modelcontextprotocol.io/specification/2026-07-28) says that hosts "must obtain explicit user consent before invoking any tool", and adds that the protocol cannot enforce this. A request does not say whether anybody was asked. Give your server its own checks, and credentials that allow as little as possible.
+
+The host has a weak spot of its own. Tool descriptions and annotations, the small hints such as "this tool only reads", are written by the servers. The Tools page says that clients *must* treat annotations as untrusted unless they come from a trusted server, and the protocol's blog explains why (see Further reading). A guard who has to believe what the visitors say about themselves can be fooled, and [post 19](mcp-019) shows how.
 
 ## 9. What this picture no longer contains
 
-A reader who learned MCP before revision 2026-07-28 has a connection setup phase in that mental model. It is gone.
+If you learned MCP before revision 2026-07-28, you will miss the setup phase, in which client and server introduced themselves. SEP-2575 took out the `initialize` handshake, and SEP-2567 took out sessions and the `Mcp-Session-Id` header. The word `initialize` no longer appears anywhere in the schema.
 
-There is no `initialize` handshake and no protocol-level session. SEP-2575 (*Stateless MCP*) removed the handshake and SEP-2567 (*Sessionless MCP*) removed sessions and the `Mcp-Session-Id` header, and `initialize` no longer appears anywhere in the schema. A client does not negotiate once and then remember. It attaches `io.modelcontextprotocol/protocolVersion` and `io.modelcontextprotocol/clientCapabilities` to the `_meta` field of **every single request**, and the server must not rely on prior requests over the same connection to establish context. Up-front discovery, when a client wants it, is one ordinary request called `server/discover`.
+Instead, the client puts the introduction into the `_meta` field of **every single request**. Two keys are required there, `io.modelcontextprotocol/protocolVersion` and `io.modelcontextprotocol/clientCapabilities`. The server must not rely on earlier requests over the same connection to fill in the context. A client that wants to know more in advance sends one ordinary request, `server/discover`.
 
-The architectural consequence is the one to keep: the client got thinner. It used to guard a negotiated, connection-scoped state that a server could depend on. Now the state that matters travels in each message, which is why a server can be an ordinary web service behind a round-robin load balancer with no stickiness at all. State that genuinely has to survive between calls is passed back as an explicit, server-minted handle and supplied again as an ordinary tool argument.
+> **Watch out.** A diagram or a tutorial with an `initialize` step describes an older revision. Its three roles are still right. Its setup phase is not.
 
-None of that changes the three roles. It changes how much the middle one has to remember. [Post 03](mcp-003) shows the messages.
+So the client got thinner. It used to guard a state that both sides had agreed on for this connection. Now what matters travels in each message, and a server can be an ordinary web service, with a load balancer handing each request to whichever copy comes next.
 
-## 10. What can go wrong?
+And if something has to survive between two calls, such as the open database from Section 5? Then the server returns a **handle**, an identifier that it made up, and gets it back as an ordinary argument of the next call. The three roles have not changed, only how much the one in the middle has to remember. [Post 03](mcp-003) shows the messages.
 
-Each failure below follows from the three roles, and each shows a symptom that points at the wrong component unless the roles are kept straight.
+## Case file: the hut that nobody could book
 
-- **A tool vanishes on a shadowing host.** A user reports that a server's `search` tool "does nothing", and no log anywhere shows an error. On a first-wins or last-wins host, another server's `search` took the name, so this one never reached the catalog the model sees. The first question is what else the user has configured; the fix on the server side is a specific name such as `search_docs`.
-- **The wrong server runs.** A question about the documentation produces a call on the files server. The model chose a name from a flat catalog and the host routed it, so the place to look is the host's name map and the descriptions it fed the model, not the model's reasoning and not the server that received the call.
-- **The prefix collides again.** A host that qualifies names by the server's self-reported `name` produces two identical qualified names as soon as two different servers both report themselves as, say, `filesystem`, and the collision it meant to resolve is back. The prefix has to come from the configuration key.
-- **A tool appears only after another call.** `query` shows up in `tools/list` after `connect_database` on one connection and is missing on the next, or on another replica behind a load balancer. That is the non-conformant pattern of section 5; state that has to survive between calls belongs in a handle, which [post 03](mcp-003) builds.
-- **The separator is a slash.** A qualified name such as `files/search` falls outside the character set the Tools page recommends and outside the narrower sets some model providers accept, so the tool may be rejected or renamed somewhere between the catalog and the model. The separator is a dot, or an underscore where a provider forbids the dot.
+Now use the roles. This office is invented. It takes bookings for mountain huts, its staff work with an assistant, and you look after the setup. For a year the host has had one server, `huts`, which you wrote. It offers `search`, which finds free beds, and `book_bed`, which reserves one and charges a deposit. On Monday a colleague added a second server at the end of the file: `trails`, a remote service run by somebody else. It offers `search` too, for reports on the paths.
 
-## 11. Summary
+Since Monday, whoever asks for a free bed on Friday gets a report about snow on the path. The log of `huts` has not shown a single `search` since then, although `book_bed` still works. No error appeared.
 
-| Role | Owns | Cannot see |
-|---|---|---|
-| host | the model, the conversation, consent, the catalog and its routing | which rows a token may read, which arguments the backing system would reject |
-| client | one transport, request correlation, per-request metadata, one server's cached lists | the user, the conversation, any other server |
-| server | its tools, resources and prompts, its credentials, authorization and validation | the conversation, other servers, where an argument came from |
+> **Case question 1.** Where do you look first?
+>
+> - **A.** In the `huts` server, because its `search` has stopped working.
+> - **B.** In the list of tools that the host offers to the model.
+> - **C.** In the model's reasoning, because it prefers the wrong tool.
 
-The model picks a name, the host routes it to one client, and that client carries it to one server under the name the server published. Consent lives where the whole picture is, and validation lives where the backing system is.
+<details>
+<summary>Check your answer</summary>
 
----
+**B.** A silent change on the day a second `search` arrived looks like a host that shadows, and here the last one wins. If so, the list holds one `search`, and it belongs to `trails`. A does not fit: `book_bed` works, so the server is running, and a broken `search` would still show up as calls in its log. C is possible only if both tools are in the list, so look there first.
+
+</details>
+
+> **Case question 2.** The list does hold a single `search`, from `trails`. You cannot change the host or the other server. What do you repair?
+>
+> - **A.** You rename your tool to `search_free_beds`.
+> - **B.** You move `huts` to the end of the file, so that yours wins.
+> - **C.** You give your server a unique name in its `serverInfo`.
+
+<details>
+<summary>Check your answer</summary>
+
+**A.** Two different names do not collide, whatever the host's strategy is, and the new name tells the model what the tool is for. B turns the fault around: now the reports on the paths disappear, just as silently. C changes a name that no host should build on.
+
+</details>
+
+> **Case question 3.** The office finds the approval windows tiring. A colleague proposes to switch them off for `book_bed`: "Our server checks that the hut exists, that the bed is free, and that the card is valid. What could go wrong?" What do you answer?
+>
+> - **A.** Agreed. The server validates every argument, and that is what validation is for.
+> - **B.** Agreed, if the server refuses calls whose arguments the user did not type.
+> - **C.** Keep them. The server can check that a booking is possible, and not that somebody wanted it.
+
+<details>
+<summary>Check your answer</summary>
+
+**C.** A sentence in one of the remote reports could lead the model to book a bed. Such a call has a real hut, a free bed, and a valid card, so it passes every check. B needs something that the server cannot tell. If there are too many windows, begin with your own `search_free_beds`, which only reads.
+
+</details>
+
+<details>
+<summary>Close the case</summary>
+
+Rename the tool, and check that both searches now stand in the list. Keep the approval on `book_bed` and the checks in the server, because they answer different questions. Then ask the makers of the host to report such a collision next time.
+
+</details>
 
 ## Common pitfalls
 
-1. **Saying "client" when the application is meant.** Cursor is a host, and so is Claude Desktop. Before answering "the client will not connect", the useful question is which of the two the reporter means, and how many clients that host is running.
-2. **Assuming a client can be shared.** There is no connection pool spanning servers and no client that multiplexes two of them. A design that needs one client to talk to two servers is a design for a host.
-3. **Building a resource for something the model is supposed to fetch by itself.** Resources are application-driven. If the decision to go and get the data belongs to the model, it is a tool.
-4. **Treating the host's approval dialog as the server's security control.** It is a *should*, it lives in software the server author did not write, and it can be switched off. The server still needs authorization, validation, and least-privilege credentials of its own.
-5. **Carrying an initialization handshake over from an older tutorial.** There is no `initialize` in 2026-07-28, and a diagram with a setup phase is a revision behind.
+A last look at the traps, each of which you have now met:
 
----
+1. Saying "client" and meaning the application, so that nobody knows which connection failed.
+2. Calling a tool `search`, and finding out later that another server's `search` has hidden it.
+3. Building the prefix from the name that a server reports for itself, or joining it with a slash.
+4. Offering a resource for something that the model should fetch on its own.
+5. Counting the host's approval window as the server's own protection.
 
 ## Further reading
 
-- Specification, *"Architecture"*, revision 2026-07-28. The host and client job descriptions of sections 2 and 3, and the four design principles quoted in sections 2, 4 and 8.
-- Specification, *"Tools"*, *"Resources"*, *"Prompts"*, revision 2026-07-28. Each page opens with a "User Interaction Model" section, which is where model-controlled, application-driven and user-controlled are defined, and each states the list rule of section 5.
-- Specification, *"Tools"* § Tool Names, revision 2026-07-28. Uniqueness scoping, the recommended character set, and the warning against keying disambiguation on a server's self-reported name.
-- SEP-2575, *"Stateless MCP"*, and SEP-2567, *"Sessionless MCP"* (2026). The removals of section 9.
-- Hungerford, O., Morrow, S., and Chang, L., *"Tool Annotations as Risk Vocabulary: What Hints Can and Can't Do"* (2026). Why annotations are hints a host must not trust from an untrusted server.
-- Model Context Protocol, *"Extension Support Matrix"*. The "clients" table of section 3, which lists hosts.
-
----
+- Specification, [*"Architecture"*](https://modelcontextprotocol.io/specification/2026-07-28/architecture), revision 2026-07-28: the duties of each role, and the four design principles.
+- Specification, [*"Tools"*](https://modelcontextprotocol.io/specification/2026-07-28/server/tools), [*"Resources"*](https://modelcontextprotocol.io/specification/2026-07-28/server/resources), and [*"Prompts"*](https://modelcontextprotocol.io/specification/2026-07-28/server/prompts), revision 2026-07-28: each says who controls what in its section "User Interaction Model", and each states the rule for lists. The Tools page also has the rules for names.
+- SEP-2575, [*"Make MCP Stateless"*](https://modelcontextprotocol.io/seps/2575-stateless-mcp), and SEP-2567, [*"Sessionless MCP via Explicit State Handles"*](https://modelcontextprotocol.io/seps/2567-sessionless-mcp) (2026): what Section 9 says is gone, and why.
+- Hungerford, O., Morrow, S., and Chang, L., [*"Tool Annotations as Risk Vocabulary: What Hints Can and Can't Do"*](https://blog.modelcontextprotocol.io/posts/2026-03-16-tool-annotations/) (2026): why a host must not trust the hints of an untrusted server.
+- Model Context Protocol, [*"Extension Support Matrix"*](https://modelcontextprotocol.io/extensions/client-matrix): the table from Section 3 that lists hosts under the heading "Client".
 
 ## What to read next
 
-- **[Post 03 - The wire protocol: JSON-RPC, discovery, and the stateless model](mcp-003):** the same three boxes with every message drawn in and every `_meta` key named.
-- **[Post 11 - Building a host: the tool loop, many servers, and permissions](mcp-011):** the host of this post built in code, with the qualifying catalog of section 6 and the permission gate of section 8.
+- **[Post 03 - The wire protocol: JSON-RPC, discovery, and the stateless model](mcp-003):** the same three roles, with every message and every `_meta` key written out.
+- **[Post 11 - Building a host: the tool loop, many servers, and permissions](mcp-011):** this host in code, with the catalogue of Section 6 and the approval of Section 8.

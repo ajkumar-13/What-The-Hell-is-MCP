@@ -3,11 +3,11 @@ slug: 02-architecture
 title: "02 - The architecture: hosts, clients, and servers"
 summary: "Which of the three MCP roles owns which job: the host owns the model, the conversation and consent, each client owns one connection, and the server only sees one request, so tool names are routed and collisions resolved in the host."
 date: 2026-07-22
-updated: 2026-10-08
+updated: 2026-12-23
 status: complete
 part: "Part I - Foundations"
 level: beginner
-reading_time: 20
+reading_time: 17
 tags: [mcp, architecture, roles, capability-catalog, tool-names, primitives, security-boundary]
 hero: diagrams/01-host-clients-servers.svg
 prerequisites: [mcp-001]
