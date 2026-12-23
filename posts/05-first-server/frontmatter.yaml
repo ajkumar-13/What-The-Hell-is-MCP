@@ -1,13 +1,13 @@
 id: mcp-005
 slug: 05-first-server
 title: "05 - Your first MCP server"
-summary: "Builds a two-tool system-information MCP server with the Python SDK, shows the JSON each tool publishes, drives the server by hand over stdio, and diagnoses why a server fails to appear in a host."
+summary: "Build an MCP server with two tools in Python, see the JSON that the SDK publishes for them, talk to the server by hand over stdio, and find out why a server does not appear in a host."
 date: 2026-07-23
-updated: 2026-10-09
+updated: 2026-12-23
 status: complete
 part: "Part II - Building servers"
 level: beginner
-reading_time: 36
+reading_time: 20
 tags: [mcp, servers, python-sdk, tools, json-schema, stdio, uv]
 hero: diagrams/01-your-file-and-the-host.svg
 prerequisites: [mcp-003]

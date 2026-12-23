@@ -1,11 +1,10 @@
-"""Post 05, section 7: drive the first server by hand over standard input and output.
+"""Talking to the first server by hand, over standard input and standard output.
 
-Starts `python -m system_info` from posts/05-first-server/snippets/project/first-server/src as a child process,
-exactly the command a desktop host runs, then writes one JSON-RPC request per
-line to its standard input and reads one line back from its standard output for
-each. No SDK client is involved on this side: the requests are dictionaries and
-the transport is two pipes. Closing standard input ends the server, and the
-script reports its exit code and what it wrote to standard error.
+The script starts the server as a child process, as a desktop host does. It writes one JSON-RPC
+request per line and reads one line back for each. There is no SDK on this side: the requests
+are dictionaries, and the transport is two pipes. Compare the five answers. Two carry an
+`error`, and one is a result that says `isError: true`. At the end, the script closes the
+server's standard input and prints the exit code and what the server wrote to standard error.
 """
 
 from __future__ import annotations
@@ -65,7 +64,7 @@ def main() -> None:
             print(server.stdout.readline().rstrip("\n"))
             print()
 
-        # A stdio server should exit when its input closes; nothing else stops it.
+        # Closing its input is the signal that asks a stdio server to stop.
         server.stdin.close()
         code = server.wait(timeout=30)
         leftover = server.stdout.read()

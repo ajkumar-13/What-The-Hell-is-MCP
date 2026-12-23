@@ -1,10 +1,9 @@
-"""Post 05, section 7: the finished server over Streamable HTTP, read with no SDK.
+"""The finished server over Streamable HTTP, read by a client that uses no SDK.
 
-Starts `python -m system_info --http` from posts/05-first-server/snippets/project/first-server/src on
-127.0.0.1 and a free port, runs post 03's raw_discover.py against it (the
-client that speaks the protocol with nothing but an HTTP library), sends one
-tools/list with an empty params object and one request for a method that does
-not exist, prints the status line and body of each, and stops the server.
+The script starts the server on this computer, on a free port. The small client from post 03
+then asks what the server can do. After that come two wrong requests: one without the required
+`_meta`, and one for a method that does not exist. Look at the HTTP status that each of them
+gets, next to the same JSON-RPC error that it would get over stdio.
 """
 
 from __future__ import annotations

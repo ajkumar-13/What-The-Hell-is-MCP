@@ -39,9 +39,9 @@ uv run python -m system_info              # stdio, what a desktop host spawns
 uv run python -m system_info --http       # Streamable HTTP on 127.0.0.1:8000
 ```
 
-Under stdio, **stdout is the protocol channel**. A stray `print()` anywhere in
-this package would be parsed as a JSON-RPC frame and break the connection. All
-logging goes to stderr, which is set up in `app.py`.
+Under stdio, **stdout is the protocol channel**, and nothing else may be written
+there. A stray `print()` can reach the client as a broken message. All logging
+goes to stderr, which is set up in `app.py`.
 
 ## Configuration
 

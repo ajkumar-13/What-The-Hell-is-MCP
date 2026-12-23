@@ -1,12 +1,9 @@
-"""Post 05, section 8: what a stray print() does to a real client over stdio.
+"""Two servers with one stray print() each, and which of the two disturbs the client.
 
-With no argument this file is the client. It starts itself again twice as a
-stdio child process, through the SDK's own stdio_client, each time as a server
-with one stray print(): first inside the tool, then at import time, before
-mcp.run() starts the transport. For each it calls the one tool and prints what
-the client logged, what the server wrote to standard error, and what the call
-returned. With --serve it is the broken server, and it is never meant to be
-started by hand.
+The script is the client. It starts itself again as a server, twice: first with a print()
+inside the tool, and then with one at the top, before mcp.run(). Each time it calls the tool.
+Compare what the client logged with what the server wrote to standard error: the text turns up
+in one of the two places.
 """
 
 from __future__ import annotations

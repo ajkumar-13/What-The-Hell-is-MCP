@@ -1,8 +1,9 @@
-"""Post 05, sections 3, 5 and 10: what the SDK says when a first server is written wrong.
+"""What the SDK says when a first server is written wrong.
 
-Each case is attempted against the installed mcp==2.3.0 and the exception it
-raises is printed as `Type: message`, or "no error" when there is none. Nothing is served and nothing is left
-running: the server objects below are built and thrown away.
+Each mistake is made on purpose, and the script prints the error that the SDK raises, or
+"no error" if there is none. Look at how early the errors come: most of them stop the server
+before it has started. The last case, a parameter without a type hint, raises nothing, and
+the model is told that the parameter is a string. No server is started here.
 """
 
 from __future__ import annotations

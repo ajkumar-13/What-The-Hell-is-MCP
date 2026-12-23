@@ -1,12 +1,9 @@
-"""Post 05, section 10: `mcp install` pointed at a package, in a throwaway home directory.
+"""What `mcp install` does when it is pointed at a package instead of a single file.
 
-The SDK's `mcp install` writes into Claude Desktop's configuration under the
-user's home directory. This script never touches the real one: it creates a
-temporary home, creates the empty Claude configuration directory that the
-command looks for there, and runs the command with USERPROFILE, HOME and
-XDG_CONFIG_HOME pointing at that temporary home. It then runs the `mcp run`
-half of the command the entry contains and prints the last line it logged.
-The temporary directory is deleted on exit.
+The command writes into Claude Desktop's configuration in the user's home directory. This
+script gives it a temporary home, so your real configuration is not touched. Look at the exit
+code and at how little the command prints. Then look at the last line, which is the error that
+the entry causes when a host starts it.
 """
 
 from __future__ import annotations
@@ -24,7 +21,7 @@ MCP_CLI = [sys.executable, "-c", "from mcp.cli import app; app()"]
 
 
 def claude_dir(home: Path) -> Path:
-    """Where the SDK's mcp/cli/claude.py looks for Claude Desktop on each platform."""
+    """The directory in which the SDK looks for Claude Desktop, on each system."""
     if sys.platform == "win32":
         return home / "AppData" / "Roaming" / "Claude"
     if sys.platform == "darwin":

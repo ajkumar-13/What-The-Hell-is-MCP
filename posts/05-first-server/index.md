@@ -1,9 +1,32 @@
 # 05 - Your first MCP server
 
-> **TL;DR.** A Model Context Protocol (MCP) server is an ordinary Python package: one server object, a few decorated functions, and their return values, with the protocol machinery inside the software development kit (SDK). This post builds a system-information server with two tools, shows the JavaScript Object Notation (JSON) each tool publishes before the code that produces it, drives the server by hand one JSON line at a time, and ends on the failures that keep a server out of a host, in the order that finds them fastest. Every schema, transcript and error message below is printed by a script in `snippets/` or by the project's own test suite.
+> **TL;DR.** In this post you build a server for the Model Context Protocol (MCP) on your own computer, and a host starts it. The server is an ordinary Python package with two tools, and you will see how little of what it sends you have to write yourself. The harder part comes afterwards: a first server that goes wrong often says nothing at all. So we also learn to question it directly, and in which order to ask.
+
+![A host process on the left starts a Python server process on the right. Three labelled channels run between them. The host writes JSON-RPC requests to the server's standard input. The server answers on standard output, where nothing else may be written. Its log lines go to standard error, which a host may keep in a log file.](diagrams/01-your-file-and-the-host.svg)
+
+*The host starts your server as a child process, a program that belongs to the one that launched it. They talk through three streams.*
+
+<details>
+<summary>In a hurry? The whole post in one minute</summary>
+
+Reading the full post? Leave this closed, because it gives away the answers.
+
+- **You write functions, and the SDK writes the protocol.** The software development kit (SDK) turns a function's name, type hints, defaults, and docstring into the JSON that the model reads.
+- **A schema is a description, not a guard for everything.** `limit: int` lets 9,999 through. The bounds have to be checked in the function.
+- **A healthy server looks dead.** Started in a terminal, it prints nothing and waits for a request.
+- **A host does not see what your terminal sees.** Write the full path to `uv` and to the project, quit the host completely, and start it again.
+- **Standard output belongs to the protocol.** One line, printed and flushed before the server started, reached the client as a broken message.
+- **When nothing appears, ask five questions in order:** does it run alone, are the paths absolute, is the file valid JSON, did the host restart, and is standard output clean?
+
+**Have ten minutes?** Read [Section 5](#5-a-tool-with-arguments-and-how-a-signature-becomes-a-schema) for the schema, [Section 6](#6-connecting-it-to-a-host) for the host, and [Section 8](#8-troubleshooting-honestly) for the five questions.
+
+</details>
+
+> **Before you start.**
 >
-> **Prerequisites:** [Post 03 - The wire protocol: JSON-RPC, discovery, and the stateless model](mcp-003).
-> **Safe to skip?** Skip it if the reader can already build a `uv` project around `mcp[cli]==2.3.0`, predict the input schema the SDK generates for a typed function, drive a server by hand over standard input and output (stdio), and get a local server to appear in a desktop host.
+> **Prerequisites:** [Post 03 - The wire protocol: JSON-RPC, discovery, and the stateless model](mcp-003). If you come straight from post 02, that works too: we explain what we need from posts 03 and 04 on the way.
+>
+> **Safe to skip?** You can skip this post if you can build a `uv` project around `mcp[cli]==2.3.0`, predict the input schema of a typed function, talk to a server by hand over standard input and output (stdio), and get a local server to appear in a desktop host.
 >
 > **After reading, you will be able to:**
 >
@@ -12,40 +35,37 @@
 > - Drive the server by hand over standard input and output, one JSON-RPC request per line, and read each response or error.
 > - Diagnose a server that does not appear in a host by checking the standalone run, the paths, the JSON, the restart and stdout, in that order.
 
-![A host process on the left spawns a Python server process on the right. Three labeled channels run between them: the host writes JSON-RPC requests to the server's standard input, the server writes JSON-RPC responses back on standard output, and the server writes human-readable log lines on standard error, which the host files away in a log rather than parsing.](diagrams/01-your-file-and-the-host.svg)
-
-*The host starts the server as a child process, and three streams do all the work.*
-
 ---
 
 ## 1. The question: what is the smallest useful server?
 
-Every explanation so far has been about messages. [Post 03](mcp-003) took the JavaScript Object Notation Remote Procedure Call (JSON-RPC) envelope apart field by field, and [post 04](mcp-004) followed those bytes down to pipes and sockets. This post writes the thing that answers them, and asks one question on the way: **what is the smallest useful MCP server, and where does the protocol go once the SDK is doing its job?**
+The telephone rings in a car workshop. "My car makes a noise," says the caller. A sort of grinding, or perhaps a whistle.
 
-The server is a **system-information server**: a small process that reports on the machine it runs on. This post gives it two tools. `get_system_info` takes a snapshot of central processing unit (CPU), memory, and disk usage. `find_process` searches running processes by name. Later posts in Part II add resources and a prompt ([post 07](mcp-007)), a tool that asks the user for confirmation ([post 08](mcp-008)), and a tool that reports progress ([post 09](mcp-009)), all to the same server.
+The mechanic does not ask for a better description. They ask whether the noise is there when the car stands still, and then whether it stays when the engine is off. Each answer crosses out a part of the car. In the end they say: "Start it, and hold the phone to the engine."
 
-It is a good first server for four reasons, and none of them is that it is impressive.
+Your first server may well ring you up like this. You have written sixty careful lines, and the host shows no tools and perhaps no error either. The host is the caller, and it is bad at describing noises. So in this post we build the car, and we also practise holding the phone to the engine.
 
-**It needs no credentials.** No application programming interface (API) key, no database, no network. Nothing stands between the reader and the protocol.
+One question goes with us: **what is the smallest useful MCP server, and where does the protocol go once the SDK is doing its job?**
 
-**The data is genuinely live.** A tool that returns a constant proves nothing about whether the call really happened. When the CPU number changes between two calls, the round trip is real.
+Our server reports on the computer that it runs on. `get_system_info` takes a snapshot of processor (CPU), memory, and disk use. `find_process` searches the running programs by name. It makes a good first server for four reasons:
 
-**It has one tool with no arguments and one tool with two.** That is the smallest pair that shows how a Python signature becomes a JSON Schema, which is section 5 and the single most useful idea in this post.
+- **It needs no credentials.** There is no key, no database, and no network between you and the protocol.
+- **Its data is live.** When the CPU number changes between two calls, you know that the call really happened.
+- **One tool has no arguments, and the other has two.** That is the smallest pair that shows how a Python signature becomes a schema.
+- **It makes you think about privacy.** Process names are real facts about your machine. What a server returns goes into the conversation, and with a cloud model also to the model's provider. Better to notice that on a harmless server.
 
-**It is honest about privacy.** Process names and identifiers are real information about a machine. Whatever a server returns goes into the conversation, and if the host uses a cloud model, into a request to that model's provider. That is worth internalizing on a harmless server, before building one that touches something that matters.
-
-The complete project lives in this post's project in the [code panel](codebox), and every path below that starts with `src/` is relative to it. This post writes two of its files, [`app.py`](codebox) and [`tools.py`](codebox), and reads a third, `src/system_info/__main__.py`.
+Later posts add to the same server: resources and a prompt ([post 07](mcp-007)), a tool that asks for confirmation ([post 08](mcp-008)), and one that reports its progress ([post 09](mcp-009)).
 
 ## 2. Setup: a project, not a script
 
-The project needs Python 3.10 or newer and [uv](https://docs.astral.sh/uv/), the package manager that the SDK's own command-line interface (CLI) writes into host configurations. Check both first:
+The finished project is in the [code panel](codebox), for reading. Here you build your own copy as you go. You need Python 3.10 or newer and [uv](https://docs.astral.sh/uv/), a package manager for Python. Check both:
 
 ```bash lesson
 python --version
 uv --version
 ```
 
-Then create the project and add the two dependencies:
+Then create the project and add two dependencies, the SDK and `psutil`, a library that reads system information:
 
 ```bash lesson
 uv init --package --build-backend hatch --name system-info mcp-system-info
@@ -53,16 +73,34 @@ cd mcp-system-info
 uv add "mcp[cli]==2.3.0" psutil
 ```
 
-`--package` matters more than it looks. It lays the code out under `src/system_info/` and declares a build backend, so `uv run` installs the package into the project's environment and `python -m system_info` can find it. A plain `uv init` makes an application project with no build backend, nothing puts `src/` on the import path, and the server never starts. The project under `code/` declares the same backend by hand in its `pyproject.toml`.
+Two details in these lines matter.
 
-That pin is not decoration. This series targets protocol revision **2026-07-28**, and the 2.x line of the Python SDK is the line that speaks it; the 1.x line has a different module layout, and section 10 shows what code written for it does under 2.x. The pin is exact rather than a range because releases within the 2.x line have changed what a server publishes on the wire, and an exact pin is what makes the reader's transcripts match the ones below. `uv add` writes the pin into `pyproject.toml` and the resolved versions into `uv.lock`, so every later `uv sync` and `uv run`, including the one a host spawns, installs exactly the same versions.
+**`--package` makes the code installable.** It puts the code under `src/system_info/` and names a **build backend**, the tool that turns the folder into an installable package. So `uv run` can install it into the project's environment, and `python -m system_info` finds it. Without a build backend, nothing tells Python to look in `src/`, and the server never starts.
 
-> **A note on the release this series pins.** Every listing and transcript in this post was produced against `mcp==2.3.0` and `mcp-types==2.3.0`; `tool_surface.py` prints the versions and the Python it ran on (3.12.12 here).
+> **Good to know.** Since version 0.12, `uv init` makes a package even without the flag. Older versions did not, and many tutorials were written for them. With the flag written out, the command does the same in both.
 
-The layout of the finished project:
+**`==2.3.0` is an exact pin.** This series targets protocol revision **2026-07-28**, which the 2.x line of the SDK speaks. Releases within that line have changed what a server publishes, so only the exact version gives you the outputs printed below. `uv add` writes the pin into `pyproject.toml` and every resolved version into `uv.lock`. Each later `uv run` uses those versions, including the one that a host starts.
+
+> **Watch out.** Many tutorials still import `FastMCP` from `mcp.server.fastmcp`. That is the 1.x SDK, and in 2.x the import fails. Do not repair only the import line. Such code was written for an earlier protocol revision too, so its message shapes may be out of date as well.
+
+<details>
+<summary>Show the error, and the 1.x import that still works</summary>
+
+[`sdk_errors.py`](codebox) tries the old import:
 
 ```
-05-first-server/
+import mcp.server.fastmcp
+    ModuleNotFoundError: No module named 'mcp.server.fastmcp'. This is mcp 2.x, where FastMCP was renamed to MCPServer (from mcp.server.mcpserver import MCPServer) and other APIs changed; see the migration guide at https://py.sdk.modelcontextprotocol.io/v2/migration/#fastmcp-renamed-to-mcpserver or pin 'mcp<2' to keep running v1 code.
+```
+
+The other old import, `mcp.types`, still works, because 2.x keeps it as a mirror of the separate package `mcp_types`. The same script prints `mcp.types.Tool is mcp_types.Tool: True`.
+
+</details>
+
+The finished project looks like this:
+
+```
+mcp-system-info/
 ├── pyproject.toml
 ├── README.md
 ├── src/
@@ -73,16 +111,24 @@ The layout of the finished project:
 │       ├── tools.py          # this post
 │       ├── resources.py      # post 07
 │       ├── interactive.py    # post 08
-│       └── progress.py       # post 09
+│       ├── progress.py       # post 09
+│       └── request_state.py  # post 21
 └── tests/
-    └── test_server.py
+    ├── test_server.py
+    └── test_request_state_key.py  # post 21
 ```
 
-A package rather than a single `server.py`, because a server that grows past one primitive wants its registrations in separate files, and because a package is what `python -m` can start. A reader typing along creates only [`app.py`](codebox) and [`tools.py`](codebox) for now and leaves the later three out of `__init__.py` until the posts that write them. `uv init --package` also writes a `[project.scripts]` entry pointing at a `main` in `__init__.py`; the project points its script at `system_info.__main__:main` instead, and nothing in this post uses it.
+It is a package and not a single `server.py`, because a growing server wants its parts in separate files. You need only the first four files under `system_info/`. `uv init` has already created `__init__.py`. Replace its content with one line, and add a second in Section 4:
+
+```python
+from .app import mcp
+```
+
+(uv also wrote a start command into `pyproject.toml` that points at the old content. We do not use it.)
 
 ## 3. The smallest server that runs
 
-Here is [`app.py`](codebox) in full. Three imports, a logging call, one helper imported from a sibling module, and one object. The helper, `request_state_security`, is for post 21, where replicas share a key; with nothing configured it returns `None` and the server behaves as if the argument were absent.
+This is [`app.py`](codebox) as it stands in the finished project:
 
 ```python
 """The server instance itself.
@@ -101,12 +147,10 @@ from mcp.server.mcpserver import MCPServer
 
 from .request_state import request_state_security
 
-# Under the stdio transport, stdout IS the protocol channel. Anything printed
-# there before the server starts is parsed as a JSON-RPC frame, and a stray
-# print() at import time breaks the connection in a way that is hard to
-# diagnose (once mcp.run() is serving, the SDK diverts flushed prints to stderr,
-# but a buffered one still reaches the pipe when the process exits).
-# Logging goes to stderr, which a host may capture into a log.
+# Under the stdio transport, standard output carries the protocol, and nothing
+# else may be written there. So every log line goes to standard error, which a
+# host may keep in a log file. Set this up before any other module has a chance
+# to write something.
 logging.basicConfig(
     stream=sys.stderr,
     level=logging.INFO,
@@ -118,15 +162,15 @@ log = logging.getLogger("system-info")
 mcp = MCPServer("system-info", request_state_security=request_state_security())
 ```
 
-Three things are happening, and one of them is the most important line in the file.
+In your own copy, leave out the import of `request_state_security` and end the file with `mcp = MCPServer("system-info")`. The extra argument is for post 21, where several copies of the server share a key. With nothing configured it is `None`, which is the same as leaving it out.
 
-`MCPServer("system-info")` creates the server. The string is the name the server reports about itself, in the `io.modelcontextprotocol/serverInfo` entry it puts in the `_meta` of every result (section 7 shows one). It is not a unique identifier: [post 02](mcp-002) covered why a host must not use a server's self-reported name as a key, and a host names the connection after the key its own configuration gives it (section 6).
+**`MCPServer("system-info")` creates the server.** The string is the name that it reports about itself. It need not be unique, and [post 02](mcp-002) explained why a host should not rely on it.
 
-The `logging.basicConfig(stream=sys.stderr, ...)` call is the load-bearing one. Under the standard input and output transport (stdio), which is what a desktop host uses and what [post 04](mcp-004) described in detail, the process's **standard output is the protocol channel**. The specification's [Transports page](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports) says the server **MUST NOT** write anything to stdout that is not a valid MCP message, and the bytes on it are parsed as JSON-RPC frames. Standard error is the server's own: the same page lets a server write log strings there, and lets a host capture, forward or ignore them; Claude Desktop writes them to a per-server log file (section 8). Configuring logging to stderr in the first module the package imports is how nothing ever writes to the wrong stream by accident.
+**`logging.basicConfig(stream=sys.stderr, ...)` is the line that will save you an evening.** A desktop host uses the **stdio transport**: it starts your program and talks to it through standard input and standard output ([post 04](mcp-004)). The specification describes this among its [transports](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports), and its [stdio page](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio) says that the server **MUST NOT** write anything to standard output that is not a valid MCP message. Standard error is free for log lines, and a host may capture, forward, or ignore them.
 
-Notice what is *not* here: no transport, no port, no handshake, no capability negotiation. There is nothing to negotiate. In revision 2026-07-28 a client declares its capabilities in `_meta` on every request and the server declares its own in the result of `server/discover`, and the SDK answers that method without any code in the project.
+Notice what is missing: no port, no handshake, no list of capabilities. A client declares its capabilities with every request, and the SDK answers the question about the server's own, `server/discover`, without any code from you.
 
-To actually start it, `src/system_info/__main__.py` reads its arguments and calls `run()`:
+The entry point is [`__main__.py`](codebox), which reads its arguments and calls `run()`:
 
 ```python
 from __future__ import annotations
@@ -160,19 +204,34 @@ if __name__ == "__main__":
     main()
 ```
 
-`mcp.run()` is **synchronous**, and its first positional argument is the transport, which defaults to `"stdio"`. A bare `mcp.run()` therefore serves over stdio, which is exactly what a desktop host spawns. `host` and `port` belong to `run()` and not to the constructor, a mistake section 10 shows.
+The first argument of `mcp.run()` is the transport, and it defaults to `"stdio"`. So the bare `mcp.run()` is what a desktop host needs. The call is synchronous: it returns only when the server stops. The other branch serves over the Hypertext Transfer Protocol (HTTP).
 
-Run it now. It should sit there doing nothing, because nothing has spoken to it yet.
+> **Watch out.** `host` and `port` belong to `run()`. If you hand them to the constructor, the server stops before it starts: `TypeError: MCPServer.__init__() got an unexpected keyword argument 'port'`.
+
+Now start it:
 
 ```bash lesson
 uv run python -m system_info
 ```
 
-Press Ctrl+C to stop it. A server that exits immediately instead of waiting has printed a traceback, and that traceback is the bug.
+> **Predict first.** The cursor jumps to the next line, and nothing else happens. A minute later the terminal is still empty. What do you conclude?
+>
+> - **A.** The server has crashed without a message.
+> - **B.** The log lines are going to the wrong place.
+> - **C.** Nothing is wrong, and the server is working.
+
+<details>
+<summary>Check your prediction</summary>
+
+**C.** The server is reading standard input, and nobody has written to it. It has no reason to greet you. A crashed program would have given you back the prompt, usually below a traceback, Python's report of an error. And this server had nothing to log yet.
+
+</details>
+
+So silence is what a healthy stdio server sounds like. Press Ctrl+C to stop it. If it stops by itself instead, there is a traceback, and that is your bug.
 
 ## 4. The first tool
 
-Before the decorator, the message. This is the entry a client receives for this tool when it calls `tools/list` against the finished server, as [`tool_surface.py`](codebox) prints it: one tool from the list, with the wire spellings (`inputSchema`, `readOnlyHint`) rather than the Python ones (`input_schema`, `read_only_hint`).
+A server without tools is a polite listener. Before we write one, look at what a client will receive. This is the entry for our first tool in the answer to `tools/list`, as [`tool_surface.py`](codebox) prints it:
 
 ```json
 {
@@ -215,9 +274,16 @@ Before the decorator, the message. This is the entry a client receives for this 
 }
 ```
 
-Read it as the model does. `name` is what gets called, and with `inputSchema` it is one of the only two fields the specification's [Tools page](https://modelcontextprotocol.io/specification/2026-07-28/server/tools) requires. `title` is for people, in the host's interface. `description` is the prose the model reads to decide what the tool is for; the Tools page calls it a hint to the model. `inputSchema` declares no arguments. `outputSchema` promises the shape of what comes back. `annotations` are hints for the host about how the tool behaves, and the Tools page tells clients to treat them as untrusted unless the server is.
+Read it from top to bottom:
 
-Nothing in that object was written by hand. The top of [`tools.py`](codebox) imports what it needs and declares the return type:
+- **`name`** is what gets called. Together with `inputSchema` it is all that the specification requires of a tool ([Tools page](https://modelcontextprotocol.io/specification/2026-07-28/server/tools)).
+- **`title`** is for people, in the host's interface.
+- **`description`** is the text from which the model learns what the tool is for.
+- **`inputSchema`** describes the arguments. Here there are none.
+- **`outputSchema`** promises the shape of the answer.
+- **`annotations`** are hints about the tool's behaviour. Clients must treat them as untrusted unless the server is trusted.
+
+None of this JSON was written by hand. The top of [`tools.py`](codebox) holds the imports, the hints, and the return type:
 
 ```python
 from __future__ import annotations
@@ -258,7 +324,7 @@ class SystemSnapshot:
     disk_total_gb: int
 ```
 
-Further down the same file, [`tools.py`](codebox) registers the tool itself:
+Further down comes the tool, a function with a **decorator** on top. The decorator, `@mcp.tool(...)`, registers the function with the server:
 
 ```python
 @mcp.tool(
@@ -289,15 +355,39 @@ def get_system_info() -> SystemSnapshot:
     )
 ```
 
-Line it up against the JSON above and every field has a source. The function name became `name`. The docstring became `description`, whitespace and all: on the Python 3.12 that printed it, the docstring keeps its four-space indentation and so does the description. Python 3.13 strips that indentation when it compiles a docstring, so the same server run there publishes `"...machine.\n\nReturns a single snapshot taken over a short sampling interval.\n"`. The empty parameter list became an empty `inputSchema`. The `SystemSnapshot` dataclass became `outputSchema`, one property per class attribute. `title=` and `annotations=` are the two decorator arguments used here, and they became `title` and `annotations`; on the wire the four hints are camelCase, in Python they are snake_case.
+Registering happens when the file is imported. So add the second line to your `__init__.py`:
 
-Two details in the body are worth stealing. `psutil.cpu_percent(interval=0.5)` blocks for half a second and measures; with an interval of zero it compares against the previous call, and the first call returns a meaningless `0.0`. And `pathlib.Path.home().anchor` gives `C:\` on Windows and `/` on Unix, which is the cheapest way to ask for the disk that holds the user's home directory without branching on the platform.
+```python
+from . import tools
+```
 
-The `outputSchema` and `annotations` fields both deserve more than the sentence they get here. [Post 06](mcp-006) is entirely about them, including the trap the docstring above warns about, where a return class without class-body annotations silently publishes `"outputSchema": null`.
+Now hold the function against the JSON, and every field has a source:
+
+| In Python | On the wire |
+|---|---|
+| the function's name | `name` |
+| the docstring | `description` |
+| the parameters, here none | `inputSchema` |
+| the class `SystemSnapshot` | `outputSchema`, one property for each attribute |
+| `title=` and `annotations=` | `title` and `annotations`, where `read_only_hint` becomes `readOnlyHint` |
+
+The docstring travels with its line breaks and even its indentation. We ran Python 3.12. Python 3.13 removes the indentation when it compiles a docstring, so there the description reads `"...machine.\n\nReturns a single snapshot taken over a short sampling interval.\n"`.
+
+Two lines in the body are worth stealing. `cpu_percent(interval=0.5)` measures for half a second, while an interval of zero returns a meaningless `0.0` on the first call. And `pathlib.Path.home().anchor` gives `C:\` on Windows and `/` elsewhere, so the code need not ask which system it is on.
+
+> **Watch out.** Do not forget the parentheses in `@mcp.tool()`. Without them the import fails with `TypeError: The @tool decorator was used incorrectly. Did you forget to call it? Use @tool() instead of @tool`. In a terminal you read that and smile. A host may only tell you that the process died.
+
+`@mcp.resource` and `@mcp.prompt` check for the same slip, and each names its own repair. `outputSchema` and `annotations` get a whole post, [post 06](mcp-006), which also covers the trap that the docstring of `SystemSnapshot` warns about.
 
 ## 5. A tool with arguments, and how a signature becomes a schema
 
-The second tool takes input. Here is the wire form of its `inputSchema`, again from [`tool_surface.py`](codebox):
+The second tool takes input. This is its signature in [`tools.py`](codebox):
+
+```python
+def find_process(name: str, limit: int = 25) -> ProcessMatches:
+```
+
+And this is the `inputSchema` that the server publishes for it:
 
 ```json
 {
@@ -311,23 +401,20 @@ The second tool takes input. Here is the wire form of its `inputSchema`, again f
 }
 ```
 
-And the signature in [`tools.py`](codebox) that produced it:
+![On the left, the Python function find_process with its parameters name, a str without a default, and limit, an int with the default 25. On the right, the JSON Schema that the SDK generated from it. An arrow runs from each parameter to the property that it became. Panels along the bottom state the rule: without a default the parameter is listed in required, and with one it carries a default keyword and is left out of required.](diagrams/02-signature-to-schema.svg)
 
-```python
-def find_process(name: str, limit: int = 25) -> ProcessMatches:
-```
+*Follow the two colours. The default decides whether an argument may be left out.*
 
-![On the left, the decorated Python function find_process, whose parameters are name annotated as str with no default and limit annotated as int with a default of 25. On the right, the JSON Schema the SDK generated from that signature. A leader line runs from each parameter to the schema property it became. Panels along the bottom state the rule: no default means the parameter is listed in required, and a default means it carries a default keyword and is left out of required.](diagrams/02-signature-to-schema.svg)
+Four rules cover almost everything that a first server needs:
 
-*A parameter with a default becomes an optional property; a parameter without one becomes required.*
+1. **The parameter's name becomes the property's name,** unchanged.
+2. **The type hint becomes the type.** `str` is `"string"`, `int` is `"integer"`, `float` is `"number"`, and `bool` is `"boolean"`.
+3. **A default makes a parameter optional.** `limit` has one, so it is missing from `required`.
+4. **The docstring becomes the description,** and that includes what you write about the arguments.
 
-Four rules cover almost everything a first server needs.
+> **Watch out.** A parameter without a type hint is published as a string, and nothing warns you. [`sdk_errors.py`](codebox) registers `def lookup(key, limit: int = 5)`, and the model is told `"key": {"title": "key", "type": "string"}`. If you meant a number, say so.
 
-**The parameter name becomes the property name.** No transformation, no camel-casing.
-
-**The type hint becomes the JSON Schema type.** `str` is `"string"`, `int` is `"integer"`, `float` is `"number"`, `bool` is `"boolean"`. A parameter with no annotation at all is published as a string, which is rarely what was meant: [`sdk_errors.py`](codebox) registers `def lookup(key, limit: int = 5)` and the SDK publishes `"key": {"title": "key", "type": "string"}`.
-
-**A default makes a parameter optional.** `limit: int = 25` produced both `"default": 25` and an absence from `required`. `name: str` has no default, so it is in `required`. A call that omits it gets no process list; the SDK answers with a result marked `isError: true` whose text names the missing field, as [`tool_surface.py`](codebox) prints:
+What if a caller leaves out `name`? The function does not run. The SDK returns a result that is marked as an error and names the missing field (we leave out its last line, a link):
 
 ```
 isError: true
@@ -336,9 +423,22 @@ name
   Field required [type=missing, input_value={}, input_type=dict]
 ```
 
-**The docstring becomes the description.** Including the argument documentation, which is where the model learns what the schema cannot express.
+The docstring of `find_process` also says: "limit: Maximum number of processes to return, between 1 and 50."
 
-That last point is why the real function in [`tools.py`](codebox) documents its bounds in prose:
+> **Predict first.** A model asks for `"limit": 9999`. What stops it from getting 9,999 processes?
+>
+> - **A.** Only a check in the function's own code.
+> - **B.** The schema, because the SDK validates every argument against it.
+> - **C.** The docstring, because the SDK turns the range into a limit.
+
+<details>
+<summary>Check your prediction</summary>
+
+**A.** The SDK does validate, but look at what the schema says: `limit` is an integer, and 9,999 is one. The range stands only in the docstring. The model may read it and stick to it, and the SDK passes it on as plain text.
+
+</details>
+
+So the range has to be written twice: in the docstring for the model, and in the code for everybody. The function's first line is that check:
 
 ```python
 @mcp.tool(
@@ -387,11 +487,11 @@ def find_process(name: str, limit: int = 25) -> ProcessMatches:
     )
 ```
 
-The schema says `limit` is an integer. It does not say the integer must be between 1 and 50, so the docstring says it and the first line of the body enforces it. Clamping rather than rejecting is a deliberate choice: a model that asks for five thousand results is not attacking anyone, it simply does not know the limit, and quietly doing the sensible thing costs one round trip less than an error the model has to recover from. The project's test `test_find_process_clamps_the_limit` asks for 9,999 and checks that at most 50 come back.
+It **clamps** the number, which means that it moves it to the nearest allowed value. We could have refused the call. But then the model would need a second round trip to ask for what we could have given it at once. The test `test_find_process_clamps_the_limit` asks for 9,999 and checks that at most 50 come back.
 
-The `try` block matters more than it looks. Processes vanish between the iterator yielding them and the code reading them, and on Windows a good number of system processes refuse inspection outright. A tool that raises on the first `AccessDenied` works on the author's machine and fails on the reader's.
+> **Tip.** Keep the `try` block when you copy this. A process can end between being listed and being read, and on Windows many system processes refuse inspection. A tool that gives up at the first `AccessDenied` may work on your computer and fail on the next one.
 
-Two supporting dataclasses, declared in [`tools.py`](codebox) between `SystemSnapshot` and the first tool, carry that result. `total_matches` is separate from `returned` on purpose, so a caller can tell "there were three" from "there were three hundred and these are the first twenty-five":
+Two more dataclasses, above the first tool, carry the result. `total_matches` and `returned` are separate, so that a reader can tell "there were three" from "there were three hundred, and here are 25":
 
 ```python
 @dataclass
@@ -413,42 +513,37 @@ class ProcessMatches:
     processes: list[ProcessInfo]
 ```
 
+That is the whole server. Now somebody else has to start it.
+
 ## 6. Connecting it to a host
 
-A host that speaks stdio starts the server as a child process. All it needs is a command and its arguments:
+A host that speaks stdio needs a command and its arguments:
 
 ```json
 {
   "command": "uv",
-  "args": ["--directory", "/absolute/path/to/05-first-server", "run", "python", "-m", "system_info"]
+  "args": ["--directory", "/absolute/path/to/mcp-system-info", "run", "python", "-m", "system_info"]
 }
 ```
 
-Which file that JSON goes in, and which top-level key it sits under, differs from host to host. Claude Desktop reads `claude_desktop_config.json` and nests servers under `mcpServers`; several other hosts use an `mcp.json` or `.mcp.json` file with a similar but not identical shape, and Gemini CLI and Zed keep servers in their settings file. [Post 23](mcp-023) has the full matrix. For Claude Desktop the file is at `%APPDATA%\Claude\claude_desktop_config.json` on Windows and `~/Library/Application Support/Claude/claude_desktop_config.json` on macOS, the same directories the SDK's own `mcp install` command looks in, and if the file does not exist, Settings, then Developer, then Edit Config creates it.
+The table in [post 01](mcp-001) lists which file this goes into and under which key, and [post 23](mcp-023) compares the hosts in full. We use Claude Desktop, where **Settings > Developer > Edit Config** opens the file, and creates it if there is none:
 
-A complete Windows example, with the two things beginners get wrong already fixed:
+| System | Claude Desktop's configuration file |
+|---|---|
+| Windows | `%APPDATA%\Claude\claude_desktop_config.json` |
+| macOS | `~/Library/Application Support/Claude/claude_desktop_config.json` |
+| Linux | `~/.config/Claude/claude_desktop_config.json` |
 
-```json
-{
-  "mcpServers": {
-    "system-info": {
-      "command": "C:\\Users\\yourname\\.local\\bin\\uv.exe",
-      "args": [
-        "--directory",
-        "C:\\Users\\yourname\\code\\05-first-server",
-        "run",
-        "python",
-        "-m",
-        "system_info"
-      ]
-    }
-  }
-}
-```
+> **Find the mistake.** A colleague writes `"command": "uv"` and `"--directory", "mcp-system-info"` into this file and says: "It has to be right. I typed exactly the same command into my terminal, and the server started." What does the terminal have that the host may not?
 
-The key `system-info` under `mcpServers` is the host's own name for this connection. It happens to equal the name the server reports, but it does not have to, and it is the name to look for in the host's interface and log files.
+<details>
+<summary>Show the mistake</summary>
 
-**Both paths are absolute, and `command` is the absolute path to `uv` itself.** A desktop host is a graphical application. It does not inherit the environment a terminal builds from the shell profile, so the `PATH` addition that put `uv` on the command line very likely does not exist in the host's environment. Find the real path and paste it in:
+**A search path and a place to stand.** The terminal found `uv` through its `PATH`, the list of folders in which it looks for programs. And it found `mcp-system-info` because the colleague was in the folder above it. A host brings its own `PATH` and its own working directory, so the same words can mean something else, or nothing.
+
+</details>
+
+So write **both paths in full**. A desktop host may not have the `PATH` of your terminal, and you do not choose the folder that it starts from. This command prints the full path to `uv`:
 
 ```powershell
 # Windows
@@ -460,57 +555,110 @@ Get-Command uv | Select-Object -ExpandProperty Source
 which uv
 ```
 
-**Backslashes are doubled.** `\` starts an escape sequence in JSON, so a Windows path written with single backslashes is either invalid JSON or a path to somewhere else.
+A complete Windows example:
 
-There is also an automatic route: the SDK ships a command, `mcp install`, that edits the Claude Desktop configuration itself. It is built for single-file servers, and section 10 shows what it writes when it is pointed at this package instead. For a package, write the configuration by hand as above; section 8 has a second reason to prefer doing so.
+```json
+{
+  "mcpServers": {
+    "system-info": {
+      "command": "C:\\Users\\yourname\\.local\\bin\\uv.exe",
+      "args": [
+        "--directory",
+        "C:\\Users\\yourname\\code\\mcp-system-info",
+        "run",
+        "python",
+        "-m",
+        "system_info"
+      ]
+    }
+  }
+}
+```
 
-Then quit the host completely and start it again. Not close the window: **quit**. On Windows that means right-clicking the icon in the system tray and choosing Quit; on macOS it means Cmd+Q. A host reads its configuration at startup, and a window that looks closed is often a process that is still running.
+The key `system-info` is the host's name for this connection. It need not match the name in `app.py`. Look for this one in the host's menus and log files.
+
+> **Watch out.** Double every backslash, because a single one starts an escape sequence in JSON. `\U` makes the file invalid. `\t` is worse: the file stays valid, and the path now contains a tab. Forward slashes work on Windows too, and they save you the trouble.
+
+Then **quit the host and start it again**. Closing the window may not be enough. On Windows, right-click its icon in the system tray and choose Quit. On macOS, press Cmd+Q. Claude Desktop shows connected servers behind the plus button of the chat box, under **Connectors**. Ask how busy your computer is, allow the call, and your function runs.
+
+### Why not let the SDK write the file?
+
+The SDK has a command for this, `mcp install`, which edits Claude Desktop's configuration for you. It is made for a server in a single file. Ours is a package, and there the command appears to succeed and leaves you with an entry that cannot start.
+
+<details>
+<summary>Show what mcp install does with a package</summary>
+
+`uv run mcp install path/to/server.py` loads one file on its own and looks in it for an object called `mcp`, `server`, or `app`, to read the server's name. Our `__main__.py` begins with `from . import mcp`. The dot means "from my own package", and a file loaded on its own has none. The import fails, and the command catches the failure, uses the file's name instead, and writes the entry anyway. [`mcp_install_sandbox.py`](codebox) tries it in a throwaway home directory:
+
+```
+exit code 0; terminal output: 0 characters
+server entries written: ['__main__']
+```
+
+The entry runs `mcp run` on the same file. So the error comes back when the host starts it, where nobody is watching. Run by hand, that command ends with exit code 1 and this line:
+
+```
+ImportError: attempted relative import with no known parent package
+```
+
+Neither the command nor our layout is broken. They want different things.
+
+</details>
 
 ## 7. Watching the messages go past
 
-No host is needed to know whether the server works. A pipe is enough.
+You do not need a host to know whether the server works. This is the moment to hold the phone to the engine.
 
-This is a real exchange, produced by [`stdio_by_hand.py`](codebox). It starts `python -m system_info`, the same command the host configuration runs, writes one line to the server's standard input, and reads one line from its standard output. No SDK client is involved on that side: the request is a dictionary and the transport is two pipes.
-
-Written to the server's standard input:
+[`stdio_by_hand.py`](codebox) starts `python -m system_info`, the same program that the host's entry starts. It writes one line to the server's standard input and reads one line from its standard output. The line is a JSON-RPC request. It has an `id`, a `method`, and `params`, and inside `params` an object called `_meta`, in which the client introduces itself:
 
 ```json
 {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "get_system_info", "arguments": {}, "_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientInfo": {"name": "hand", "version": "1.0.0"}, "io.modelcontextprotocol/clientCapabilities": {}}}}
 ```
 
-Read back from the server's standard output:
+And the server answers:
 
 ```json
 {"jsonrpc":"2.0","id":1,"result":{"content":[{"text":"{\n  \"cpu_percent\": 22.7,\n  \"memory_percent\": 80.2,\n  \"memory_used_gb\": 6,\n  \"memory_total_gb\": 7,\n  \"disk_percent\": 91.5,\n  \"disk_used_gb\": 358,\n  \"disk_total_gb\": 391\n}","type":"text"}],"isError":false,"resultType":"complete","structuredContent":{"cpu_percent":22.7,"memory_percent":80.2,"memory_used_gb":6,"memory_total_gb":7,"disk_percent":91.5,"disk_used_gb":358,"disk_total_gb":391},"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"system-info","version":""}}}}
 ```
 
-The numbers are one reading of the author's machine and differ on every run; the shape does not.
+One line in, one line out. No greeting came first, and no session was opened. The numbers are one reading of the author's machine, and yours will differ. The shape will not.
 
-Sit with how little happened there. One line in, one line out, newline delimited. No handshake, no session, no `initialize`. The request carries the two `_meta` keys the specification requires on every request, `io.modelcontextprotocol/protocolVersion` and `io.modelcontextprotocol/clientCapabilities`, plus `io.modelcontextprotocol/clientInfo`, which it says a client **SHOULD** send; [post 03](mcp-003) covered all three. The result carries `resultType: "complete"`, both a text block and `structuredContent`, the latter because `get_system_info` declares a return type, and a `_meta` of its own whose `io.modelcontextprotocol/serverInfo` entry names the server, the entry the Base protocol page says a server **SHOULD** put in every result. Its `version` is empty because [`app.py`](codebox) passes none to `MCPServer`, which takes an optional `version` argument; a server worth versioning passes its own. When the script closes standard input the server exits with code 0, and standard output carried nothing but the responses. Standard error carried one line, the SDK's own `INFO` record of the misspelled tool name further down (`Tool 'get_sysinfo' failed: 'Unknown tool: get_sysinfo'`), which is on the right stream.
+- **The request's `_meta` has three keys.** The specification requires `protocolVersion` and `clientCapabilities` on every request, and says that a client **SHOULD** also send `clientInfo`. [Post 03](mcp-003) explains all three.
+- **The answer holds the data twice.** `content` is text. `structuredContent` is the same data as an object, and it is there because the function declares a return type.
+- **The server signs its answer** in `serverInfo`, as the [Base protocol page](https://modelcontextprotocol.io/specification/2026-07-28/basic) says it **SHOULD**. The version is empty because `app.py` passes none. For a server that you publish, give `MCPServer` a `version`.
 
-Leave a required key out and the server refuses, as the specification's Base protocol page says it must, with `-32602` (`Invalid params`):
+### What a refusal looks like
+
+The script sends four more lines. Three are wrong on purpose, and one leaves something out. Without any `_meta`, the server refuses, as the specification says it must:
 
 ```json
 {"jsonrpc":"2.0","id":3,"error":{"code":-32602,"message":"params._meta must be an object carrying the required 'io.modelcontextprotocol/protocolVersion' and 'io.modelcontextprotocol/clientCapabilities' envelope keys"}}
 ```
 
-The message names only the two required keys. The same script sends a `tools/list` whose `_meta` carries both and no `clientInfo`, and gets the tool list back as a result.
-
-An unknown method gets a protocol error, `-32601` (`Method not found`), rather than silence:
+A request with those two keys and without `clientInfo` is accepted. A method that does not exist gets another code, `-32601`:
 
 ```json
 {"jsonrpc":"2.0","id":2,"error":{"code":-32601,"message":"Method not found","data":"tools/frobnicate"}}
 ```
 
-One honest divergence to note in passing. The specification's Tools page lists an unknown tool among the protocol errors and prints its example as `-32602`. The SDK, at release 2.3.0, answers a `tools/call` for a misspelled tool name with a successful response instead:
+And a misspelled tool name gets this:
 
 ```json
 {"jsonrpc":"2.0","id":5,"result":{"content":[{"text":"Unknown tool: get_sysinfo","type":"text"}],"isError":true,"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"system-info","version":""}}}}
 ```
 
-Arguments that fail validation come back the same way, as section 5 showed, and for those the Tools page agrees: it lists input validation errors among the tool execution errors that belong in a result with `isError: true`, because a model can read such a result and try again, although the schema's own comment on `-32602` still lists invalid tool arguments. [Post 06](mcp-006) takes the two channels apart properly.
+The first two are **protocol errors**, with a member called `error`. The third is a *result* that says `isError: true`, like the missing argument in Section 5. A model can read such a result and try again.
 
-For a quick look at the whole surface, the no-SDK client from [post 03](mcp-003) works against this server as soon as it is started over Streamable Hypertext Transfer Protocol (HTTP), with its `--http` flag, and given the URL `http://127.0.0.1:8000/mcp`. [`http_discover.py`](codebox) does both in one process, on a free port, and the client prints:
+> **Good to know.** Here the SDK and the specification disagree. The Tools page counts an unknown tool among the protocol errors, with the code `-32602`, and SDK 2.3.0 returns a result. For arguments that fail validation they agree: a result with `isError: true`. [Post 06](mcp-006) takes the two channels apart.
+
+When the script closes standard input, the server exits with code 0. Standard output carried the five answers and nothing else. Standard error carried one line, the SDK's note about the misspelled tool: `Tool 'get_sysinfo' failed: 'Unknown tool: get_sysinfo'`. That is the right stream for it.
+
+### The same server over HTTP
+
+Started with `--http`, the server listens at `http://127.0.0.1:8000/mcp`, and the small client from [post 03](mcp-003) can read it. [`http_discover.py`](codebox) does both, on a free port.
+
+<details>
+<summary>Show what the client prints</summary>
 
 ```
 server        system-info, version ""
@@ -527,17 +675,16 @@ _meta         183 bytes on every request
   watch_cpu                required: nothing
 ```
 
-Four tools rather than two, because that run was against the finished project from posts 05 through 09. Three lines in that output are worth explaining now.
+There are four tools because this is the finished project, with the additions of posts 08 and 09. The line `versions` is what the server says it supports, and not the outcome of a negotiation. The line `serverInfo` says where the name arrived: in the `_meta` of each result.
 
-The `versions` line is what `server/discover` reported, not the outcome of a negotiation. The server states what it supports and the client picks; there was no handshake.
+Over HTTP the two protocol errors also get a status. The missing `_meta` comes back as `HTTP 400 Bad Request` and the unknown method as `HTTP 404 Not Found`, as the specification asks. The script prints both.
 
-The version on the `server` line is the empty string the stdio result above carried, for the same reason: nothing passed `version` to `MCPServer`.
+</details>
 
-The `serverInfo` line is post 03's client noticing where that name and version arrived: in the `_meta` of each result, where the Base protocol page puts them, and not as a field of the `server/discover` result itself.
+> **Tip.** The fastest check of all is a test. The project's tests connect a client straight to the server object, with no process to start and no port, and still go through the real protocol code. Write one for each tool while you still remember what it should do. [Post 12](mcp-012) shows the pattern.
 
-Over HTTP, the missing-`_meta` request above comes back as `HTTP 400 Bad Request` with the same JSON-RPC body, and the unknown method as `HTTP 404 Not Found`, the two statuses the Base protocol page assigns to those errors; [`http_discover.py`](codebox) prints both.
-
-Finally, the fastest feedback loop of all is a test. The project's suite connects a client straight to the server object with no subprocess and no socket.
+<details>
+<summary>Show the test run</summary>
 
 ```
 tests\test_request_state_key.py ...                                      [ 13%]
@@ -546,15 +693,17 @@ tests\test_server.py ...................                                 [100%]
 ============================= 22 passed in 5.38s ==============================
 ```
 
-Twenty-two tests, nineteen covering the whole server across posts 05 to 09 and three on the shared key post 21 adds, going through the real protocol path. The count is the result; the seconds vary by machine. [Post 12](mcp-012) is about that pattern in full.
+Nineteen of the 22 tests cover the server of posts 05 to 09, and three cover the shared key of post 21. The seconds depend on the machine.
+
+</details>
 
 ## 8. Troubleshooting, honestly
 
-When a first server does not appear in the host, the causes are few enough to enumerate. Work down this tree rather than guessing.
+Back to the telephone. The caller says: "Your server does not show up." You could guess. Or you could ask five questions, in an order in which each answer crosses something out.
 
-![A decision tree for a server that does not appear in a host. The first question is whether the server runs standalone in a terminal; if not, the fix is to read the traceback. Then, whether the command in the configuration is an absolute path; then whether the configuration file is valid JSON without a byte order mark; then whether the host was fully quit and restarted with no leftover processes; then whether anything in the server writes to standard output. Each terminal node names a specific fix, and the last one directs the reader to the host's own MCP log file.](diagrams/03-troubleshooting-tree.svg)
+![Five questions in a column, for a server that does not appear in a host. Does it run on its own and wait? Is every path in the configuration absolute? Is the configuration valid JSON without a byte order mark? Was the host quit and not just closed? Does standard output carry nothing but protocol? Each no leads to a repair on the right, and five times yes leads to the log that Claude Desktop keeps for the server.](diagrams/03-troubleshooting-tree.svg)
 
-*Five questions in order. Each one eliminates a whole class of cause.*
+*Start at the top. The early questions need no host at all.*
 
 ### Does the server run at all?
 
@@ -562,19 +711,19 @@ When a first server does not appear in the host, the causes are few enough to en
 uv run python -m system_info
 ```
 
-It should wait, reading standard input. If it exits immediately, there is a traceback, and that traceback is the entire problem. `ModuleNotFoundError: No module named 'mcp'` means the dependencies are not installed; the `mcp.server.fastmcp` error of section 10 means the code was written for an older SDK.
+It should wait, as in Section 3. If it exits, read the traceback. `No module named 'mcp'` means that the dependencies are not installed.
 
-### Is the command an absolute path?
+### Are the command and the folder absolute paths?
 
-This failure can leave no error message where anyone is looking: the server simply never shows up. A graphical host does not have the shell's `PATH`, so `"command": "uv"` may resolve to nothing. Use the full path from `Get-Command uv` or `which uv`.
-
-The same applies to the project directory. Relative paths in the configuration are resolved against a working directory the reader does not control.
+This failure may leave no message where you are looking: the server never shows up. Section 6 gave the reason. Check `command`, and check the folder after `--directory` as well.
 
 ### Is the configuration file valid JSON, with no byte order mark?
 
-Two failures hide here. The first is ordinary: a trailing comma, a missing brace, a single backslash in a Windows path.
+First look for the ordinary faults: a trailing comma, a missing brace, a single backslash. Then there is one that you cannot see.
 
-The second is nastier. A file can begin with a **byte order mark** (BOM), a few invisible bytes that announce the encoding. Windows PowerShell 5.1 writes a UTF-8 (Unicode Transformation Format, 8-bit) one, the three bytes `EF BB BF`, whenever it is told `-Encoding UTF8`, and its `>` redirection writes UTF-16 (the 16-bit form) with the two-byte mark `FF FE`. Neither is visible in most editors. A program that reads the file as UTF-8 text and then parses it sees a first character that is not `{` and rejects the whole file, so no server loads, not only this one. [`bom_check.py`](codebox) shows Python doing exactly that:
+A file can begin with a **byte order mark** (BOM), a few bytes that announce how the text is encoded. Windows PowerShell 5.1 writes one when you tell it `-Encoding UTF8`: the three bytes `EF BB BF`. Its `>` writes another encoding, UTF-16, with the mark `FF FE`. Most editors show neither.
+
+A program that reads the file as plain UTF-8 meets a first character that is not `{`, and rejects the whole file. Then *no* server loads, and not only yours. [`bom_check.py`](codebox) shows Python doing so:
 
 ```
 utf-8 with BOM   first bytes EF BB BF 7B
@@ -583,14 +732,14 @@ utf-16 with BOM  first bytes FF FE 7B 00
                  read as UTF-8 text: UnicodeDecodeError: 'utf-8' codec can't decode byte 0xff in position 0: invalid start byte
 ```
 
-The same script shows that Python's `json` accepts all three files when handed raw bytes, because it sniffs the encoding first. Tolerance is a property of the parser, not of the file, and a host's parser is not something to bet on. Check the first bytes:
+Some parsers are more tolerant. Given the raw bytes, Python's own `json` works out the encoding and accepts both files. Do not bet on your host being one of them. Look at the first bytes:
 
 ```powershell
 # Should begin 7B ({), not EF BB BF or FF FE
 Format-Hex "$env:APPDATA\Claude\claude_desktop_config.json" | Select-Object -First 2
 ```
 
-And rewrite without a mark if one is there:
+If there is a mark, these lines rewrite the file without it. They repair both kinds, because `Get-Content` understands both marks:
 
 ```powershell
 $path = "$env:APPDATA\Claude\claude_desktop_config.json"
@@ -599,16 +748,16 @@ $utf8NoBom = New-Object System.Text.UTF8Encoding $false
 [System.IO.File]::WriteAllText($path, $content, $utf8NoBom)
 ```
 
-`Get-Content` honors either mark when it reads, so the same four lines repair a UTF-8 file and a UTF-16 one.
-
 ### Did the host really restart?
 
-A host reads its configuration at startup. Closing the window is not quitting. On Windows in particular, a closed window can leave the process running in the system tray, and launching the host again then brings back that surviving instance, which has not re-read its configuration. Nothing in the interface says this is what happened.
+A closed window can leave the host running. When you open it again, you may get the same process back, still with the old configuration, and nothing on the screen tells you.
 
-Check the task manager for processes that should not be there, and if in doubt end the desktop host's own. The process is named `claude`, and so is the command-line tool Claude Code, so match the desktop application by its install path rather than by name alone:
+> **Tip.** Take care when you end processes by name. On Windows, the desktop application and the command-line tool Claude Code are both called `claude`. That is why the command below asks for the folder as well, so that it does not end somebody's coding session.
+
+Look for leftover processes in the task manager, or end the desktop application with a command:
 
 ```powershell
-Get-Process claude -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "*AnthropicClaude*" } | Stop-Process -Force
+Get-Process claude -ErrorAction SilentlyContinue | Where-Object { $_.Path -match "AnthropicClaude|WindowsApps\\Claude_" } | Stop-Process -Force
 ```
 
 ```bash
@@ -616,13 +765,49 @@ Get-Process claude -ErrorAction SilentlyContinue | Where-Object { $_.Path -like 
 pkill -9 Claude
 ```
 
-Then start the host again from scratch.
+`AnthropicClaude` is the folder of older installations, and `WindowsApps\Claude_...` is that of the newer Windows package.
 
-### Does anything in the server write to standard output?
+### Does standard output carry nothing but protocol?
 
-The rule from [post 04](mcp-004), restated because this is where it bites: **under stdio, never write to standard output.** Not `print()`, not a stray debugger call, not a library's banner. Standard output is where JSON-RPC frames live, and anything else on it is a parse failure.
+The rule from Section 3 again: under stdio, standard output is for the protocol. That rules out `print()`, a debugger's prompt, and a library's banner.
 
-[`stray_print.py`](codebox) builds the smallest server that breaks the rule in two places, a flushed `print()` inside the tool and one at import time, before `mcp.run()` starts the transport, and drives each with the SDK's own stdio client:
+How much harm does one do? While it serves, this SDK points everybody else's writes at standard error, as [post 04](mcp-004) shows. So a flushed `print()` inside a tool is caught. One at the top of the file, before `mcp.run()`, goes straight to the client. [`stray_print.py`](codebox) runs a server of each kind. For the `print()` inside the tool:
+
+```
+what the client logged:
+    (nothing)
+what the server wrote to stderr:
+    about to answer
+```
+
+And for the one at the top of the file, again without the link at the end:
+
+```
+what the client logged:
+    ERROR:mcp.client.stdio:Failed to parse JSONRPC message from server
+    pydantic_core._pydantic_core.ValidationError: 1 validation error for union[JSONRPCRequest,JSONRPCNotification,JSONRPCResponse,JSONRPCError]
+      Invalid JSON: expected ident at line 1 column 2 [type=json_invalid, input_value='noisy server starting\r', input_type=str]
+```
+
+> **Predict first.** The second client has just read a line that is not JSON. Then it calls the tool. What does it get?
+>
+> - **A.** An error, because the broken line is taken for the answer to its call.
+> - **B.** The answer, `'42'`.
+> - **C.** Nothing, because every later message is now off by one line.
+
+<details>
+<summary>Check your prediction</summary>
+
+**B.** Each message has a line of its own, and an answer is matched by its `id`. The broken line has none, so nobody is waiting for it. This client logged the failure, dropped the line, and went on.
+
+</details>
+
+Do not rely on that. Another client may give up at the first broken line, because the specification does not say how to recover.
+
+> **Watch out.** The SDK's protection has gaps. A `print()` without `flush=True` waits in Python's buffer and can reach the client when the server exits, as [post 04](mcp-004) shows. And the rule binds your server whichever library it uses. Send every message through `log.info(...)`, and you need not think about any of this.
+
+<details>
+<summary>Show the two bugs, and what the odd \r means</summary>
 
 ```python
     if where == "import":
@@ -636,130 +821,124 @@ The rule from [post 04](mcp-004), restated because this is where it bites: **und
         return "42"
 ```
 
-The `print()` inside the tool does no harm under this SDK. The client logged nothing, and the line turned up on the server's standard error instead:
+The `\r` in the client's log comes from Windows. There `print()` ends a line with two characters, a carriage return and a line feed, and the client splits at the line feed.
 
-```
-what the client logged:
-    (nothing)
-what the server wrote to stderr:
-    about to answer
-```
+</details>
 
-Once `mcp.run()` has started the stdio transport, the SDK serves the protocol from a private duplicate of standard output and points the process's own standard output at standard error, so a handler's write made while the transport serves lands on standard error. Two writes escape it. Text a handler leaves in Python's stdout buffer, a `print()` without `flush=True`, is flushed at exit, after the SDK points standard output back at the pipe, and reaches the client as one bad line after the last response; [post 04](mcp-004) prints that run. And nothing protects a `print()` that runs before `mcp.run()`, so the import-time one lands on the wire:
+### When the host gives up waiting
 
-```
-what the client logged:
-    ERROR:mcp.client.stdio:Failed to parse JSONRPC message from server
-    pydantic_core._pydantic_core.ValidationError: 1 validation error for union[JSONRPCRequest,JSONRPCNotification,JSONRPCResponse,JSONRPCError]
-      Invalid JSON: expected ident at line 1 column 2 [type=json_invalid, input_value='noisy server starting\r', input_type=str]
-```
+One symptom is not on the list. All five answers are yes, and the host says that it could not connect, or that the server took too long. Then the file was read and the process was started. Look at what happens *before* the server can answer.
 
-The `\r` is Windows: `print()` in text mode ends the line with a carriage return and a line feed, and the client split on the line feed.
-
-One honest note. That client logged the failure and kept going, and the tool call still returned `'42'` with `isError` false. How gracefully a client recovers from a garbage frame is not specified, so no server should rely on it, and the diversion is this SDK's courtesy rather than the protocol's rule: the Transports page's **MUST NOT** binds the server whichever library it is built on.
-
-The defense is the `logging.basicConfig(stream=sys.stderr, ...)` call already in [`app.py`](codebox), from section 3. Every diagnostic goes through `log.info(...)` and lands on standard error, where the host keeps it.
-
-### One symptom that is not on the tree
-
-A host that reports it could not connect to a server, or gave up waiting for it, after all five checks pass is describing the opposite of everything above: the configuration was read, the process was launched, and it did not answer in time. The server is fine and its startup is too slow.
-
-The usual cause is dependency resolution. The entry `mcp install` writes, printed in section 10, runs `uv run --frozen --with mcp[cli]==2.3.0 mcp run <file>`. The SDK's own source explains that `uv run --with` resolves that requirement in a fresh environment rather than in the project's, so the first launch can mean downloading packages while the host waits, and on a slow connection the host gives up first. The fix is the manual configuration from section 6, which runs inside the project's already-synced environment. Run `uv sync` once in the project so that nothing needs fetching at launch.
+A common cause is downloading. The entry that `mcp install` writes contains `uv run --frozen --with mcp[cli]==2.3.0`. `--with` builds a fresh environment, so the first start may have to fetch packages while the host waits. The entry from Section 6 uses the project's own environment. Run `uv sync` once in the project, and nothing needs fetching at the start.
 
 ### Reading the host's log
 
-When the tree runs out, the host has written down what happened. Claude Desktop keeps one log file per server, named after the configuration key:
+Claude Desktop writes down what happened. It keeps a general file, `mcp.log`, and one file for each server, named after its key in the configuration:
 
-| Platform | Path |
+| System | Log file |
 |---|---|
-| Windows | `%APPDATA%\Claude\logs\mcp-server-system-info.log` |
+| Windows | `%LOCALAPPDATA%\Claude\logs\mcp-server-system-info.log` |
 | macOS | `~/Library/Logs/Claude/mcp*.log` |
+| Linux | `~/.config/Claude/logs/mcp*.log` |
 
 ```powershell
-Get-Content "$env:APPDATA\Claude\logs\mcp-server-system-info.log" -Tail 30
+Get-Content "$env:LOCALAPPDATA\Claude\logs\mcp-server-system-info.log" -Tail 30
 ```
 
-That file is where the server's stderr ends up, which is the whole reason section 3 spent a paragraph on `logging.basicConfig`.
+If the file is not there, look in `%APPDATA%\Claude\logs`. In December 2026, Anthropic's help page named the first folder and the MCP documentation the second. Your server's standard error ends up in this file, which is why Section 3 made such a fuss about one line of logging.
 
 ## 9. Make it run: the project and the scripts behind this post
 
-The project is the post's code, in the [code panel](codebox). Run with no flag it serves stdio, what a desktop host spawns; with `--http` it serves Streamable HTTP on 127.0.0.1:8000. Its 22 tests pass.
+The project in the [code panel](codebox) is the finished server. Everything that this post quotes as output comes from its tests or from seven scripts beside it. They ran with `mcp==2.3.0`, `mcp-types==2.3.0`, and Python 3.12.12. Press Run on any of them: each takes a few seconds, needs no host, and stops what it started.
 
-Seven scripts under `snippets/` produce every schema, transcript and error message quoted above. Each runs with no arguments, in a few seconds, in an environment that pins `mcp[cli]==2.3.0`, `psutil` and `httpx<1`. Four of them import or start the project themselves; every one stops whatever it started before it exits, and none needs a host or any network beyond 127.0.0.1.
+- [`tool_surface.py`](codebox): what the two tools publish, and a call without its argument (Sections 4 and 5).
+- [`sdk_errors.py`](codebox): what the SDK says to the common slips (Sections 2 to 5).
+- [`stdio_by_hand.py`](codebox): five requests, written by hand (Section 7).
+- [`http_discover.py`](codebox): the same server over HTTP (Section 7).
+- [`bom_check.py`](codebox): three encodings of one configuration file (Section 8).
+- [`stray_print.py`](codebox): one `print()` in the tool, and one before the start (Section 8). It is the client, and it starts itself again as the broken server.
+- [`mcp_install_sandbox.py`](codebox): `mcp install` on a package (Section 6). It never touches your real configuration.
 
-- [`tool_surface.py`](codebox): sections 4 and 5: tools/list, inputSchema, a missing argument.
-- [`sdk_errors.py`](codebox): sections 5 and 10: an unannotated parameter, the SDK's errors.
-- [`stdio_by_hand.py`](codebox): section 7: five requests over stdio, by hand.
-- [`http_discover.py`](codebox): section 7: raw_discover.py, HTTP 400 and 404.
-- [`bom_check.py`](codebox): section 8: a byte order mark and a strict parse.
-- [`stray_print.py`](codebox): section 8: one print() in a tool, one at import.
-- [`mcp_install_sandbox.py`](codebox): section 10: mcp install in a throwaway home.
+## Case file: the kiln that nobody could read
 
-[`stray_print.py`](codebox) is both halves of its experiment: with no argument it is the client, and it starts itself again with `--serve tool` and then `--serve import` as the broken stdio server, flags that are not meant to be run by hand. [`mcp_install_sandbox.py`](codebox) points `USERPROFILE`, `HOME` and `XDG_CONFIG_HOME` at a temporary directory, so the real Claude Desktop configuration is never touched.
+Now your telephone rings. The studio below is invented.
 
-## 10. What can go wrong?
+A pottery studio works with an assistant on the studio's Windows computer. For a year the host there has had one server, `glazes`, which looks up recipes. Now Noor has written a second one, `kiln`, which reads the temperature of the kiln. "It runs," says Noor. "I start it in the terminal, it says *Kiln server ready*, and then it waits. But the host shows only the glazes."
 
-Four mistakes stop a first server before any message is exchanged. [`sdk_errors.py`](codebox) and [`mcp_install_sandbox.py`](codebox) print each of them.
+You ask for the new entry in the configuration. Both of its paths are absolute.
 
-**Writing `@mcp.tool` without parentheses.** This is an easy mistake to make, and the SDK checks for it at import:
+> **Case question 1.** Noor goes on: "I saved the file, closed the window, and opened it again. The glazes still work. Both servers share one file, so the file must be fine." What do you answer?
+>
+> - **A.** Agreed. If the file were broken, the glazes would be gone too.
+> - **B.** The glazes' entry is fine, and the fault is in the kiln's entry.
+> - **C.** That does not follow. The host may never have read the new file.
 
-```
-@mcp.tool
-    TypeError: The @tool decorator was used incorrectly. Did you forget to call it? Use @tool() instead of @tool
-```
+<details>
+<summary>Check your answer</summary>
 
-The server exits instead of starting, and a host reports only that the process died. The same guard is on `@mcp.resource` and `@mcp.prompt`, each naming its own fix (`Use @resource('uri') instead of @resource`, `Use @prompt() instead of @prompt`).
+**C.** A closed window can leave the host running with the file that it read this morning. As long as that is possible, working glazes say nothing about the new file. A would be a good argument after a real restart. The list would send you to the file next, but Noor is sure of it. So let the host be the judge: quit it from the system tray, and start it again.
 
-**Code written for the 1.x SDK.** The module the 1.x tutorials import their server class from is gone in 2.x, and the error says what replaced it:
+</details>
 
-```
-import mcp.server.fastmcp
-    ModuleNotFoundError: No module named 'mcp.server.fastmcp'. This is mcp 2.x, where FastMCP was renamed to MCPServer (from mcp.server.mcpserver import MCPServer) and other APIs changed; see the migration guide at https://py.sdk.modelcontextprotocol.io/v2/migration/#fastmcp-renamed-to-mcpserver or pin 'mcp<2' to keep running v1 code.
-```
+Noor quits the host properly and starts it. Now *both* servers are missing. The file looks perfect in the editor, with every comma in place and every backslash doubled. Noor mentions that a short script in Windows PowerShell 5.1 put the new entry in, and that its last line writes the file with `>`.
 
-The other 1.x import, `mcp.types`, still works: in 2.x it is a compatibility namespace that mirrors the separate `mcp_types` package, and the same script prints `mcp.types.Tool is mcp_types.Tool: True`. So only the `fastmcp` import fails at once. Code written for 1.x was written against the previous protocol revision as well as the previous library, so its message shapes are out of date too, not just its imports.
+> **Case question 2.** What do you look at next?
+>
+> - **A.** The first bytes of the configuration file.
+> - **B.** The Python code of the kiln server.
+> - **C.** The full path to `uv`.
 
-**Handing transport settings to the constructor.** `host` and `port` are arguments of `run()`:
+<details>
+<summary>Check your answer</summary>
 
-```
-MCPServer("x", port=9000)
-    TypeError: MCPServer.__init__() got an unexpected keyword argument 'port'
-```
+**A.** The glazes disappeared too, and nobody touched their entry. So look for a fault that both share, and that is the file. It looks right, which leaves what an editor does not show. In this PowerShell, `>` writes UTF-16, so expect `FF FE` in front. B and C could only explain a missing kiln.
 
-**Pointing `mcp install` at a package.** `uv run mcp install path/to/server.py` takes one file, loads it as a standalone module with the file's directory on the import path, and looks for a global named `mcp`, `server`, or `app` to read the server's name from. This project is a package whose modules import each other with relative imports, so that load fails. The command catches the import failure, falls back to the file's own stem for the name, and writes the entry anyway. Pointed at `__main__.py` in a throwaway home directory, it exits successfully, prints nothing, and writes:
+</details>
 
-```
-exit code 0; terminal output: 0 characters
-server entries written: ['__main__']
-```
+The file is rewritten without the mark, and the glazes are back. The kiln is not. According to its log, this host gave up because the first message from the server was not valid JSON. Noor shows you the top of the program: `print("Kiln server ready", flush=True)`, and below it the call that starts the server.
 
-with a command that runs `mcp run` on that same file. The import error waits until the host runs it, which is the one place nobody is watching; run by hand, the `mcp run` half of that command ends with exit code 1 and this line:
+> **Case question 3.** Which repair do you suggest?
+>
+> - **A.** Move the greeting into the tool, where the SDK catches a flushed `print()`.
+> - **B.** Send the greeting through `logging`, set up for standard error.
+> - **C.** Print the greeting as a JSON string, so that the host can parse it.
 
-```
-ImportError: attempted relative import with no known parent package
-```
+<details>
+<summary>Check your answer</summary>
 
-That is not a bug in either the command or the layout; they simply want different things. `mcp install` is for single-file servers, and a package gets its configuration written by hand, as in section 6.
+**B.** The greeting is flushed before the server starts, so it is the first line that the host reads. On standard error it does no harm, and it can land in the log. A silences the symptom and leans on a courtesy of this one SDK. C gives the host valid JSON that is still not an MCP message, and the rule asks for messages.
+
+</details>
+
+<details>
+<summary>Close the case</summary>
+
+Three faults were stacked on top of each other, and each hid the next: a host that had not restarted, a mark that no editor showed, and a friendly greeting on the wrong stream. The last one was in the first thing that Noor told you. A healthy stdio server keeps standard output empty until it is asked something.
+
+</details>
 
 ## Common pitfalls
 
-1. **Putting `"uv"` rather than the absolute path to `uv` in the configuration.** A desktop host is a graphical application with no shell profile and therefore no `PATH` additions, and this fails silently: the server just never appears.
-2. **Single backslashes in a Windows path inside JSON.** `\t` is an escape sequence and `\U` is invalid JSON, so double every backslash, or use forward slashes, which Windows accepts.
-3. **Closing the host window instead of quitting the host.** The surviving process does not re-read its configuration; end it and start the host again.
-4. **Debugging with `print()`.** Under stdio, standard output is the protocol channel; the SDK diverts only flushed writes made after `mcp.run()` starts, and a buffered one still reaches the pipe at exit. Configure `logging` to `stderr` once in the first module the package imports.
-5. **Assuming a tool's schema is enforcement.** `limit: int = 25` guarantees an integer, nothing more; the bounds live in the docstring for the model and in the first line of the function body for everyone else.
+A last look at the traps, each of which you have now met:
+
+1. Writing `"uv"` or a relative folder into the host's file, because the same command worked in the terminal.
+2. Single backslashes in a Windows path, or an invisible mark at the start of the file.
+3. Closing the host's window and believing that it has restarted.
+4. Printing a greeting or a debugging line to standard output.
+5. Expecting the schema to enforce a range that stands only in the docstring.
+6. Pointing `mcp install` at a package, and trusting its exit code 0.
 
 ## Further reading
 
-- Specification, [*"Tools"*](https://modelcontextprotocol.io/specification/2026-07-28/server/tools), revision 2026-07-28. The `Tool` object, `inputSchema`, annotations as untrusted hints, and the split between a protocol error and a tool execution error.
-- Specification, [*"Transports"*](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio), revision 2026-07-28. The stdio transport, including the rule that the server must not write anything to standard output that is not a valid MCP message.
-- Specification, [*"Base protocol"*](https://modelcontextprotocol.io/specification/2026-07-28/basic), revision 2026-07-28. The required `_meta` keys, the rule that a request missing one is rejected with `-32602`, and the error codes with their HTTP statuses.
-- [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk), release 2.3.0. `MCPServer`, `@mcp.tool()`, `run()`, and the `mcp install` command.
-- Astral, [*uv documentation*](https://docs.astral.sh/uv/). `uv init --package`, `uv add`, `uv lock`, `uv sync` and `uv run --directory`.
-- Claude Desktop, [*"Getting started with local MCP servers on Claude Desktop"*](https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers-on-claude-desktop). Where the configuration file and the per-server logs live.
-- The complete project, in the [code panel](codebox), with the tests run in section 7.
+- Specification, [*"Tools"*](https://modelcontextprotocol.io/specification/2026-07-28/server/tools), revision 2026-07-28: the fields of a tool, annotations as untrusted hints, and the two kinds of error.
+- Specification, [*"stdio"*](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio), revision 2026-07-28: what may be written to which stream, and how a server is stopped.
+- Specification, [*"Base protocol"*](https://modelcontextprotocol.io/specification/2026-07-28/basic), revision 2026-07-28: the required `_meta` keys, and the error codes with their HTTP statuses.
+- [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk), release 2.3.0: `MCPServer`, `@mcp.tool()`, `run()`, and `mcp install`.
+- Astral, [*uv documentation*](https://docs.astral.sh/uv/): `uv init --package`, `uv add`, `uv lock`, `uv sync`, and `uv run --directory`.
+- Model Context Protocol, [*Connect to local MCP servers*](https://modelcontextprotocol.io/docs/develop/connect-local-servers): Claude Desktop's configuration file on three systems, and a checklist of its own.
+- Anthropic, [*"Getting started with local MCP servers on Claude Desktop"*](https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers-on-claude-desktop): where to see connected servers, and where the logs are.
 
 ## What to read next
 
-- **[Post 06 - Tools in depth: schemas, structured output, and annotations](mcp-006):** the two fields this post showed and did not explain, and why schema design decides whether a model calls a tool correctly.
-- **[Post 10 - Building your own MCP client](mcp-010):** the other end of the pipe that section 7 drove by hand, written properly.
+- **[Post 06 - Tools in depth: schemas, structured output, and annotations](mcp-006):** the two fields that this post showed and did not explain, and why the schema decides whether a model calls your tool correctly.
+- **[Post 10 - Building your own MCP client](mcp-010):** the other end of the pipe that you worked by hand in Section 7, written properly.

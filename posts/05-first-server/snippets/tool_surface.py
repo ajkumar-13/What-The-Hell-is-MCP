@@ -1,11 +1,9 @@
-"""Post 05, sections 4 and 5: the tool surface the first server publishes.
+"""What the first server publishes about its two tools.
 
-Imports the project under posts/05-first-server/snippets/project/first-server/ and connects an in-memory
-client to it, exactly as that project's tests/test_server.py does: no
-subprocess, no socket, the real protocol path. Prints the versions it ran
-against, the server's self-reported identity, the get_system_info entry of
-tools/list in its wire spelling, the inputSchema of find_process, and the
-result of calling find_process without its required argument.
+A client connects to the server inside this one process, with no pipe and no port, and asks for
+the list of tools. Look at the entry for get_system_info, and compare each field with the Python
+function: none of this JSON was written by hand. Then comes the input schema of find_process.
+The last lines show what comes back when its required argument is missing.
 """
 
 from __future__ import annotations
@@ -16,7 +14,7 @@ import sys
 from importlib.metadata import version
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
+sys.dont_write_bytecode = True  # leave no compiled files behind
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"))
 

@@ -1,0 +1,64 @@
+{
+  "standard": "2.1.0",
+  "post": "mcp-005",
+  "questions": [
+    {
+      "id": "mcp-005-q07",
+      "type": "code",
+      "track": "run",
+      "difficulty": 3,
+      "outcomes": [
+        "o3"
+      ],
+      "section": "7",
+      "est_minutes": 8,
+      "tags": [
+        "stdio",
+        "errors",
+        "json-rpc"
+      ],
+      "status": "reviewed",
+      "updated": "2026-12-23",
+      "prompt": "Write `classify(line)`. It takes one line that a server wrote to standard output. For a JSON-RPC error object it returns `\"protocol-error <code>\"`, for example `\"protocol-error -32601\"`. For a result whose `isError` is true it returns `\"tool-error\"`, and for any other result `\"ok\"`. A result without `isError` counts as `\"ok\"`. Use only the standard library.",
+      "kind": "implement",
+      "language": "python",
+      "starter": "import json\n\n\ndef classify(line):\n    \"\"\"Return 'protocol-error <code>', 'tool-error' or 'ok' for one response line.\"\"\"\n    raise NotImplementedError\n",
+      "solution": "import json\n\n\ndef classify(line):\n    \"\"\"Return 'protocol-error <code>', 'tool-error' or 'ok' for one response line.\"\"\"\n    message = json.loads(line)\n    if \"error\" in message:\n        return f\"protocol-error {message['error']['code']}\"\n    if message[\"result\"].get(\"isError\", False):\n        return \"tool-error\"\n    return \"ok\"\n",
+      "tests": "\nok_line = '{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"content\":[{\"text\":\"{}\",\"type\":\"text\"}],\"isError\":false,\"resultType\":\"complete\",\"structuredContent\":{},\"_meta\":{\"io.modelcontextprotocol/serverInfo\":{\"name\":\"system-info\",\"version\":\"\"}}}}'\nmethod_line = '{\"jsonrpc\":\"2.0\",\"id\":2,\"error\":{\"code\":-32601,\"message\":\"Method not found\",\"data\":\"tools/frobnicate\"}}'\nmeta_line = '{\"jsonrpc\":\"2.0\",\"id\":3,\"error\":{\"code\":-32602,\"message\":\"params._meta must be an object carrying the required io.modelcontextprotocol/protocolVersion and io.modelcontextprotocol/clientCapabilities envelope keys\"}}'\ntool_line = '{\"jsonrpc\":\"2.0\",\"id\":5,\"result\":{\"content\":[{\"text\":\"Unknown tool: get_sysinfo\",\"type\":\"text\"}],\"isError\":true,\"resultType\":\"complete\",\"_meta\":{\"io.modelcontextprotocol/serverInfo\":{\"name\":\"system-info\",\"version\":\"\"}}}}'\ninvalid_line = '{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{\"content\":[{\"text\":\"Error executing tool find_process: 1 validation error for find_processArguments\",\"type\":\"text\"}],\"isError\":true,\"resultType\":\"complete\"}}'\nbare_line = '{\"jsonrpc\":\"2.0\",\"id\":9,\"result\":{\"content\":[],\"resultType\":\"complete\"}}'\n\nassert classify(ok_line) == \"ok\", classify(ok_line)\nassert classify(method_line) == \"protocol-error -32601\", classify(method_line)\nassert classify(meta_line) == \"protocol-error -32602\", classify(meta_line)\nassert classify(tool_line) == \"tool-error\", classify(tool_line)\nassert classify(invalid_line) == \"tool-error\", \"decide from isError, not from the text\"\nassert classify(bare_line) == \"ok\", \"isError defaults to false when it is absent\"\nprint(\"all classify tests passed\")\n",
+      "explanation": "A JSON-RPC response carries either `error` or `result`, and never both. So the first check separates the protocol errors, and `error.code` gives the code. Inside a result, `isError` decides between a failed tool call and a success. It may be missing, and the specification then counts it as false, so the lookup needs a default. The test lines are shortened versions of the ones in Section 7.",
+      "hints": [
+        "Parse the line with `json.loads`, and look at the keys at the top level first.",
+        "Only a result can carry `isError`, and it may be missing. Give the lookup a default."
+      ]
+    },
+    {
+      "id": "mcp-005-q08",
+      "type": "code",
+      "track": "run",
+      "difficulty": 3,
+      "outcomes": [
+        "o3"
+      ],
+      "section": "7",
+      "est_minutes": 6,
+      "tags": [
+        "meta",
+        "json-rpc",
+        "debugging"
+      ],
+      "status": "reviewed",
+      "updated": "2026-12-23",
+      "prompt": "`build_request` below should produce a request that the first server accepts over stdio. But every request built with it comes back as a `-32602` error, which says that `params._meta` must be an object carrying the required envelope keys. Repair it. Keep its signature, and do not modify the `params` dictionary that the caller passes in.",
+      "kind": "fix",
+      "language": "python",
+      "starter": "PROTOCOL_VERSION = \"2026-07-28\"\n\n\ndef build_request(request_id, method, params=None):\n    \"\"\"One JSON-RPC 2.0 request for revision 2026-07-28, ready for json.dumps.\"\"\"\n    message = {\"jsonrpc\": \"2.0\", \"id\": request_id, \"method\": method, \"params\": dict(params or {})}\n    message[\"_meta\"] = {\n        \"io.modelcontextprotocol/protocolVersion\": PROTOCOL_VERSION,\n        \"io.modelcontextprotocol/clientInfo\": {\"name\": \"hand\", \"version\": \"1.0.0\"},\n        \"io.modelcontextprotocol/clientCapabilities\": {},\n    }\n    return message\n",
+      "solution": "PROTOCOL_VERSION = \"2026-07-28\"\n\n\ndef build_request(request_id, method, params=None):\n    \"\"\"One JSON-RPC 2.0 request for revision 2026-07-28, ready for json.dumps.\"\"\"\n    body = dict(params or {})\n    body[\"_meta\"] = {\n        \"io.modelcontextprotocol/protocolVersion\": PROTOCOL_VERSION,\n        \"io.modelcontextprotocol/clientInfo\": {\"name\": \"hand\", \"version\": \"1.0.0\"},\n        \"io.modelcontextprotocol/clientCapabilities\": {},\n    }\n    return {\"jsonrpc\": \"2.0\", \"id\": request_id, \"method\": method, \"params\": body}\n",
+      "tests": "\nimport json\n\ncaller_params = {\"name\": \"get_system_info\", \"arguments\": {}}\nmsg = build_request(1, \"tools/call\", caller_params)\n\nassert set(msg) == {\"jsonrpc\", \"id\", \"method\", \"params\"}, f\"top-level keys are {sorted(msg)}\"\nassert msg[\"jsonrpc\"] == \"2.0\" and msg[\"id\"] == 1 and msg[\"method\"] == \"tools/call\"\nmeta = msg[\"params\"][\"_meta\"]\nassert meta[\"io.modelcontextprotocol/protocolVersion\"] == \"2026-07-28\"\nassert meta[\"io.modelcontextprotocol/clientCapabilities\"] == {}, \"the empty capabilities object must still be sent\"\nassert msg[\"params\"][\"name\"] == \"get_system_info\" and msg[\"params\"][\"arguments\"] == {}\nassert caller_params == {\"name\": \"get_system_info\", \"arguments\": {}}, \"the caller's params dict was modified\"\n\nlisting = build_request(2, \"tools/list\")\nassert set(listing[\"params\"]) == {\"_meta\"}\nassert \"\\n\" not in json.dumps(listing), \"one request must fit on one line\"\nprint(\"all build_request tests passed\")\n",
+      "explanation": "The keys belong in `params._meta`, and the starter puts them at the top level of the message. A JSON-RPC 2.0 request has only `jsonrpc`, `id`, `method`, and `params`, and the server looks inside `params`. The solution copies the caller's params and adds `_meta` to the copy. It keeps `clientCapabilities` although the object is empty, because the specification requires the key. `clientInfo` is a SHOULD, so a solution without it also works, and keeping it is better practice.",
+      "hints": [
+        "Compare the path in the error message, `params._meta`, with the place where the starter puts `_meta`.",
+        "Build the params dictionary first, as a copy, and then put it into the message."
+      ]
+    }
+  ]
+}

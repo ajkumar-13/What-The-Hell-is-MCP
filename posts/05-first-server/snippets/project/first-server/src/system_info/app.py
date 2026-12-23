@@ -14,12 +14,10 @@ from mcp.server.mcpserver import MCPServer
 
 from .request_state import request_state_security
 
-# Under the stdio transport, stdout IS the protocol channel. Anything printed
-# there before the server starts is parsed as a JSON-RPC frame, and a stray
-# print() at import time breaks the connection in a way that is hard to
-# diagnose (once mcp.run() is serving, the SDK diverts flushed prints to stderr,
-# but a buffered one still reaches the pipe when the process exits).
-# Logging goes to stderr, which a host may capture into a log.
+# Under the stdio transport, standard output carries the protocol, and nothing
+# else may be written there. So every log line goes to standard error, which a
+# host may keep in a log file. Set this up before any other module has a chance
+# to write something.
 logging.basicConfig(
     stream=sys.stderr,
     level=logging.INFO,

@@ -18,38 +18,38 @@
         "logging"
       ],
       "status": "reviewed",
-      "updated": "2026-10-08",
-      "prompt": "A server runs under the stdio transport, and its author wants a line of diagnostic text for every tool call. Where should that line be written?",
+      "updated": "2026-12-23",
+      "prompt": "Your server talks to its host over stdio. You want it to write one line of diagnostic text for every tool call. Where should that line go?",
       "select": "single",
       "options": [
         {
           "key": "a",
-          "text": "To standard output, prefixed with a marker such as `LOG:` so that the host knows to skip the line.",
+          "text": "To standard output, with a marker such as `LOG:` in front, so that the host knows to skip the line.",
           "correct": false,
-          "feedback": "Standard output is the protocol channel, and the host parses every line on it as a JSON-RPC message. A prefix does not make a line valid JSON-RPC, so it is still a parse failure."
+          "feedback": "The host reads every line on standard output as a JSON-RPC message. A marker does not turn the line into one, so it is still a broken message."
         },
         {
           "key": "b",
           "text": "To standard error, for example through `logging` configured with `stream=sys.stderr`.",
           "correct": true,
-          "feedback": "Standard error is outside the protocol: the specification lets a stdio server write log strings there, and a host may capture them, for example into a log file."
+          "feedback": "Standard error is outside the protocol. The specification lets a stdio server write log lines there, and a host may keep them in a file."
         },
         {
           "key": "c",
           "text": "To standard output, but only after the response line for that call has been written.",
           "correct": false,
-          "feedback": "Order does not help. Any later line on standard output is read as the next message, and a line that is not a JSON-RPC message breaks the rule that the server writes nothing else there."
+          "feedback": "The order does not help. The next line on standard output is read as the next message, whenever it comes."
         },
         {
           "key": "d",
-          "text": "Nowhere: a stdio server cannot produce diagnostics without breaking the protocol.",
+          "text": "Nowhere, because a stdio server cannot log anything without breaking the protocol.",
           "correct": false,
-          "feedback": "It can. The protocol owns standard output only; standard error is free for logging, which is exactly why the project configures logging there."
+          "feedback": "It can. The protocol owns standard output only. Standard error is free, and that is where the project sends its log."
         }
       ],
-      "explanation": "Under stdio the server's standard output carries JSON-RPC frames and nothing else; the specification's Transports page says it MUST NOT write anything there that is not a valid MCP message, and allows log strings on standard error. That is why `app.py` calls `logging.basicConfig(stream=sys.stderr, ...)` before anything else happens.",
+      "explanation": "Under stdio, standard output carries JSON-RPC messages and nothing else. The specification says that the server MUST NOT write anything there that is not a valid MCP message, and it allows log lines on standard error. That is why `app.py` calls `logging.basicConfig(stream=sys.stderr, ...)` before it creates the server.",
       "hints": [
-        "Ask which of the three streams the host parses as protocol."
+        "There are three streams. Which of them does the host read as protocol?"
       ]
     },
     {
@@ -67,39 +67,39 @@
         "signature"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "A tool is registered as `@mcp.tool()` on `def search(query: str, max_results: int = 10, exact: bool = False) -> str`. Which `required` list does the SDK publish in its `inputSchema`?",
+      "updated": "2026-12-23",
+      "prompt": "You register this function with `@mcp.tool()`: `def search(query: str, max_results: int = 10, exact: bool = False) -> str`. Which `required` list does the SDK publish in its `inputSchema`?",
       "select": "single",
       "options": [
         {
           "key": "a",
           "text": "`[\"query\", \"max_results\", \"exact\"]`",
           "correct": false,
-          "feedback": "Every parameter becomes a property, but only the ones without a default are required. `max_results` and `exact` have defaults, so they are optional."
+          "feedback": "Every parameter becomes a property, but only those without a default are required. `max_results` and `exact` have defaults."
         },
         {
           "key": "b",
           "text": "`[\"query\"]`",
           "correct": true,
-          "feedback": "`query` is the only parameter with no default, so it is the only name in `required`; the other two carry `default` keywords instead."
+          "feedback": "`query` is the only parameter without a default, so it is the only name in the list. The other two carry a `default` keyword instead."
         },
         {
           "key": "c",
-          "text": "`[]`, because `inputSchema` only describes types and never marks a property as required",
+          "text": "`[]`, because a schema describes types and does not say what is required",
           "correct": false,
-          "feedback": "The generated schema does mark required properties: `find_process` publishes `\"required\": [\"name\"]` for its one parameter without a default."
+          "feedback": "The generated schema does say it. `find_process` publishes `\"required\": [\"name\"]` for its one parameter without a default."
         },
         {
           "key": "d",
           "text": "`[\"max_results\", \"exact\"]`",
           "correct": false,
-          "feedback": "This inverts the rule. A default makes a parameter optional; it is the parameter without a default that must be supplied."
+          "feedback": "This turns the rule around. A default makes a parameter optional."
         }
       ],
-      "explanation": "The SDK turns each parameter into a property and lists in `required` exactly the parameters that have no default. Here that is `query` alone; `max_results` and `exact` appear with `\"default\": 10` and `\"default\": false`. Run against `mcp==2.3.0`, the SDK publishes `[\"query\"]`.",
+      "explanation": "Each parameter becomes a property, and `required` lists exactly the parameters without a default. Here that is only `query`. The other two appear with `\"default\": 10` and `\"default\": false`. We checked this with `mcp==2.3.0`, which publishes `[\"query\"]`.",
       "hints": [
-        "Look for the parameters that have no `=` after them.",
-        "A default produces a `default` keyword in the schema and keeps the name out of `required`."
+        "Look for the parameters without a `=`.",
+        "A default becomes a `default` keyword in the schema, and the name stays out of `required`."
       ]
     },
     {
@@ -110,24 +110,24 @@
       "outcomes": [
         "o2"
       ],
-      "section": "10",
+      "section": "4",
       "est_minutes": 2,
       "tags": [
         "decorator",
         "sdk-errors"
       ],
       "status": "reviewed",
-      "updated": "2026-10-08",
-      "prompt": "A module registers a function with `@mcp.tool` written without parentheses. In one or two sentences: what happens when the server's package is imported, and what is the fix?",
+      "updated": "2026-12-23",
+      "prompt": "Somebody registers a function with `@mcp.tool`, without parentheses. In one or two sentences: what happens when the server's package is imported, and how do you repair it?",
       "answer": {
-        "model": "The import raises a `TypeError` saying the decorator was used incorrectly, so the server exits instead of starting; the fix is to call the decorator, `@mcp.tool()`.",
+        "model": "The import raises a `TypeError` that says the decorator was used incorrectly, so the server stops before it starts. The repair is to call the decorator: `@mcp.tool()`.",
         "accept": [
           "^(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|might|not sure|unsure|i think|i guess)\\b)(?![\\s\\S]*\\b(?:no|not|never|without|n't)\\s+(?:a\\s+|an\\s+|any\\s+)?(?:typeerror|error|exception|raise|crash|fail)\\w*)(?![\\s\\S]*\\b(?:silently|works fine|is ignored|nothing happens|no effect)\\b)(?=[\\s\\S]*(?:typeerror|type error|raises?\\b|raised|throws?\\b|thrown|an? (?:\\w+ )?error|exception|crash|fails?\\b|refuses? to (?:start|import|load)|exits?\\b))(?=[\\s\\S]*(?:@?(?:mcp\\.)?tool\\(\\s*\\)|(?:add|adding|use|using|with|need|needs|call|calling|put|putting|include|including|write|writing|append|appending|missing)\\b[^.;]{0,40}(?:parenthes|brackets|\\(\\s*\\))|call(?:ing)? (?:the|it|that) decorator|(?:decorator|it) (?:must|has to|needs to) be called))[\\s\\S]{12,}$"
         ]
       },
-      "explanation": "The SDK checks for this mistake: `@mcp.tool` without parentheses raises `TypeError: The @tool decorator was used incorrectly. Did you forget to call it? Use @tool() instead of @tool` at import, so the process dies before it serves anything. Calling the decorator, `@mcp.tool()`, is the fix; `@mcp.resource` and `@mcp.prompt` have the same guard.",
+      "explanation": "The SDK looks for this mistake. At import it raises `TypeError: The @tool decorator was used incorrectly. Did you forget to call it? Use @tool() instead of @tool`, so the process ends before it serves anything. `@mcp.resource` and `@mcp.prompt` have the same check.",
       "hints": [
-        "The decorator is a function that returns the real decorator; ask what applying the outer function directly does."
+        "`mcp.tool` is a function that returns the real decorator. What does it receive if you leave out the parentheses?"
       ]
     },
     {
@@ -145,18 +145,18 @@
         "required"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "A tool is registered with `@mcp.tool()` on `def book(city: str, nights: int, guests: int = 2, breakfast: bool = False, note=None) -> str`. How many names does the SDK put in the `required` list of the published `inputSchema`?",
+      "updated": "2026-12-23",
+      "prompt": "You register this function with `@mcp.tool()`: `def book(city: str, nights: int, guests: int = 2, breakfast: bool = False, note=None) -> str`. How many names does the SDK put into the `required` list of the published `inputSchema`?",
       "answer": {
         "value": 2,
         "tolerance": 0,
         "unit": ""
       },
       "precision_note": "Closed form: required = parameters without a default, here city and nights. Confirmed against mcp==2.3.0, which publishes required [\"city\", \"nights\"] and gives the unannotated note a string type with default null.",
-      "explanation": "Only parameters without a default are required, so `city` and `nights` are listed and the count is 2. `guests` and `breakfast` carry defaults. `note` has no type hint, which makes the SDK publish it as a string, but it also has a default, so it stays optional.",
+      "explanation": "Only parameters without a default are required, so the list holds `city` and `nights`. `guests` and `breakfast` have defaults. `note` has no type hint, so the SDK publishes it as a string, but it has a default and stays optional.",
       "hints": [
-        "Required-ness comes from defaults, not from type hints.",
-        "Count the parameters with no `=` after them."
+        "The default decides what is required. The type hint does not.",
+        "Count the parameters without a `=`."
       ]
     },
     {
@@ -174,8 +174,8 @@
         "server-info"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "In the hand-driven stdio exchange, the first request's `params._meta` carried three keys under the `io.modelcontextprotocol/` prefix, and the result that came back carried a `_meta` of its own. Give two counts: how many of the request's three keys the revision 2026-07-28 specification requires on every client request, and how many keys under that prefix the result's `_meta` carried.",
+      "updated": "2026-12-23",
+      "prompt": "Section 7 sends one request by hand. Its `params._meta` carries three keys that begin with `io.modelcontextprotocol/`, and the answer has a `_meta` of its own. Give two counts. How many of the request's three keys does the specification (revision 2026-07-28) require on every client request? And how many keys with that beginning does the answer's `_meta` carry?",
       "answer": {
         "parts": [
           {
@@ -193,10 +193,10 @@
         ]
       },
       "precision_note": "Specification: protocolVersion and clientCapabilities are required, clientInfo is SHOULD (Base protocol page). Result: the first response snippets/stdio_by_hand.py prints ends with a _meta holding io.modelcontextprotocol/serverInfo and nothing else.",
-      "explanation": "The specification requires `io.modelcontextprotocol/protocolVersion` and `io.modelcontextprotocol/clientCapabilities` and says a client SHOULD send `io.modelcontextprotocol/clientInfo`, so the first count is 2; the same script's request with only those two keys is accepted. The result's `_meta` carries one key, `io.modelcontextprotocol/serverInfo`, with the server's name and an empty version, the entry the Base protocol page says a server SHOULD put in every result.",
+      "explanation": "The specification requires `io.modelcontextprotocol/protocolVersion` and `io.modelcontextprotocol/clientCapabilities`. It says that a client SHOULD send `io.modelcontextprotocol/clientInfo`, so the first count is 2. The same script also sends a request with only those two keys, and it is accepted. The answer's `_meta` carries one key, `io.modelcontextprotocol/serverInfo`, with the server's name and an empty version. A server SHOULD put it into every result.",
       "hints": [
-        "Separate MUST from SHOULD in the specification's list of request keys.",
-        "Then read the `_meta` object at the very end of the first response line."
+        "Separate MUST from SHOULD in the list of request keys.",
+        "Then read the `_meta` object at the very end of the answer."
       ]
     },
     {
@@ -214,13 +214,13 @@
         "errors"
       ],
       "status": "reviewed",
-      "updated": "2026-12-21",
-      "prompt": "`stdio_by_hand.py` writes the five requests below to the first server, one per line, and reads one response line for each. How many of the five responses are JSON-RPC error objects, that is, carry a top-level `error` member rather than a `result`?",
+      "updated": "2026-12-23",
+      "prompt": "`stdio_by_hand.py` sends the five requests below to the first server and reads one line back for each. How many of the five answers are JSON-RPC error objects? Such an answer has a member called `error` at the top level, and no `result`.",
       "stimulus": {
         "kind": "code",
         "language": "text",
         "content": "1. tools/call get_system_info, arguments {}, all three _meta keys\n2. tools/frobnicate, all three _meta keys\n3. tools/list with params {}\n4. tools/list whose _meta has protocolVersion and clientCapabilities only\n5. tools/call get_sysinfo (a misspelled tool name), all three _meta keys",
-        "caption": "The five requests, in the order the script sends them."
+        "caption": "The five requests, in the order in which the script sends them."
       },
       "answer": {
         "value": 2,
@@ -228,68 +228,10 @@
         "unit": "responses"
       },
       "precision_note": "From the output of snippets/stdio_by_hand.py against mcp==2.3.0: requests 2 and 3 return error objects (-32601, -32602); requests 1, 4 and 5 return results, the fifth with isError true.",
-      "explanation": "The unknown method gets `-32601`, and the request with no `_meta` at all gets `-32602`: two error objects. The request whose `_meta` has both required keys and no `clientInfo` is accepted, because `clientInfo` is only a SHOULD, and the misspelled tool name comes back as a result whose `isError` is true rather than as the `-32602` error the specification's Tools page prints. With the successful call, that makes three results.",
+      "explanation": "Two. The unknown method gets `-32601`, and the request without any `_meta` gets `-32602`. The request without `clientInfo` is accepted, because that key is only a SHOULD. The misspelled tool name comes back as a result with `isError: true`, although the specification's Tools page shows a `-32602` error for this case. Together with the successful call, that makes three results.",
       "hints": [
-        "Sort the five into protocol failures and tool-level outcomes.",
-        "For the fourth request, ask which of the `_meta` keys the specification marks MUST; for the fifth, recall how the SDK answers an unknown tool name, as opposed to an unknown method."
-      ]
-    },
-    {
-      "id": "mcp-005-q07",
-      "type": "code",
-      "track": "run",
-      "difficulty": 3,
-      "outcomes": [
-        "o3"
-      ],
-      "section": "7",
-      "est_minutes": 8,
-      "tags": [
-        "stdio",
-        "errors",
-        "json-rpc"
-      ],
-      "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "Write `classify(line)`, which takes one line a server wrote to standard output and returns `\"protocol-error <code>\"` for a JSON-RPC error object (for example `\"protocol-error -32601\"`), `\"tool-error\"` for a result whose `isError` is true, and `\"ok\"` for any other result. A result that omits `isError` counts as `\"ok\"`. Use only the standard library.",
-      "kind": "implement",
-      "language": "python",
-      "starter": "import json\n\n\ndef classify(line):\n    \"\"\"Return 'protocol-error <code>', 'tool-error' or 'ok' for one response line.\"\"\"\n    raise NotImplementedError\n",
-      "solution": "import json\n\n\ndef classify(line):\n    \"\"\"Return 'protocol-error <code>', 'tool-error' or 'ok' for one response line.\"\"\"\n    message = json.loads(line)\n    if \"error\" in message:\n        return f\"protocol-error {message['error']['code']}\"\n    if message[\"result\"].get(\"isError\", False):\n        return \"tool-error\"\n    return \"ok\"\n",
-      "tests": "\nok_line = '{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"content\":[{\"text\":\"{}\",\"type\":\"text\"}],\"isError\":false,\"resultType\":\"complete\",\"structuredContent\":{},\"_meta\":{\"io.modelcontextprotocol/serverInfo\":{\"name\":\"system-info\",\"version\":\"\"}}}}'\nmethod_line = '{\"jsonrpc\":\"2.0\",\"id\":2,\"error\":{\"code\":-32601,\"message\":\"Method not found\",\"data\":\"tools/frobnicate\"}}'\nmeta_line = '{\"jsonrpc\":\"2.0\",\"id\":3,\"error\":{\"code\":-32602,\"message\":\"params._meta must be an object carrying the required io.modelcontextprotocol/protocolVersion and io.modelcontextprotocol/clientCapabilities envelope keys\"}}'\ntool_line = '{\"jsonrpc\":\"2.0\",\"id\":5,\"result\":{\"content\":[{\"text\":\"Unknown tool: get_sysinfo\",\"type\":\"text\"}],\"isError\":true,\"resultType\":\"complete\",\"_meta\":{\"io.modelcontextprotocol/serverInfo\":{\"name\":\"system-info\",\"version\":\"\"}}}}'\ninvalid_line = '{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{\"content\":[{\"text\":\"Error executing tool find_process: 1 validation error for find_processArguments\",\"type\":\"text\"}],\"isError\":true,\"resultType\":\"complete\"}}'\nbare_line = '{\"jsonrpc\":\"2.0\",\"id\":9,\"result\":{\"content\":[],\"resultType\":\"complete\"}}'\n\nassert classify(ok_line) == \"ok\", classify(ok_line)\nassert classify(method_line) == \"protocol-error -32601\", classify(method_line)\nassert classify(meta_line) == \"protocol-error -32602\", classify(meta_line)\nassert classify(tool_line) == \"tool-error\", classify(tool_line)\nassert classify(invalid_line) == \"tool-error\", \"decide from isError, not from the text\"\nassert classify(bare_line) == \"ok\", \"isError defaults to false when it is absent\"\nprint(\"all classify tests passed\")\n",
-      "explanation": "A JSON-RPC response carries either `error` or `result`, never both, so the first test separates protocol errors from everything else, and the code comes from `error.code`. Inside a result, `isError` decides between a tool execution error and success, and the specification says it defaults to false when absent, which is why the lookup needs a default rather than a bare index. The test lines follow the ones the post's stdio run printed, shortened, with the quotes inside the `-32602` message left out.",
-      "hints": [
-        "Parse the line with `json.loads` and look at the top-level keys first.",
-        "Only a result can carry `isError`, and it may be missing; give the lookup a default."
-      ]
-    },
-    {
-      "id": "mcp-005-q08",
-      "type": "code",
-      "track": "run",
-      "difficulty": 3,
-      "outcomes": [
-        "o3"
-      ],
-      "section": "7",
-      "est_minutes": 6,
-      "tags": [
-        "meta",
-        "json-rpc",
-        "debugging"
-      ],
-      "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "The `build_request` below is meant to produce a request the first server accepts over stdio, but every request built with it comes back as a `-32602` error saying `params._meta` must be an object carrying the required envelope keys. Fix it without changing its signature, and without modifying the `params` dictionary the caller passes in.",
-      "kind": "fix",
-      "language": "python",
-      "starter": "PROTOCOL_VERSION = \"2026-07-28\"\n\n\ndef build_request(request_id, method, params=None):\n    \"\"\"One JSON-RPC 2.0 request for revision 2026-07-28, ready for json.dumps.\"\"\"\n    message = {\"jsonrpc\": \"2.0\", \"id\": request_id, \"method\": method, \"params\": dict(params or {})}\n    message[\"_meta\"] = {\n        \"io.modelcontextprotocol/protocolVersion\": PROTOCOL_VERSION,\n        \"io.modelcontextprotocol/clientInfo\": {\"name\": \"hand\", \"version\": \"1.0.0\"},\n        \"io.modelcontextprotocol/clientCapabilities\": {},\n    }\n    return message\n",
-      "solution": "PROTOCOL_VERSION = \"2026-07-28\"\n\n\ndef build_request(request_id, method, params=None):\n    \"\"\"One JSON-RPC 2.0 request for revision 2026-07-28, ready for json.dumps.\"\"\"\n    body = dict(params or {})\n    body[\"_meta\"] = {\n        \"io.modelcontextprotocol/protocolVersion\": PROTOCOL_VERSION,\n        \"io.modelcontextprotocol/clientInfo\": {\"name\": \"hand\", \"version\": \"1.0.0\"},\n        \"io.modelcontextprotocol/clientCapabilities\": {},\n    }\n    return {\"jsonrpc\": \"2.0\", \"id\": request_id, \"method\": method, \"params\": body}\n",
-      "tests": "\nimport json\n\ncaller_params = {\"name\": \"get_system_info\", \"arguments\": {}}\nmsg = build_request(1, \"tools/call\", caller_params)\n\nassert set(msg) == {\"jsonrpc\", \"id\", \"method\", \"params\"}, f\"top-level keys are {sorted(msg)}\"\nassert msg[\"jsonrpc\"] == \"2.0\" and msg[\"id\"] == 1 and msg[\"method\"] == \"tools/call\"\nmeta = msg[\"params\"][\"_meta\"]\nassert meta[\"io.modelcontextprotocol/protocolVersion\"] == \"2026-07-28\"\nassert meta[\"io.modelcontextprotocol/clientCapabilities\"] == {}, \"the empty capabilities object must still be sent\"\nassert msg[\"params\"][\"name\"] == \"get_system_info\" and msg[\"params\"][\"arguments\"] == {}\nassert caller_params == {\"name\": \"get_system_info\", \"arguments\": {}}, \"the caller's params dict was modified\"\n\nlisting = build_request(2, \"tools/list\")\nassert set(listing[\"params\"]) == {\"_meta\"}\nassert \"\\n\" not in json.dumps(listing), \"one request must fit on one line\"\nprint(\"all build_request tests passed\")\n",
-      "explanation": "The reserved keys live in `params._meta`, not at the top level of the message: a JSON-RPC 2.0 request has exactly `jsonrpc`, `id`, `method` and `params`, and the server looks for the envelope inside `params`. The fix copies the caller's params, adds `_meta` to the copy, and keeps `clientCapabilities` even though it is empty, because the specification requires the key and an empty object means no optional capabilities. `clientInfo` is a SHOULD, so the fix may keep it or drop it; keeping it is better practice.",
-      "hints": [
-        "Compare the error message's path, `params._meta`, with where the starter puts `_meta`.",
-        "Build the params dictionary first, as a copy, then put it in the message."
+        "Sort the five into failures of the protocol and failures inside a tool call.",
+        "For the fourth request, ask which `_meta` keys are a MUST. For the fifth, remember that an unknown tool is not the same as an unknown method."
       ]
     },
     {
@@ -306,8 +248,8 @@
         "troubleshooting"
       ],
       "status": "reviewed",
-      "updated": "2026-10-08",
-      "prompt": "A server does not appear in a desktop host. Put these checks in the order the post's troubleshooting tree uses, each one ruling out a whole class of cause before the next.",
+      "updated": "2026-12-23",
+      "prompt": "Your server does not appear in a desktop host. Put these five questions into the order of the post's list, so that each one rules out a kind of cause before the next.",
       "items": [
         {
           "key": "a",
@@ -315,11 +257,11 @@
         },
         {
           "key": "b",
-          "text": "Does the server run standalone in a terminal and wait for input?"
+          "text": "Does the server run on its own in a terminal, and wait for input?"
         },
         {
           "key": "c",
-          "text": "Does anything in the server write to standard output?"
+          "text": "Does standard output carry nothing but protocol?"
         },
         {
           "key": "d",
@@ -338,10 +280,10 @@
         "c"
       ],
       "partial_credit": true,
-      "explanation": "First prove the server starts at all, since a traceback makes every later check moot. Then check what the host is told to run (an absolute command), then whether the host can read the file at all (valid JSON, no BOM), then whether the host has re-read it (a real restart). Only a server that starts, is found and is loaded can corrupt its own channel, so the stdout check comes last; past it, the host's log takes over.",
+      "explanation": "First show that the server starts at all, because a traceback makes every later question pointless. Then check what the host is told to run, and after that whether it can read the file. Then ask whether it has read the file again. Only a server that has been found and started can disturb its own channel, so standard output comes last. After that, the host's log takes over.",
       "hints": [
-        "Start with the check that needs no host at all.",
-        "Each check only makes sense once the ones before it pass: what the running server writes matters only after the host has found, read and re-read its configuration."
+        "Begin with the question that needs no host at all.",
+        "What a running server writes matters only after the host has read its file and started it."
       ]
     },
     {
@@ -359,8 +301,8 @@
         "symptoms"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "Match each symptom to its most likely cause.",
+      "updated": "2026-12-23",
+      "prompt": "Match each symptom to its most likely cause. Two of the causes are left over.",
       "left": [
         {
           "key": "a",
@@ -368,25 +310,25 @@
         },
         {
           "key": "b",
-          "text": "After the file was saved with `Set-Content -Encoding UTF8` in Windows PowerShell 5.1, no server loads at all, not only this one."
+          "text": "You saved the file with `Set-Content -Encoding UTF8` in Windows PowerShell 5.1. Since then no server loads at all."
         },
         {
           "key": "c",
-          "text": "The configuration was edited and the window closed and reopened, but nothing changed."
+          "text": "You edited the configuration, closed the window, and opened it again, but nothing has changed."
         },
         {
           "key": "d",
-          "text": "The client logs `Failed to parse JSONRPC message from server`, and the input it quotes is the server's startup banner."
+          "text": "The client logs `Failed to parse JSONRPC message from server`, and the text it quotes is the server's greeting."
         },
         {
           "key": "e",
-          "text": "All five checks pass, and the host reports it gave up waiting for the server to answer."
+          "text": "All five checks pass, and the host says that it gave up waiting for the server."
         }
       ],
       "right": [
         {
           "key": "a",
-          "text": "The host process was never quit, so it never re-read its configuration."
+          "text": "The host was never quit, so it has not read its configuration again."
         },
         {
           "key": "b",
@@ -394,15 +336,15 @@
         },
         {
           "key": "c",
-          "text": "A graphical host does not inherit the shell's `PATH`."
+          "text": "A graphical host may not have the `PATH` of your terminal."
         },
         {
           "key": "d",
-          "text": "A `print()` that runs at import time, before `mcp.run()` starts the stdio transport."
+          "text": "A `print()` that runs at import, before `mcp.run()` starts the stdio transport."
         },
         {
           "key": "e",
-          "text": "A `uv run --with ...` command resolving packages in a fresh environment at launch."
+          "text": "A `uv run --with ...` command that downloads packages into a fresh environment at the start."
         },
         {
           "key": "f",
@@ -410,7 +352,7 @@
         },
         {
           "key": "g",
-          "text": "A `print()` inside a tool handler, which the SDK points at standard error."
+          "text": "A flushed `print()` inside a tool, which the SDK sends to standard error."
         }
       ],
       "answer": {
@@ -420,10 +362,10 @@
         "d": "d",
         "e": "e"
       },
-      "explanation": "A bare `uv` fails because the host's environment lacks the shell profile's `PATH`. A file-wide failure after a PowerShell 5.1 save is the BOM it writes with `-Encoding UTF8`. An unchanged host after closing the window is a surviving process. A parse failure that quotes a startup banner is non-protocol text written to standard output before the transport started. A timeout after every check passes is slow startup, for example `uv run --with` fetching packages. Two causes match nothing: the missing parentheses would fail check one, since the server would not start standalone, and a `print()` inside a tool handler never reaches the wire under this SDK, which serves the protocol from a private duplicate of standard output once `mcp.run()` starts.",
+      "explanation": "A bare `uv` fails when the host's `PATH` lacks the folder that your terminal knows. If every server is gone after a save in PowerShell 5.1, suspect the mark that `-Encoding UTF8` writes. If nothing has changed, the old process is probably still running. A greeting in a parse error was printed before the transport started. And a server that is too slow may be downloading packages. Two causes are left over. Without the parentheses, the server would not even run alone, so the first check would fail. A flushed `print()` inside a tool does not reach the client under this SDK.",
       "hints": [
-        "Ask which symptoms affect every server and which affect only this one.",
-        "The decorator mistake is caught before the host is involved at all, and timing matters for a stray `print()`: before or after the transport starts."
+        "Which symptoms concern every server, and which only this one?",
+        "For a stray `print()`, ask when it runs: before or after the transport starts."
       ]
     },
     {
@@ -441,39 +383,39 @@
         "sdk-divergence"
       ],
       "status": "reviewed",
-      "updated": "2026-12-21",
-      "prompt": "Over stdio, a client sends `tools/call` for a tool named `get_sysinfo`, which the server does not have, with complete `_meta`. Which describes what `mcp==2.3.0` writes back?",
+      "updated": "2026-12-23",
+      "prompt": "Over stdio, a client sends `tools/call` for a tool called `get_sysinfo`. The server has no such tool, and the `_meta` is complete. What does `mcp==2.3.0` write back?",
       "select": "single",
       "options": [
         {
           "key": "a",
-          "text": "A JSON-RPC error with code `-32601`, because the server has no such method.",
+          "text": "A JSON-RPC error with the code `-32601`, because the server has no such method.",
           "correct": false,
-          "feedback": "The method is `tools/call`, which the server implements. `-32601` is what the unknown method `tools/frobnicate` got; the tool name is a parameter."
+          "feedback": "The method is `tools/call`, and the server has it. `-32601` is what the unknown method `tools/frobnicate` got. The tool's name is only a parameter."
         },
         {
           "key": "b",
-          "text": "A JSON-RPC error with code `-32602`, as the specification's Tools page prints for an unknown tool.",
+          "text": "A JSON-RPC error with the code `-32602`, as on the specification's Tools page.",
           "correct": false,
-          "feedback": "That is what the specification describes, and it is not what the SDK at release 2.3.0 sends. The post's stdio run shows the divergence."
+          "feedback": "That is what the specification describes, and SDK 2.3.0 does something else. The run in Section 7 shows the difference."
         },
         {
           "key": "c",
-          "text": "A successful result with `isError: true` and the text `Unknown tool: get_sysinfo`.",
+          "text": "A result with `isError: true` and the text `Unknown tool: get_sysinfo`.",
           "correct": true,
-          "feedback": "The SDK reports the unknown tool inside a result, as it does for arguments that fail validation, so a model can read it and retry."
+          "feedback": "The SDK reports the unknown tool inside a result, as it does for arguments that fail validation. So a model can read it and try again."
         },
         {
           "key": "d",
-          "text": "Nothing at all: a server ignores calls to tools it does not have.",
+          "text": "Nothing at all, because a server ignores calls to tools that it does not have.",
           "correct": false,
-          "feedback": "Every request gets a response with its id. Silence would leave the client waiting until it times out."
+          "feedback": "Every request gets an answer with its `id`. Silence would leave the client waiting."
         }
       ],
-      "explanation": "`stdio_by_hand.py` sends exactly this request and reads back `{\"result\": {\"content\": [{\"text\": \"Unknown tool: get_sysinfo\", ...}], \"isError\": true, ...}}`. The Tools page lists an unknown tool among protocol errors with a `-32602` example, so this is a divergence the post names; for invalid arguments the page and the SDK agree on `isError: true`.",
+      "explanation": "`stdio_by_hand.py` sends exactly this request and reads back a result with `isError: true` and the text `Unknown tool: get_sysinfo`. The Tools page counts an unknown tool among the protocol errors, with a `-32602` example, so here the SDK and the specification differ. For invalid arguments they agree on `isError: true`.",
       "hints": [
-        "Separate the method from the tool name: which one is unknown here?",
-        "Then recall the line the hand-driven run printed for the misspelled name."
+        "Is it the method or the tool's name that is unknown here?",
+        "Then recall what came back for the misspelled name in Section 7."
       ]
     },
     {
@@ -491,38 +433,38 @@
         "project-layout"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "A developer creates the project with a plain `uv init mcp-system-info`, writes the package under `src/system_info/`, adds the dependencies, and runs `uv run python -m system_info`. The server never starts. What does `uv init --package` give a project that this one lacks?",
+      "updated": "2026-12-23",
+      "prompt": "A developer creates a project with `uv init --no-package`, writes the package by hand under `src/system_info/`, adds the dependencies, and runs `uv run python -m system_info`. The server never starts. What does `uv init --package` give a project that this one lacks?",
       "select": "single",
       "options": [
         {
           "key": "a",
-          "text": "The `mcp[cli]` and `psutil` dependencies, which `--package` adds to `pyproject.toml` by itself.",
+          "text": "The dependencies `mcp[cli]` and `psutil`, which `--package` adds to `pyproject.toml` by itself.",
           "correct": false,
-          "feedback": "`uv init` adds no dependencies with or without `--package`; the two come from `uv add`, which this developer ran."
+          "feedback": "`uv init` adds neither of them, with or without `--package`. They come from `uv add`, which this developer has run."
         },
         {
           "key": "b",
-          "text": "A build backend, so `uv run` installs the package and `python -m system_info` can import it.",
+          "text": "A build backend, so that `uv run` installs the package and `python -m system_info` can import it.",
           "correct": true,
-          "feedback": "Without a build backend nothing installs the package or puts `src/` on the import path, so `python -m system_info` cannot find the module."
+          "feedback": "Without a build backend, nothing installs the package or tells Python to look in `src/`. So `python -m system_info` does not find the module."
         },
         {
           "key": "c",
-          "text": "A `[tool.uv]` table with the settings uv needs to resolve the SDK's own dependencies.",
+          "text": "A `[tool.uv]` table with the settings that uv needs to resolve the SDK's own dependencies.",
           "correct": false,
-          "feedback": "`--package` writes no `[tool.uv]` table, and an exact pin on a stable release such as `mcp[cli]==2.3.0` resolves with uv's defaults."
+          "feedback": "`--package` writes no such table, and an exact pin such as `mcp[cli]==2.3.0` resolves with uv's defaults."
         },
         {
           "key": "d",
-          "text": "A launcher script that a desktop host must call in place of `uv run python -m`.",
+          "text": "A launcher script that a desktop host has to call in place of `uv run python -m`.",
           "correct": false,
-          "feedback": "The `[project.scripts]` entry is not what a host runs: the host configuration in this post calls `uv --directory ... run python -m system_info`, and nothing in the post uses the script."
+          "feedback": "`--package` does add a `[project.scripts]` entry, but the host in this post does not use it. It runs `uv --directory ... run python -m system_info`."
         }
       ],
-      "explanation": "`--package` lays the code out under `src/system_info/` and declares a build backend, so `uv run` installs the package into the project's environment and `python -m system_info` can find it. A plain `uv init` makes an application project with no build backend, nothing puts `src/` on the import path, and the module is not found.",
+      "explanation": "`--package` puts the code under `src/system_info/` and names a build backend. So `uv run` installs the package into the project's environment, and `python -m system_info` finds it. Without a build backend nothing does that. Before version 0.12, a plain `uv init` also left it out, so older tutorials can lead to the same error.",
       "hints": [
-        "Ask how Python finds a module that lives under `src/` when nobody has installed it."
+        "How does Python find a module under `src/` that nobody has installed?"
       ]
     },
     {
@@ -540,39 +482,39 @@
         "pinning"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "A reader copies the project without its `uv.lock` and locks it afresh. Which dependency in `pyproject.toml` makes the new environment reproduce this post's transcripts on any machine and on any later day?",
+      "updated": "2026-12-23",
+      "prompt": "You copy the project without its `uv.lock` and create a new lock file. Which dependency in `pyproject.toml` makes sure that you get the SDK release behind this post's outputs, on any later day?",
       "select": "single",
       "options": [
         {
           "key": "a",
-          "text": "`mcp`, because uv always picks the newest release, and the newest release is the one the post used.",
+          "text": "`mcp`, because uv picks the newest release, and that is the one the post used.",
           "correct": false,
-          "feedback": "Unpinned, `mcp` resolves to whatever is newest on the day of the lock, which need not be the release the transcripts came from."
+          "feedback": "Without a pin you get whatever is newest on the day you create the lock file. That need not be the release behind the outputs."
         },
         {
           "key": "b",
-          "text": "`mcp>=2`, because every release of the 2.x line speaks revision 2026-07-28 and publishes the same wire output.",
+          "text": "`mcp>=2`, because every 2.x release speaks revision 2026-07-28 and publishes the same output.",
           "correct": false,
-          "feedback": "A lower bound admits every later 2.x release, and releases within the line have changed what a server publishes on the wire."
+          "feedback": "A lower bound also admits every later release, and releases within the 2.x line have changed what a server publishes."
         },
         {
           "key": "c",
-          "text": "`mcp[cli]==2.3.0`, pinned to the exact release the post's listings were printed with.",
+          "text": "`mcp[cli]==2.3.0`, the exact release with which the post's outputs were printed.",
           "correct": true,
-          "feedback": "An exact pin is the only one of the four that names a single release, so a fresh lock picks the same SDK the transcripts came from."
+          "feedback": "This is the only one of the four that names a single release, so a new lock file picks the same SDK."
         },
         {
           "key": "d",
-          "text": "`mcp[cli]<2`, the line whose tutorials most first-server examples are still written for.",
+          "text": "`mcp[cli]<2`, the line for which most first-server tutorials are still written.",
           "correct": false,
-          "feedback": "The 1.x line has a different module layout: `from mcp.server.mcpserver import MCPServer` does not exist there, and it speaks an older revision."
+          "feedback": "The 1.x line has other modules: `from mcp.server.mcpserver import MCPServer` does not exist there. It also speaks an older revision."
         }
       ],
-      "explanation": "The post pins `mcp[cli]==2.3.0` exactly because releases within the 2.x line have changed what a server publishes, and only an exact pin makes a fresh lock pick the release the listings were printed with. An unpinned or lower-bounded requirement floats to whatever is newest, and `<2` selects the 1.x line with its different module layout.",
+      "explanation": "Releases within the 2.x line have changed what a server publishes. Only an exact pin makes a new lock file pick the release that printed the post's outputs. A missing pin or a lower bound moves with time, and `<2` selects the older line.",
       "hints": [
-        "Ask which of the four names exactly one release.",
-        "Without a lock file, a range is resolved to its newest member on the day of the lock."
+        "Which of the four names exactly one release?",
+        "Without a lock file, uv picks the newest release that fits, on the day you ask."
       ]
     },
     {
@@ -590,18 +532,18 @@
         "pinning"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "Inside a project created with `uv init --package`, write the one `uv` command that adds the SDK with its command-line extra, pinned exactly to the release this series uses, together with `psutil`.",
+      "updated": "2026-12-23",
+      "prompt": "You are inside a project created with `uv init --package`. Write the one `uv` command that adds the SDK with its command-line extra, pinned to the exact release that this series uses, together with `psutil`.",
       "answer": {
         "model": "uv add \"mcp[cli]==2.3.0\" psutil",
         "accept": [
           "^(?![\\s\\S]*\\bpip\\s+install\\b)(?=[\\s\\S]*\\buv\\s+add\\b)(?=[\\s\\S]*\\bmcp\\s*\\[\\s*cli\\s*\\]\\s*==(?!=)\\s*2\\.3(?:\\.0)?(?![\\d.]*\\d)(?![\\w.]*\\*))(?=[\\s\\S]*\\bpsutil\\b)[\\s\\S]*$"
         ]
       },
-      "explanation": "`uv add \"mcp[cli]==2.3.0\" psutil` writes both dependencies into `pyproject.toml` and resolves them into `uv.lock`. The quotes keep a shell from reading the square brackets; `[cli]` brings the SDK's command-line tools, including `mcp install`; and `==` names one release, which a range such as `>=2.3` would not.",
+      "explanation": "`uv add \"mcp[cli]==2.3.0\" psutil` writes both dependencies into `pyproject.toml` and the resolved versions into `uv.lock`. The quotes keep the shell from interpreting the square brackets. `[cli]` brings the SDK's command-line tools, such as `mcp install`. `==` names one release, and a range such as `>=2.3` would not.",
       "hints": [
-        "The subcommand that records a dependency in `pyproject.toml` is not `pip install`.",
-        "An extra goes in square brackets after the package name, and an exact pin uses `==`."
+        "The command that records a dependency in `pyproject.toml` is not `pip install`.",
+        "The extra goes in square brackets after the package's name, and an exact pin uses `==`."
       ]
     },
     {
@@ -613,40 +555,40 @@
         "o4",
         "o1"
       ],
-      "section": "10",
+      "section": "6",
       "est_minutes": 10,
       "tags": [
         "mcp-install",
         "configuration"
       ],
       "status": "reviewed",
-      "updated": "2026-12-21",
-      "prompt": "A colleague runs `uv run mcp install src/system_info/__main__.py` on the first server's package. The command exits with code 0 and prints nothing, but no working `system-info` server ever appears in Claude Desktop. Explain what the command wrote and why, where the real error surfaces, and what the colleague should do instead.",
+      "updated": "2026-12-23",
+      "prompt": "A colleague runs `uv run mcp install src/system_info/__main__.py` on the first server's package. The command exits with code 0 and prints nothing, but no working `system-info` server ever appears in Claude Desktop. Explain what the command wrote and why, where the real error shows up, and what your colleague should do instead.",
       "kind": "explain",
-      "solution": "`mcp install` takes one file, loads it as a standalone module with the file's directory on the import path, and looks for a global named `mcp`, `server` or `app` to read the server's name from. `__main__.py` begins with `from . import mcp`, a relative import, and a file loaded on its own has no parent package, so the load raises `ImportError: attempted relative import with no known parent package`.\n\nThe command catches that import failure and falls back to the file's stem for the name. It writes an entry called `__main__` whose command is `uv run --frozen --with mcp[cli]==2.3.0 mcp run <absolute path to __main__.py>`, and exits successfully, so the terminal shows nothing wrong.\n\nThe real error surfaces only when the host runs that entry: `mcp run` imports the file the same way, hits the same `ImportError`, and exits with code 1. That traceback lands in the host's log for that server, which is the one place nobody is watching.\n\nThe fix is to write the configuration by hand: an entry keyed `system-info` whose `command` is the absolute path to `uv` and whose `args` are `--directory`, the absolute project path, `run`, `python`, `-m`, `system_info`. That runs the package as a package, inside the project's synced environment, and also avoids `uv run --with` resolving packages at launch.",
+      "solution": "`mcp install` takes one file and loads it on its own. It looks in it for an object called `mcp`, `server`, or `app`, to read the server's name. `__main__.py` begins with `from . import mcp`, a relative import. A file that is loaded on its own has no parent package, so the import raises `ImportError: attempted relative import with no known parent package`.\n\nThe command catches this failure and uses the file's name instead. It writes an entry called `__main__`, whose command is `uv run --frozen --with mcp[cli]==2.3.0 mcp run <absolute path to __main__.py>`, and exits with code 0. So the terminal shows nothing wrong.\n\nThe error shows up only when the host runs that entry. `mcp run` loads the file in the same way, meets the same `ImportError`, and exits with code 1. The traceback goes to standard error, so it lands in the host's log for that server, where nobody is watching.\n\nThe repair is to write the entry by hand, under the key `system-info`. Its `command` is the absolute path to `uv`, and its `args` are `--directory`, the absolute path of the project, `run`, `python`, `-m`, and `system_info`. That runs the package as a package, in the project's own environment. It also avoids that `uv run --with` downloads packages at the start.",
       "rubric": [
         {
-          "criterion": "States that mcp install loads a single file as a standalone module and that the relative import in __main__.py fails there.",
+          "criterion": "Says that mcp install loads a single file on its own, and that the relative import in __main__.py fails there.",
           "points": 3
         },
         {
-          "criterion": "Explains that the import failure is caught, the file stem becomes the name, and an entry called __main__ is written with exit code 0.",
+          "criterion": "Explains that the failed import is caught, that the file's name becomes the server's name, and that an entry called __main__ is written with exit code 0.",
           "points": 2
         },
         {
-          "criterion": "Places the real ImportError at host launch, in the host's log, when mcp run imports the file the same way.",
+          "criterion": "Says that the real ImportError appears when the host starts the entry, in the host's log, because mcp run loads the file in the same way.",
           "points": 2
         },
         {
-          "criterion": "Prescribes a hand-written entry with an absolute uv path and --directory, run, python, -m, system_info.",
+          "criterion": "Recommends an entry written by hand, with an absolute path to uv and the arguments --directory, run, python, -m, system_info.",
           "points": 3
         }
       ],
       "answer_length": "two or three paragraphs",
-      "explanation": "This is the failure `mcp_install_sandbox.py` reproduces in a throwaway home directory: exit 0, an entry named `__main__`, and an `ImportError` only when the entry's own command runs. `mcp install` is built for single-file servers; a package needs its configuration written by hand.",
+      "explanation": "`mcp_install_sandbox.py` reproduces this in a throwaway home directory: exit code 0, an entry called `__main__`, and an `ImportError` only when the entry's own command runs. `mcp install` is made for servers in a single file. A package needs an entry written by hand.",
       "hints": [
-        "Look at the first import in `__main__.py` and ask what happens when that file is loaded without its package.",
-        "Then ask what name the command can use when it cannot import the server object, and when the import is attempted again."
+        "Look at the relative import in `__main__.py`. What happens when that file is loaded without its package?",
+        "What name can the command use when it could not import the server? And when is the import tried again?"
       ]
     },
     {
@@ -664,33 +606,33 @@
         "transports"
       ],
       "status": "reviewed",
-      "updated": "2026-10-08",
-      "prompt": "The hand-driven stdio exchange sent a `tools/call` as the very first line, with no `initialize` beforehand, and got a complete result. Using post 03's account of the stateless model and post 04's account of the two transports, explain what in that one request makes a handshake unnecessary, and what changes, and what does not, when the same request is sent over Streamable HTTP instead.",
+      "updated": "2026-12-23",
+      "prompt": "In Section 7, the very first line sent to the server was a `tools/call`, with no `initialize` before it, and it got a complete result. Use post 03 on the stateless model and post 04 on the two transports. What in that one request makes a handshake unnecessary? And what changes, and what does not, when the same request is sent over Streamable HTTP?",
       "kind": "connect",
-      "solution": "In revision 2026-07-28 there is no handshake to perform. Everything an `initialize` exchange used to establish travels in every request's `params._meta`: `io.modelcontextprotocol/protocolVersion` names the revision, `io.modelcontextprotocol/clientCapabilities` declares what the client supports (an empty object meaning nothing optional), and `io.modelcontextprotocol/clientInfo` identifies the client. The server must not rely on earlier requests for any of this, so the first request can be a `tools/call` and is answered on its own. If the client wants to know the server's capabilities in advance it can call `server/discover`, but it does not have to.\n\nOver Streamable HTTP the JSON-RPC body is byte for byte the same, `_meta` included; only the framing changes. Instead of one newline-delimited line on standard input, the request is an HTTP POST to the single endpoint, and it carries headers that mirror the body so infrastructure can route without parsing it: `MCP-Protocol-Version: 2026-07-28`, which must match the `_meta` value, `Mcp-Method: tools/call`, and `Mcp-Name` with the tool's name. The answer comes back as one JSON object or an event stream, and protocol errors gain an HTTP status, such as `400` for missing `_meta` and `404` for an unknown method. What does not change is the statelessness: each POST, like each stdio line, stands alone.",
+      "solution": "Revision 2026-07-28 has no handshake. What an `initialize` exchange used to settle now travels in the `params._meta` of every request. `io.modelcontextprotocol/protocolVersion` names the revision. `io.modelcontextprotocol/clientCapabilities` declares what the client supports, and an empty object means nothing optional. `io.modelcontextprotocol/clientInfo` says who the client is. The server must not rely on earlier requests for any of this, so the first request can be a `tools/call` and is answered on its own. A client that wants to know the server's capabilities in advance can call `server/discover`, and it does not have to.\n\nOver Streamable HTTP, the JSON-RPC message is the same, `_meta` included. What changes is the packaging. Instead of one line on standard input, the request is an HTTP POST to a single address. It carries headers that repeat parts of the message, so that other machines can route it without reading the body: `MCP-Protocol-Version: 2026-07-28`, which must match the value in `_meta`, `Mcp-Method: tools/call`, and `Mcp-Name` with the tool's name. The answer comes back as one JSON object or as an event stream. Protocol errors also get an HTTP status, such as `400` for a missing `_meta` and `404` for an unknown method. What does not change is that each request stands on its own, as each line does over stdio.",
       "rubric": [
         {
-          "criterion": "Names the per-request _meta keys (protocol version, client capabilities, client info) as what replaces the handshake.",
+          "criterion": "Names the `_meta` keys on each request (protocol version, client capabilities, client info) as what replaces the handshake.",
           "points": 3
         },
         {
-          "criterion": "States that the server may not rely on earlier requests, so any request can come first, with server/discover optional.",
+          "criterion": "Says that the server must not rely on earlier requests, so any request can come first, and that server/discover is optional.",
           "points": 2
         },
         {
-          "criterion": "Says the JSON-RPC body is identical over Streamable HTTP and only the framing changes.",
+          "criterion": "Says that the JSON-RPC message is the same over Streamable HTTP, and that only the packaging changes.",
           "points": 2
         },
         {
-          "criterion": "Names the HTTP headers that mirror the body (MCP-Protocol-Version, Mcp-Method, and Mcp-Name for tools/call) or the HTTP statuses errors gain.",
+          "criterion": "Names the HTTP headers that repeat parts of the message (MCP-Protocol-Version, Mcp-Method, and Mcp-Name for tools/call), or the HTTP statuses that errors get.",
           "points": 3
         }
       ],
       "answer_length": "two paragraphs",
-      "explanation": "Post 03 builds the stateless model in which every request carries its own context in `_meta`; post 04 shows that the transports move identical messages and that Streamable HTTP adds headers mirroring the body. This post's stdio run is the two ideas in one request: no `initialize`, one line in, one line out.",
+      "explanation": "Post 03 explains the stateless model, in which every request carries its own context in `_meta`. Post 04 shows that both transports move the same messages, and that Streamable HTTP adds headers. The run in Section 7 shows both ideas at once: no `initialize`, one line in, one line out.",
       "hints": [
-        "List what an older client had to establish before its first real request, and find where each item lives now.",
-        "For HTTP, separate the body from the request line and headers that carry it."
+        "List what an older client had to settle before its first real request. Where does each item live now?",
+        "For HTTP, separate the body from the headers that travel with it."
       ],
       "connects": [
         "mcp-003",
@@ -712,17 +654,17 @@
         "configuration"
       ],
       "status": "reviewed",
-      "updated": "2026-10-08",
-      "prompt": "A UTF-8 byte order mark at the start of a configuration file is three bytes. Give them in hexadecimal, in the order they appear in the file.",
+      "updated": "2026-12-23",
+      "prompt": "A configuration file can begin with a UTF-8 byte order mark, which is three bytes long. Give the three bytes in hexadecimal, in the order in which they stand in the file.",
       "answer": {
         "model": "EF BB BF",
         "accept": [
           "^(?![\\s\\S]*\\bnot\\s+(?:0x)?ef)(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|might|not sure)\\b)(?![\\s\\S]*\\bor\\s+(?:0x)?ff)[\\s\\S]*?(?<![0-9a-f])(?:0x)?ef[\\s,:-]*(?:0x)?bb[\\s,:-]*(?:0x)?bf(?![0-9a-f])[\\s\\S]*$"
         ]
       },
-      "explanation": "The UTF-8 encoding of U+FEFF is `EF BB BF`. A file that starts with those bytes, rather than `7B` for `{`, is rejected by any parser that reads it as UTF-8 text first. Windows PowerShell 5.1 writes them with `-Encoding UTF8`; its `>` redirection writes UTF-16 with the two-byte mark `FF FE` instead.",
+      "explanation": "The mark is `EF BB BF`. A program that reads the file as plain UTF-8 text and then parses it meets the mark where it expects `{`, which is `7B`, and rejects the file. Windows PowerShell 5.1 writes these bytes with `-Encoding UTF8`. Its `>` writes UTF-16 with the two-byte mark `FF FE` instead.",
       "hints": [
-        "The post's PowerShell check says what the first byte should be and what it should not be."
+        "The PowerShell check in Section 8 says what the first byte should be, and what it should not be."
       ]
     }
   ]

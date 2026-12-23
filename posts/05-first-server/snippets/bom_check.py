@@ -1,11 +1,10 @@
-"""Post 05, section 8: a configuration file that starts with a byte order mark.
+"""An invisible mark at the start of a configuration file, and what it does to a parser.
 
-Writes the same small host configuration three ways into a temporary directory
-(UTF-8, UTF-8 with a byte order mark, and UTF-16 with one, the two marked forms
-Windows PowerShell 5.1 produces), prints the first bytes of each, and parses
-each the way most programs read a text file: decode as UTF-8, then parse the
-string. Then rewrites the marked file without the mark, the same repair the
-post's PowerShell lines make, and parses it again.
+The same small host configuration is written three times: as plain UTF-8, as UTF-8 with a
+byte order mark (BOM), and as UTF-16 with one. Windows PowerShell 5.1 produces both marked
+forms. For each file, look at the first bytes, and then at what happens when a program reads
+the file as UTF-8 text and parses that. At the end, one marked file is written again without
+its mark, and it parses.
 """
 
 from __future__ import annotations
@@ -42,11 +41,12 @@ with tempfile.TemporaryDirectory() as tmp:
         print(f"{label:<16} first bytes {first_bytes(path)}")
         print(f"{'':<16} read as UTF-8 text: {parse_as_utf8_text(path)}")
 
-    # Tolerance belongs to the parser, not the file: handed raw bytes, Python's
-    # json sniffs the encoding first and accepts all three.
+    # Whether a mark does harm depends on the parser. Given the raw bytes, Python's
+    # json module works out the encoding first and accepts all three files.
     sniffed = [json.loads((tmp / name).read_bytes()) == json.loads(CONFIG) for name, _ in files.values()]
     print(f"\njson.loads on the raw bytes instead: {sniffed}")
 
+    # The repair: read the text and drop the mark, then write plain UTF-8.
     repaired = tmp / "bom8.json"
     repaired.write_text(repaired.read_text(encoding="utf-8-sig"), encoding="utf-8")
     print(f"utf-8 with BOM, rewritten without the mark: first bytes {first_bytes(repaired)}; "
