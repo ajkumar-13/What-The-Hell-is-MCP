@@ -1,12 +1,13 @@
-"""Post 10, sections 1 and 6: the client that lied to its model.
+"""A client that passes on a failure as if it were an answer.
 
-Connects an in-memory client to the server under posts/05-first-server/snippets/project/first-server/ (no
-subprocess, no socket), calls find_process with a string where an integer
-belongs, and reads the answer two ways: with the try/except pattern many
-hand-written clients start with, and with read_result from
-posts/10-mcp-client/snippets/project/mcp-client/src/mcp_host/results.py. Then prints the raw result in its
-wire spelling, the type of the isError field, and what an unknown tool name
-returns.
+The script asks the server of post 05 to find a process, with a text where a
+number belongs. The server refuses, and says so in a flag. First comes the
+naive client: look at its first line of output, which says that nothing was
+marked as an error. Then follow the raw result with its flag, and the same
+result read by the project's read_result, which puts a label in front.
+
+The rest shows what an unknown tool name returns, and what type the flag has in
+Python. Client and server run in this one process, without a pipe or a port.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
+sys.dont_write_bytecode = True  # leave no compiled files behind
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"))
 sys.path.insert(0, str(ROOT / "posts" / "10-mcp-client" / "snippets" / "project" / "mcp-client" / "src"))
@@ -30,7 +31,7 @@ from pydantic import ValidationError  # noqa: E402
 from mcp_host.results import read_result  # noqa: E402
 from system_info import mcp  # noqa: E402
 
-logging.disable(logging.INFO)  # the server's own INFO lines go to stderr; keep the output to what is printed
+logging.disable(logging.INFO)  # hide the server's own log lines
 
 
 async def naive_call(session, tool_use):

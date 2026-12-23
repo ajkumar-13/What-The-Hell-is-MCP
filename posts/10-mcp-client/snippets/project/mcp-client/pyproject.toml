@@ -6,8 +6,8 @@ requires-python = ">=3.10"
 
 # Pinned exactly, for the same reason the server project is: this code was
 # written against mcp 2.3.0, which implements protocol revision 2026-07-28.
-# The 1.x line has a different module layout (streamablehttp_client, ClientSession)
-# and none of the client code here would import.
+# The 1.x line has another module layout (no mcp_types package, for example),
+# and the client code here would not import.
 dependencies = [
     "mcp[cli]==2.3.0",
 ]

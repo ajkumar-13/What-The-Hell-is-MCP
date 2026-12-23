@@ -4,10 +4,10 @@ Post 10 gives it `list`, `call` and `inspect`; post 11 adds `chat` and `demo`.
 
 Two rules run through the whole file.
 
-**ASCII only.** Not a style preference. A Windows console under cp1252 raises
-`UnicodeEncodeError` on a checkmark or an arrow, and it does it from inside
-`print`, so the traceback points at your output code rather than at the glyph
-you pasted in. `[ok]` and `->` render everywhere.
+**ASCII only.** Not a style preference. On Windows, output that goes to a pipe
+or a file is often encoded as cp1252. A checkmark or an arrow then raises
+`UnicodeEncodeError` from inside `print`, so the traceback points at your output
+code rather than at the character you pasted in. `[ok]` and `->` work there too.
 
 **Never `input()` in a coroutine.** Every prompt goes through
 `asyncio.to_thread`. See interactive.py for why.

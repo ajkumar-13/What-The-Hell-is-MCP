@@ -1,9 +1,33 @@
 # 10 - Building your own MCP client
 
-> **TL;DR.** A Model Context Protocol (MCP) client is a few hundred lines of code, and writing one explains most of what a host does with a server. This post builds one: three transports behind one code path and one lifetime rule, discovery, a result reader, and both ways of answering a server that asks a question mid-call. The failure that is easiest to get wrong is that a tool which ran and failed arrives as a **successful** response carrying `isError: true`, so a `try`/`except` around the call never sees it. Every transcript below is printed by a script in `snippets/` or by the project's own test suite.
+> **TL;DR.** A model never sees a server. It sees what a client of the Model Context Protocol (MCP) passes on, and it cannot see what was left out. In this post we build such a client: one function that connects to any server, a reader for results, and both ways of answering a server that asks a question in the middle of a call. Most of it is short, and the two mistakes that cost the most look like careful code.
+
+![A client shown as one box between a host on the left and a server on the right. Inside the box, five numbered parts are named: the transport, request identifier correlation, the response cache, the multi round-trip driver, and the result reader, which tells the host in one flag whether the call worked, and what it brought. A band across the bottom states the lifetime rule: the client wraps a task group, so the task that opens the connection must also close it.](diagrams/01-client-internals.svg)
+
+*Five parts, one connection, and one rule about who may close it.*
+
+<details>
+<summary>In a hurry? The whole post in one minute</summary>
+
+Reading the full post? Leave this closed, because it gives away the answers.
+
+- **A failed tool does not raise.** It returns an ordinary result with `isError: true`. A `try`/`except` around the call never sees it, and the model takes the error for an answer.
+- **Fold the failures of a call into one flag.** Ours is `ok`, and a failure reaches the model with `TOOL FAILED` in front. A lost HTTP connection ends the whole block instead, so it needs a handler there.
+- **`ok=False` does not mean that nothing happened.** The tool may have done its work before the answer was lost or rejected.
+- **Text is one of five kinds of content block.** Describe pictures and sound, keep them for the host, and give unknown kinds a placeholder.
+- **The task that opens a connection has to close it.** Two contexts closed by hand from another task left a server process running. One `async with` did not.
+- **A callback is also a declaration.** Without an `elicitation_callback`, a tool that needs to ask is refused with `-32021`, even if you answer questions by hand.
+- **Never call a bare `input()` in a coroutine.** While the user thinks, every connection stands still, and so does every timeout.
+
+**Have ten minutes?** Read [Section 1](#1-the-question-the-client-that-lied-to-its-model) for the lie, [Section 4](#4-lifetimes-and-the-subprocess-the-cleanup-code-leaked) for the leak, and [Section 6](#6-calling-a-tool-and-reading-the-result-properly) for the reader that repairs the first.
+
+</details>
+
+> **Before you start.**
 >
 > **Prerequisites:** [Post 05 - Your first MCP server](mcp-005).
-> **Safe to skip?** Skip it if the reader can already open one server over standard input and output, Streamable Hypertext Transfer Protocol (HTTP), and in memory with the Python software development kit's (SDK's) `Client`, tell a tool execution error from a protocol error in a result, drive an `input_required` result to completion by hand, and close a connection without leaving its subprocess behind.
+>
+> **Safe to skip?** You can skip this post if you can open one server over stdio, HTTP, and in memory with the Python SDK's `Client`, tell a failed tool from a failed request, drive an `input_required` result by hand, and close a connection without leaving a process behind.
 >
 > **After reading, you will be able to:**
 >
@@ -12,15 +36,17 @@
 > - Answer a server that asks a question mid-call, both automatically through a callback and by hand.
 > - Tear a connection down without leaking the subprocess it held, even when the code inside the connection raises.
 
-![A client shown as one box between a host on the left and a server on the right. Inside the box, five numbered parts are named: the transport, request identifier correlation, the capability cache, the multi round-trip driver, and the result reader, which carries a branch where a raised call and a result with isError true both become one failed outcome. A band across the bottom states the lifetime rule: the client wraps a task group, so it must be entered and exited by the same task.](diagrams/01-client-internals.svg)
-
-*One client per connected server. Four parts on the way out, one branch on the way back, and one lifetime rule holding all of it together.*
-
 ---
 
 ## 1. The question: the client that lied to its model
 
-What does a client actually do, and why does writing one remove the remaining mystery from every host's behavior? The shortest route to an answer starts with a client that gets it wrong. Here is a shape a hand-written MCP client can start with, and the one the previous edition of this post started with, as [`lying_client.py`](codebox) defines it. It looks defensive.
+You are at the doctor's, in a country whose language you do not speak. The doctor says: "We could not do the test. Your pulse was 140, and the limit is 100. Come back on Tuesday."
+
+Your interpreter turns to you: "Your pulse was 140. The limit is 100. Come back on Tuesday."
+
+Every word of that is correct. You go home and tell your family that the test is done.
+
+A client is the interpreter between a model and a server. Here is one that leaves out a sentence, from [`lying_client.py`](codebox). It looks defensive, and many hand-written clients start like this:
 
 ```python
 async def naive_call(session, tool_use):
@@ -32,9 +58,19 @@ async def naive_call(session, tool_use):
     return text
 ```
 
-Six lines inside the function, three defects, and the first one is the reason this post exists.
+We let it ask the server of [post 05](mcp-005) to find a process, with a text where a number belongs. The server refuses. This is what the model gets to read:
 
-**The `except` clause catches the wrong failures.** It catches the transport dying and the protocol rejecting the message. It does not catch a tool that ran and failed, because that is not an exception. It is a successful JavaScript Object Notation Remote Procedure Call (JSON-RPC) response with a flag set in it. The script asks the system-information server from [post 05](mcp-005) to find a process with a string where an integer belongs, and the server sends back this result, printed in its wire spelling:
+```
+starts with TOOL_ERROR: False
+Error executing tool find_process: 2 validation errors for find_processArguments
+```
+
+The `except` never ran. It catches a request that is rejected, or a server process that dies. But a tool that fails raises nothing. As [post 03](mcp-003) showed, its failure arrives as a successful response of JSON-RPC, the message format under MCP, with `isError` set to `true`. This client read the text and left out the flag.
+
+Here we were lucky, because the text happens to begin with "Error". The next server may send only "Pulse 140, limit 100", and then nothing is left that tells a failure from an answer.
+
+<details>
+<summary>Show the raw result</summary>
 
 ```json
 {
@@ -55,37 +91,66 @@ Six lines inside the function, three defects, and the first one is the reason th
 }
 ```
 
-`resultType` is `"complete"`. Nothing raised. The `try` block finished normally, the `.text` join collected the error message, and the naive function returned it as the answer; the script prints `starts with TOOL_ERROR: False`. A host built on that function hands the model a validation error with nothing to say it is one.
+</details>
 
-**The `.text` join throws away four of the five content block types.** `content` is a union of text, image, audio, resource links, and embedded resources, and only the text block has a `text` attribute. Dropping anything without one silently discards screenshots, audio, and pointers to large files. It also ignores `structuredContent`, a separate field carrying the machine-readable form of the same answer, the one a program can act on.
+The flag is the first of three defects in this small client:
 
-**And the connection under it, managed by hand, can leak.** That one takes a section of its own, section 4.
+- **It reads failures as answers.** Section 6 repairs that.
+- **It keeps only text.** A result can also hold pictures, sound, links, and embedded resources, and the join drops all of them without a word. It never looks at `structuredContent` either, the form of the answer that a program can use.
+- **It does not say who closes the connection.** That can leave processes running, and it gets a section of its own, Section 4.
 
-The rest of this post is the client that gets all three right. The complete project is this post's project in the [code panel](codebox), and its suite has 68 tests. Every transcript below is printed either by that suite or by a script in this post's `snippets/` directory that imports the project and the post 05 server and runs them; section 10 lists the commands.
+**What does a client have to do so that the model hears what the server said?** The rest of this post builds one that does. You can read the finished project in the [code panel](codebox).
 
 ## 2. Client and host, one more time
 
-This series uses three words precisely, and here the distinction becomes a file layout.
+[Post 02](mcp-002) gave each word its job. The **host** is the application. It owns the model, the conversation, and every decision about permission. A **client** is the object inside it that speaks the protocol, one for each connected server. The **server** offers tools, resources, and prompts.
 
-- The **host** is the application a person interacts with. It owns the model, the conversation, and every permission decision: Claude Desktop, an integrated development environment (IDE), a command-line interface (CLI) of the reader's own.
-- A **client** is the protocol-speaking object inside the host. There is exactly one per connected server, and it owns the transport, request identifier correlation, and the capability cache.
-- The **server** is the process that exposes tools, resources, and prompts.
+In our project the line between client and host runs between files:
 
-A host contains clients, plural. A host connected to four servers has four clients, four transports, and four independent lifetimes, and none of the clients knows the others exist. Merging their catalogs into one list the model can see is the host's job, and it is [post 11](mcp-011).
+- **This post, the client:** [`connection.py`](codebox), [`results.py`](codebox), and [`interactive.py`](codebox).
+- **[Post 11](mcp-011), the host:** [`catalog.py`](codebox), [`permissions.py`](codebox), [`providers.py`](codebox), and [`loop.py`](codebox).
 
-This post builds only the client half: [`connection.py`](codebox), [`results.py`](codebox), and [`interactive.py`](codebox) under `src/mcp_host/` in the project. Post 11 adds [`catalog.py`](codebox), [`permissions.py`](codebox), [`providers.py`](codebox), and [`loop.py`](codebox) on top of them.
+A host with four servers holds four clients. They have four transports and four separate lifetimes, and none of them knows of the others. Merging their tools into one list for the model is the host's work.
 
 ## 3. Three transports, one `Client`
 
-Wire format before code, as always. Over standard input and output (stdio) a request is one line of JavaScript Object Notation (JSON) written to a subprocess's standard input. [`wire_frames.py`](codebox) connects the SDK's `Client` to the post 05 server over stdio through a wrapper that records each frame the client writes; this is the second line, the tool call:
+We use the client of the Python software development kit (SDK), `mcp==2.3.0`. Its class `Client` looks at what you hand it, and decides from that how to connect:
+
+| What `Client(...)` is given | What it does |
+|---|---|
+| an `MCPServer` object | connects inside this process, without a child process or a socket |
+| a `str` | treats it as the address of a Streamable HTTP server, always |
+| a `StdioServerParameters` | starts the command as a child process and talks over standard input and output (stdio) |
+| anything else | uses it as a transport, such as `stdio_client(params)` or `streamable_http_client(url, http_client=...)` |
+
+`StdioServerParameters` has been accepted directly since release 2.1.0. Older code wraps it in `stdio_client(...)`, which still works.
+
+> **Watch out.** There is no `Client("stdio://...")`. A string is always an HTTP address, so the HTTP library rejects it. The error arrives in a wrapping that Section 4 explains: `raised ExceptionGroup; inside it: UnsupportedProtocol: Request URL has an unsupported protocol 'stdio://'.`
+
+When you open a `Client`, it sends `server/discover`. If the server is too old to know that method, the client falls back to the `initialize` handshake. That is the probe from [post 04](mcp-004), and with the default `mode="auto"` you get it for free.
+
+> **Predict first.** We open a `Client` over stdio and make one call, to `get_system_info`. The tool publishes an output schema, a promise about the shape of its answer, and this client checks answers against it. Nobody has asked for the list of tools. How many messages has the client written when we get our result?
+>
+> - **A.** One, the call.
+> - **B.** Two, the discovery and the call.
+> - **C.** Three.
+
+<details>
+<summary>Check your prediction</summary>
+
+**C.** To check the answer, the client needs the schema, and the schema stands in the list of tools. So after the answer has arrived, and before you see it, the client sends a `tools/list`. B is what the application asked for, plus the greeting.
+
+</details>
+
+[`wire_frames.py`](codebox) records them. This is the second one, the call:
 
 ```json
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_system_info","arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"mcp","version":"0.1.0"},"io.modelcontextprotocol/clientCapabilities":{"elicitation":{"form":{},"url":{}}}}}}
 ```
 
-The identifier is 2 because the first line was `server/discover`, sent the moment the connection opened; section 5 comes back to it. A third line followed the call, a `tools/list`: before the SDK hands back a successful result from a tool this client has not listed, it fetches the listing to validate the `structuredContent` against that tool's `outputSchema`.
+The SDK wrote the whole `_meta`, and it does so for every request, because a server must not rely on what an earlier one said. Two entries are your business. `clientInfo` is the SDK's own name unless you pass a `client_info`. And `elicitation` stands there only because the script passed a callback for questions, which will matter in Section 7.
 
-Over Streamable HTTP the same JSON is a POST body, with the routing headers [post 04](mcp-004) covered. [`transports.py`](codebox) records the request the SDK sends for the same call:
+Over HTTP the same JSON is the body of a POST, and [`transports.py`](codebox) shows that the SDK also writes the headers from [post 04](mcp-004):
 
 ```http
 POST /mcp HTTP/1.1
@@ -96,20 +161,13 @@ Mcp-Method: tools/call
 Mcp-Name: get_system_info
 ```
 
-Same message, different envelope. That is the entire difference, and it is why one client class covers both. The Streamable HTTP transport page requires `Mcp-Method` on every request and `Mcp-Name` on `tools/call`, `resources/read`, and `prompts/get`. Note the `_meta` block: revision 2026-07-28 has no `initialize` handshake and no session, so the protocol revision and the client's capabilities ride on **every** request, and the Base protocol page forbids a server to rely on an earlier request for them. `clientInfo` travels with them, which the specification makes a **SHOULD** rather than a **MUST**; the SDK sends `{"name":"mcp","version":"0.1.0"}` unless the `Client` is given its own `client_info`. The capabilities here declare elicitation because the script passed an elicitation callback, which section 7 explains. When a server rejects a call with `HeaderMismatch` (`-32020`), the docstring of the SDK's `Client.call_tool` says it re-fetches the tool listing and resends once; none of this post's runs triggers that path.
+The message is the same, and only the envelope differs.
 
-In the Python SDK, `Client` decides how to connect from the *shape* of its first argument:
+> **Good to know.** Some servers want one of a tool's arguments repeated in a header, and the client learns that from the list of tools. So list the tools before you call them over HTTP. If the server answers `HeaderMismatch` (`-32020`), the SDK fetches the list and sends the call once more. None of our runs needed that.
 
-| What `Client(...)` is given | What it does |
-|---|---|
-| an `MCPServer` object | connects in process: no subprocess and no socket |
-| a `str` | treats it as a Streamable HTTP Uniform Resource Locator (URL), always |
-| a `StdioServerParameters` | launches the command as a subprocess and talks over its stdin and stdout |
-| anything else | uses it as a transport: `stdio_client(params)`, `streamable_http_client(url, http_client=...)` |
+### One function for all three
 
-**There is no `Client("stdio://...")` form.** A plain string always means an HTTP URL, and section 11 shows what a `stdio://` string produces. `StdioServerParameters` has been accepted directly since release 2.1.0; older code wraps it in `stdio_client(...)` first, which still works. When the context manager opens, `Client` calls `server/discover`, and against a server too old to know that method it falls back to the `initialize` handshake of earlier revisions; that is the default `mode="auto"`, and a reader will meet `initialize` only there.
-
-The project wraps that dispatch in one function so a configuration file can drive it. From [`connection.py`](codebox):
+In the project, a `ServerSpec` describes how to reach a server. This function in [`connection.py`](codebox) turns it into what `Client` wants:
 
 ```python
 async def _transport_for(spec: ServerSpec, stack: AsyncExitStack) -> Any:
@@ -152,7 +210,7 @@ async def _transport_for(spec: ServerSpec, stack: AsyncExitStack) -> Any:
     return stdio_client(params)
 ```
 
-[`transports.py`](codebox) opens the post 05 server through that one function three times, in memory, as a stdio subprocess, and over HTTP against a copy it starts on a free port, and prints what each connection discovered:
+[`transports.py`](codebox) opens the server of post 05 through it three times:
 
 ```
 memory server 'system-info' version '', protocol 2026-07-28, tools: get_system_info, find_process, terminate_process, watch_cpu
@@ -161,31 +219,37 @@ stdio  server 'system-info' version '', protocol 2026-07-28, tools: get_system_i
 http   server 'system-info' version '', protocol 2026-07-28, tools: get_system_info, find_process, terminate_process, watch_cpu
 ```
 
-Four details in that function each cost an afternoon when met cold.
+The one in memory is not a stand-in. Every request goes through the server's real handlers, schemas, and checks. Only the process, the socket, and the JSON-RPC framing are missing. That is why the project's tests run in seconds, and [post 12](mcp-012) builds on it.
 
-1. **The import is `httpx2`, not `httpx`.** The 2.x SDK depends on `httpx2`. Importing `httpx` there gives a different library, whose exception types the SDK never raises and whose client objects `streamable_http_client` is not written to take.
-2. **The function is `streamable_http_client`.** In the 1.x line it was `streamablehttp_client`, with no underscore before `http`, and the `get_session_id` callback that came with it is gone along with sessions. It yields a **2-tuple** of streams, not the 3-tuple of the older signature.
-3. **`read_timeout_seconds` is a float of seconds.** In 1.x it was a `timedelta`; section 11 prints what a `timedelta` does now.
-4. **The in-memory case is not a test double.** `Client(server_object)` sends every request through the server's real handlers, schemas, and validation, with no subprocess and no socket; in the default mode it hands each request straight to the server's dispatcher, so not even JSON-RPC framing is involved. It is how the project's suite runs in seconds, and [post 12](mcp-012) is built on it.
+A `ServerSpec` can also come from a file. `ServerSpec.from_config` reads the `mcpServers` format from [post 05](mcp-005): an entry with a `url` is HTTP, and one with a `command` is stdio. The advice about absolute paths holds here too. Our [`servers.example.json`](codebox) uses a relative one, which works only from inside the project's own folder.
 
-Configuration uses the `mcpServers` shape Claude Desktop reads ([post 05](mcp-005)), so a file that works here mostly works there. This is the entry [`servers.example.json`](codebox) ships, without the file's comment lines and its HTTP example:
+### If you know version 1 of the SDK
 
-```json
-{
-  "mcpServers": {
-    "system-info": {
-      "command": "uv",
-      "args": ["run", "--directory", "../05-first-server", "python", "-m", "system_info"]
-    }
-  }
-}
+Three things have changed, and each can cost you an afternoon:
+
+- **The library is `httpx2`, not `httpx`.** The two are separate. The SDK never raises an exception of `httpx`, and `streamable_http_client` does not expect its clients.
+- **`streamablehttp_client` is gone.** The function is `streamable_http_client`, with one more underscore. It yields two streams and no longer a third value, `get_session_id`, because there are no sessions any more.
+- **A timeout is a number of seconds.** `read_timeout_seconds` used to be a `timedelta`. Now it is a float, and nothing checks the type when you build the `Client`.
+
+The last one fails late. [`lifetimes.py`](codebox) passes a `timedelta`, and the first request breaks without naming the parameter: `escaped as ExceptionGroup; inside it: TypeError: unsupported operand type(s) for +: 'float' and 'datetime.timedelta'`.
+
+> **Watch out.** A slash too many at the end of the address can go unnoticed. Our server answers a POST to `/mcp/` with status 307, a redirect to `/mcp`, and an empty body. The SDK follows a redirect that stays on the same server and keeps the method. A client of your own that does not follow it sees an empty answer.
+
+<details>
+<summary>Show both clients at the wrong address</summary>
+
+`PORT` stands for the free port that the script picked.
+
+```
+POST /mcp/ without following redirects: HTTP 307, Location http://127.0.0.1:PORT/mcp, body 0 bytes
+the SDK client on /mcp/: connected, 4 tools
 ```
 
-Two shapes: `{command, args, env, cwd}` for stdio and `{url, headers}` for HTTP; `ServerSpec.from_config` in [`connection.py`](codebox) picks one by whether the entry has a `url`. The relative path in the example resolves only when the command runs from inside this post's project, as the file's own comment says. A real configuration uses absolute paths, because the process that spawns a server does not share the reader's working directory.
+</details>
 
 ## 4. Lifetimes, and the subprocess the cleanup code leaked
 
-Here is the third defect from section 1, in the form 1.x-era client code took. [`lifetimes.py`](codebox) keeps it, spelled exactly that way, in a class called `HandRolled`:
+A stdio connection owns a process, and somebody has to end it. This is how code for version 1 often did it, kept in [`lifetimes.py`](codebox) in a class called `HandRolled`:
 
 ```python
     async def open(self):
@@ -200,13 +264,7 @@ Here is the third defect from section 1, in the form 1.x-era client code took. [
         await self._transport_cm.__aexit__(None, None, None)
 ```
 
-That reads as careful code. It has two bugs, and they compound.
-
-**The first is the task boundary.** The transport and the session each wrap an `anyio` task group, and a task group must be exited by the task that entered it. `close()` runs in whatever task happens to call it, which in a real host is a signal handler, a shutdown hook, or a different coroutine entirely. The failure names nothing the reader wrote.
-
-**The second is worse, because it is silent.** Look at the order of the two `__aexit__` calls. If the session exit raises, the transport exit never runs, and the subprocess that `close()` existed to reap survives. The cleanup method leaks exactly the resource it was written to guard, and only on the error path, which is the path nobody tests by hand.
-
-The script opens a `HandRolled` connection in one task, calls `close()` from another, and checks the process table:
+It opens two things, and closes them in reverse order. We open it in one task, close it from another, and look at the list of processes:
 
 ```
 == hand-rolled: entered in one task, closed from another ==
@@ -215,9 +273,24 @@ close() raised RuntimeError: Attempted to exit cancel scope in a different task 
 server process still running after close(): True
 ```
 
-The 2.x `Client` alone, entered in one task and exited from another, raises the same `RuntimeError`, but its subprocess does not survive (`server process still running after __aexit__: False`), because the SDK unwinds its own layers with an exit stack that keeps going when one layer raises. The leak needs a second context exited by hand after the one that raised.
+Two bugs work together here.
 
-`AsyncExitStack` fixes both bugs. It unwinds every context it entered, in reverse order, on the exception path as well as the normal one, and it does so in the task that owns it. From [`connection.py`](codebox):
+**The wrong task closes it.** The transport and the session each contain a task group of the library `anyio`, a set of background tasks that start and end together. A task group must be exited by the task that entered it. But `close()` runs in whatever task happens to call it. In a real host that may be a signal handler or a shutdown hook. The message names nothing that you wrote.
+
+**The second line never runs.** When the first `__aexit__` raises, Python leaves the method. The transport is not closed, and so the process lives on. The clean-up fails exactly when something else has already gone wrong.
+
+> **Find the mistake.** A colleague puts the second line into a `finally`. From then on the server's process is gone after every `close()`. "The `RuntimeError` is still in the log," they say, "but it is harmless now." What will the code that calls `close()` notice?
+
+<details>
+<summary>Show the mistake</summary>
+
+**Everything after `close()` is skipped.** The error still comes, because the task is still the wrong one, and it goes on to the caller. A host that closes four connections in a loop stops at the first, and the other three stay open. The repair has to change who closes the connection.
+
+</details>
+
+The `Client` of version 2 stands where the colleague stands. Inside, the SDK keeps its layers on an **exit stack**, which goes on closing the rest when one layer raises. So its process is gone, even when the wrong task closes it: `server process still running after __aexit__: False`. But the caller gets the same `RuntimeError`.
+
+We need the exit stack and the right task. `AsyncExitStack` comes with Python. It closes everything that it opened, in reverse order, also after an exception. And because we wrap it in a context manager, the task that opens the connection is the one that closes it. From [`connection.py`](codebox):
 
 ```python
 @asynccontextmanager
@@ -248,7 +321,11 @@ async def open_connection(
         yield ServerConnection(spec, client)
 ```
 
-The project states the guarantee as a test rather than as a comment: `test_the_connection_closes_cleanly_even_when_the_body_raises` in [`test_client.py`](codebox) raises `ZeroDivisionError` inside the block, then calls a tool through the connection it captured and asserts that the call fails cleanly with a message about a closed connection, instead of hanging on a pipe nobody is reading. The test runs in memory; [`lifetimes.py`](codebox) runs the same shape over stdio and reads the process table instead:
+> **Tip.** Give `read_timeout_seconds` a value: clients **should** "Implement timeouts for tool calls", says the Tools page. Without one, a call over stdio may wait for ever. Over HTTP the limits of the HTTP client apply, 300 seconds of silence for the SDK's own and 30 in our branch with headers. When they run out, the whole connection goes. So choose a shorter value.
+
+### The exception that arrives in a wrapper
+
+What if your own code fails inside the block? The script raises a `ZeroDivisionError` there:
 
 ```
 == open_connection, with a body that raises ==
@@ -256,7 +333,14 @@ escaped as ExceptionGroup, nested 2 deep; members: ['ZeroDivisionError']
 server process running inside the block: True; after it: False
 ```
 
-**That first line is why the test catches `BaseException` and calls a `flatten` helper.** An exception escaping `async with Client(...)` does not arrive as itself. The task groups re-raise it wrapped in an `ExceptionGroup`, two deep here, so `except ZeroDivisionError` does not fire and `pytest.raises(ZeroDivisionError)` does not match. The test file ships a short helper for it:
+The process is gone, as promised. But the error has changed its shape. Each task group that it passes on the way out puts it into an `ExceptionGroup`. So an `except ZeroDivisionError` around the whole block does not fire, and neither does an `except ConnectionError` in your host.
+
+Catch errors inside the block where you can. Outside it, use `except*`, which looks into groups and needs Python 3.11. Our project still supports 3.10, so its tests unpack the group with a small function.
+
+<details>
+<summary>Show the function, and the test that uses it</summary>
+
+From [`test_client.py`](codebox):
 
 ```python
 def flatten(exc: BaseException) -> list[BaseException]:
@@ -274,11 +358,13 @@ def flatten(exc: BaseException) -> list[BaseException]:
     return [inner for e in nested for inner in flatten(e)]
 ```
 
-This is not only a testing concern. Host code that writes `except ConnectionError` around a whole `async with` block has the same hole, and in production the symptom is an exception handler that never runs. Python 3.11's `except*` matches inside a group; on 3.10, which the project still supports, flattening is the way.
+`test_the_connection_closes_cleanly_even_when_the_body_raises` raises the error, catches a `BaseException`, and finds the `ZeroDivisionError` in it with `flatten`. Then it calls a tool over the closed connection, and checks that the call fails with a message about a closed connection instead of hanging.
+
+</details>
 
 ## 5. Discovery: what the server has
 
-There is no `initialize` in revision 2026-07-28. A client learns what a server is by calling `server/discover`, and the SDK does that when the context manager opens; afterwards the answers hang off the client as properties. The project's `ServerConnection` exposes the ones a host needs, in [`connection.py`](codebox):
+Once the connection is open, the client knows who it is talking to. `ServerConnection`, the project's thin wrapper around `Client`, passes on what a host needs:
 
 ```python
     @property
@@ -299,9 +385,27 @@ There is no `initialize` in revision 2026-07-28. A client learns what a server i
         return list((await self.client.list_prompts()).prompts)
 ```
 
-`server_info` is the name and version the server reports for itself, which under this revision arrives in the `io.modelcontextprotocol/serverInfo` entry of each result's `_meta`, as section 1's result showed; `protocol_version` is the revision in use.
+`server_info` is the name and version that the server gives itself. In this revision it arrives in the `_meta` of a result, and a server may leave it out. Then the property is `None`, so do not build on it.
 
-The SDK's `list_tools`, `list_resources`, `list_resource_templates`, and `list_prompts` all take `cursor` for pagination and `cache_mode` for the client-side cache the SDK keeps, because under 2026-07-28 every complete list result carries `ttlMs` and `cacheScope`. `read_resource` takes `cache_mode` as well. `call_tool` and `get_prompt` do not, and the reason is in the schema: neither `CallToolResult` nor `GetPromptResult` extends `CacheableResult`, so neither carries a freshness hint. [`resources_prompts.py`](codebox) prints all three facts from the SDK itself, and what the post 05 server puts on its lists:
+> **Find the mistake.** All 68 tests of the project pass with this code. Remember how [post 07](mcp-007) described long lists. With which servers will `list_tools` go wrong, and what will the model notice?
+
+<details>
+<summary>Show the mistake</summary>
+
+**With servers that send their list in pages.** The method returns the `.tools` of the first page and throws away `nextCursor`. The model notices nothing, because nobody tells it that there are more tools. Our tests cannot notice either: the server of post 05 is built with `MCPServer`, which always sends a single page.
+
+</details>
+
+For our server one page is enough. For servers that you do not know, go on asking with `cursor=` until `next_cursor is None`. An empty string is still a cursor.
+
+### What the client may remember
+
+The four list methods and `read_resource` take a `cache_mode`, because their results say how long they stay fresh ([post 07](mcp-007)). `call_tool` and `get_prompt` do not, because theirs say nothing about it. The cache is on by default, and `cache=None` turns it off. Our server sends a `ttlMs` of 0 with every list, so the client asks again every time, and none of these lists is served from memory.
+
+<details>
+<summary>Show the caching fields of the four lists</summary>
+
+From [`resources_prompts.py`](codebox):
 
 ```
 tools/list                 ttlMs=0 cacheScope='private'
@@ -310,9 +414,13 @@ resources/templates/list   ttlMs=0 cacheScope='private'
 prompts/list               ttlMs=0 cacheScope='private'
 ```
 
-A `ttlMs` of 0 means the result should be treated as stale at once (the [Caching page](https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/caching)), so the cache that `Client`'s default `CacheConfig()` keeps never serves this server from memory; passing `cache=None` turns it off altogether. Deterministic ordering across requests, which is what makes a list worth caching, is only a **SHOULD** on the [Tools page](https://modelcontextprotocol.io/specification/2026-07-28/server/tools), so a client still has to be correct when a server shuffles.
+</details>
 
-Here is discovery from the outside. The project's command line has a `list` command that connects to every configured server and prints the catalog. [`cli_run.py`](codebox) runs that command in process against a servers file whose one entry starts the post 05 server over stdio:
+A list also need not keep its order. The [Tools page](https://modelcontextprotocol.io/specification/2026-07-28/server/tools) says only that servers **should** return tools in the same order each time. So find a tool by its name.
+
+### The list on the screen
+
+The project's command line prints what it has found. [`cli_run.py`](codebox) runs it:
 
 ```
 $ mcp-host list
@@ -329,15 +437,13 @@ system-info
       Sample CPU usage once a second and report the series.
 ```
 
-The double space after the second `system-info` is the server's version, printed as the empty string it is: post 05's server passes no `version` to `MCPServer`. The `[read-only]` and `[DESTRUCTIVE]` tags come from each tool's `annotations`. They are the server's own claims about itself, the Tools page says a client **MUST** treat them as untrusted unless they come from a trusted server, and printing them next to the tool name is roughly the extent of what a *client* should do with them. Turning them into a decision is the host's job and the subject of the next post.
+The tags in brackets are the server's own claims, its annotations. A client **must** treat them as untrusted unless the server is trusted, so ours shows them and draws no conclusion. What follows from them is for the host to decide, in [post 11](mcp-011).
 
-One naming note that matters later. Two different things in that transcript are both spelled `system-info`, and only one of them belongs to the host. The heading over the tool list is the key from the configuration file, which the user chose and which is unique on that machine. The name printed after `[ok]` is what the server reports for *itself*, and it happens to match here. The Tools page says a server's name is not guaranteed to be unique and **SHOULD NOT** be relied upon to tell servers apart, so a host that must separate two identically named tools keys on the configuration key. Building that catalog is [post 11](mcp-011), which qualifies **both** sides of a collision rather than only the newcomer and leaves every uncontested name alone.
+> **Watch out.** `system-info` appears twice in the second line, and the two are different things. The first is the key from your configuration file. The second is what the server calls itself, and another server may use the same name. If you have to tell servers apart, use the key.
 
 ## 6. Calling a tool, and reading the result properly
 
-This is the section the post is for.
-
-A `tools/call` comes back in one of three shapes. Two of the three are failures, and only one of those two looks like one. [`wire_frames.py`](codebox) starts the post 05 server again and writes three requests to it by hand, with no SDK in the way, then prints each request's `params` and the line that came back:
+Now for the interpreter's missing sentence. [`wire_frames.py`](codebox) writes three calls by hand, and prints what comes back:
 
 ```
 -> {"name": "find_process", "arguments": {"name": "zzz-no-such-process"}}
@@ -348,45 +454,21 @@ A `tools/call` comes back in one of three shapes. Two of the three are failures,
 <- {"jsonrpc":"2.0","id":3,"error":{"code":-32602,"message":"Invalid request parameters","data":""}}
 ```
 
-The third has no `result` member at all, and the SDK's `call_tool` raises on it: `-32602` (`Invalid params`) for a request whose `arguments` is not an object. The second, like section 1's result, is an ordinary success with a flag set, and over HTTP such a result travels with status 200, which [`transports.py`](codebox) confirms (`find_process with a bad argument: HTTP 200, isError true, resultType 'complete'`). The comment on `isError` in the specification's schema says that is how it should be:
+One success and two failures, and only the last looks like one. It has an `error` instead of a `result`, and the SDK raises an exception for it. The second is a normal result with a flag. Over HTTP it even travels with status 200: `find_process with a bad argument: HTTP 200, isError true, resultType 'complete'`.
 
-> Any errors that originate from the tool SHOULD be reported inside the result object, with `isError` set to true, *not* as an MCP protocol-level error response. Otherwise, the LLM would not be able to see that an error occurred and self-correct.
+[Post 03](mcp-003) explained the reason for the two channels, and [post 05](mcp-005) noted that the specification would put the unknown tool into the other one. For a client the lesson is short: **read both, and you need not care which one a server chose.**
 
-So the split is deliberate. The Tools page calls a protocol error something the model is less likely to be able to fix: an unknown tool, a malformed request, a server fault. A tool execution error is something it *can* fix: a date in the past, a value out of range, an application programming interface (API) that answered 503. The first is a JSON-RPC error, the second is `isError: true`, and a client that conflates them makes both worse.
+### One outcome for both kinds of failure
 
-One honest divergence, which [post 05](mcp-005) also notes. The Tools page lists an unknown tool among the protocol errors and prints its example as `-32602`; the SDK, at release 2.3.0, answers the misspelled `get_sysinfo` above with an `isError` result instead. A client written to this post's rule reads both channels, so it handles either answer.
-
-![A decision flow for one tool result. The first branch asks whether the call raised, and a raised call becomes a failed outcome. Otherwise the flow reads isError first, before anything else, and a true value becomes the same failed outcome, so both failure paths converge on one shape. On the success path, structuredContent is taken when present, and each content block is dispatched by its type through five branches for text, image, audio, resource link, and embedded resource, plus a sixth fallback branch for an unknown type from a newer server. Image, audio, and binary resources are summarized rather than inlined so their base64 never reaches the model.](diagrams/02-result-handling.svg)
-
-*Two failure paths, one outcome shape. `isError` is read before the content, and the content has six branches, not one.*
-
-### The flag is a plain `bool`
-
-Two facts worth pinning, printed by [`lying_client.py`](codebox) against `mcp==2.3.0`:
-
-```
-FieldInfo(annotation=bool, required=False, default=False, alias='isError', alias_priority=1)
-1 validation error for CallToolResult
-is_error
-  Input should be a valid boolean [type=bool_type, input_value=None, input_type=NoneType]
-```
-
-`is_error` is a plain `bool` with a default of `False`. It is **not** `bool | None`, so absent and false mean the same thing, as the specification also says, and a client must treat them that way. Passing `None` explicitly is not a way of saying "unknown"; it is a validation error.
-
-On the wire the field is `isError`; the Python SDK exposes it as `is_error`. Same rule as everywhere else in this series: camelCase on the wire, snake_case in Python.
-
-### One outcome type, two failure paths
-
-The fix is not "remember to check `is_error` at every call site". The fix is to make it impossible to forget, by giving the caller a type that has already folded both failures into one flag. From [`results.py`](codebox):
+You could try to remember the flag at every call. It is safer to need only one place that knows about it. In [`results.py`](codebox), this function turns a result into a `ToolOutcome`:
 
 ```python
 def read_result(tool: str, result: CallToolResult) -> ToolOutcome:
     """Turn a `CallToolResult` into something a host can branch on.
 
-    `result.is_error` is checked explicitly, and it is the first thing
-    checked. It is optional on the wire and defaults to False, so absent and
-    false mean the same thing; and it is *not* an exception, so nothing
-    upstream of here will have caught it.
+    `result.is_error` is checked explicitly. It is optional on the wire and
+    defaults to False, so absent and false mean the same thing. And it is
+    *not* an exception, so nothing upstream of here will have caught it.
     """
     blocks = tuple(describe_block(b) for b in (result.content or []))
     return ToolOutcome(
@@ -398,7 +480,7 @@ def read_result(tool: str, result: CallToolResult) -> ToolOutcome:
     )
 ```
 
-and, one level up, in [`connection.py`](codebox):
+And in [`connection.py`](codebox), the exceptions join it:
 
 ```python
     async def call_tool(
@@ -406,10 +488,15 @@ and, one level up, in [`connection.py`](codebox):
     ) -> ToolOutcome:
         """Call a tool and come back with something safe to branch on.
 
-        Both failure modes are folded into `ToolOutcome.ok`:
+        Two kinds of failure are folded into `ToolOutcome.ok`:
 
-        - the call raised, meaning the transport or the protocol failed;
-        - the call returned with `is_error`, meaning the tool itself failed.
+        - the call raised: a protocol error, a stdio server that died, a
+          `read_timeout_seconds` that ran out, or an answer the SDK rejected;
+        - the call returned with `is_error`: the server reports a failure.
+
+        A lost HTTP connection is neither. The transport cancels the code
+        inside `open_connection`, and the exception leaves that block. Handle
+        it there.
 
         The broad `except Exception` is deliberate and is the one place in
         this project where one belongs. A host that dies because one tool call
@@ -422,13 +509,29 @@ and, one level up, in [`connection.py`](codebox):
         return read_result(name, result)
 ```
 
-What matters is that both paths, raised and returned, converge on `ToolOutcome.ok is False`, so downstream code has one shape to handle rather than two. On section 1's result, [`lying_client.py`](codebox) prints `read_result: ok=False` and the first line of what the model is sent:
+Now a failed call gives the host `ok=False`, whether it raised or carried the flag. What goes to the model comes from `ToolOutcome.for_model`, which puts the missing sentence back in front:
 
 ```
 TOOL FAILED (find_process): Error executing tool find_process: 2 validation errors for find_processArguments
 ```
 
-The test that keeps this honest drops one level below the wrapper and looks at what the SDK actually handed back, in [`test_client.py`](codebox):
+A model can work with a failure that it can recognise. It may correct the argument and call again.
+
+<details>
+<summary>Show the flag in Python, and the test that guards it</summary>
+
+On the wire the field is `isError`, and in Python `is_error`. [`lying_client.py`](codebox) prints its definition, and what happens if you set it to `None`:
+
+```
+FieldInfo(annotation=bool, required=False, default=False, alias='isError', alias_priority=1)
+1 validation error for CallToolResult
+is_error
+  Input should be a valid boolean [type=bool_type, input_value=None, input_type=NoneType]
+```
+
+So a missing flag means `False`, as the specification says. The comment on `isError` in the schema gives the reason for the whole design: "Any errors that originate from the tool SHOULD be reported inside the result object, with `isError` set to true, *not* as an MCP protocol-level error response. Otherwise, the LLM would not be able to see that an error occurred and self-correct."
+
+This test in [`test_client.py`](codebox) looks at the result one level below our wrapper:
 
 ```python
 async def test_the_raw_result_would_have_looked_successful():
@@ -442,21 +545,44 @@ async def test_the_raw_result_would_have_looked_successful():
         assert read_result("find_process", raw).ok is False
 ```
 
-Read the two middle assertions together. `is_error` is `True` **and** `result_type` is `"complete"`, on the same object, from a call that did not raise. That is the whole defect in two lines, and it is why the checking cannot live in an `except` clause.
+</details>
 
-### Five content block types, and a sixth branch
+**One failure gets past this function.** Over Streamable HTTP, the server can disappear, or stay silent for longer than the HTTP client allows. Then the transport's task group cancels the code inside the connection block, our `call_tool` with it. No outcome comes back. The whole `async with` ends with an `ExceptionGroup`, and in it is a `ConnectError` or a `ReadTimeout`.
 
-`content` is a list of blocks, and the union has five members, the same five [post 06](mcp-006) writes from the server's end. Handling only one of them is the second defect from section 1. The fields below are the ones the specification marks required.
+So a host needs a handler around the block as well, one for each connection. A stdio server that dies does not need it: there the call itself raises, and we get `ok=False`. The same is true of a `read_timeout_seconds` that runs out first, and then the connection stays usable.
 
-| `type` | Required fields | What a client should do with it |
+> **Predict first.** A server has a tool `move_file`. It moves the file, and then returns data that do not fit the tool's own output schema. Our client checks answers against that schema. What does `conn.call_tool` give us, and where is the file?
+>
+> - **A.** `ok=False`, and the file has moved.
+> - **B.** `ok=False`, and the file is where it was.
+> - **C.** `ok=True`, and the file has moved.
+
+<details>
+<summary>Check your prediction</summary>
+
+**A.** By the time anybody looks at the answer, the tool has done its work. If the client finds the fault, the SDK raises an exception, as [post 06](mcp-006) showed, and our `except` makes `ok=False` of it. If the server finds it first, the result says `isError: true`, and the flag is the same. B reads "failed" as "did not happen".
+
+</details>
+
+So `ok=False` only means "we have no good answer". A timeout leaves the same doubt, and so does a block that ended because the connection was lost. Before a host repeats a call that changes something, it should look at what is there.
+
+![A decision flow for one tool result. The first question is whether the call raised, and a yes becomes a failed outcome. Otherwise the flow asks whether is_error is true, before the content is used, and a yes becomes the same failed outcome. On the success path, structuredContent is expected when the tool declares an output schema, and each content block is dispatched by its type through five branches for text, image, audio, resource link, and embedded resource, plus a sixth branch for an unknown type from a newer server. Images, audio, and binary resources are described and not inlined.](diagrams/02-result-handling.svg)
+
+*Above the line, did it work? Below it, what did it bring?*
+
+### Five kinds of block, and a sixth branch
+
+The second defect was the join over `.text`. [Post 06](mcp-006) listed the five kinds of content block from the server's end. This is what a client does with them:
+
+| `type` | Required fields | What to do with it |
 |---|---|---|
 | `text` | `text` | Use it. This is the common case. |
-| `image` | `data` (base64), `mimeType` | Display it, or describe it. Never paste the base64 into the model's context. |
-| `audio` | `data` (base64), `mimeType` | The same. |
-| `resource_link` | `uri`, `name` | A pointer, not the content. Decide whether to follow it. |
-| `resource` | a nested `resource` with `uri`, plus `text` or `blob` | Inline the text form; summarize the blob form. |
+| `image` | `data` (Base64), `mimeType` | Show it or describe it. Never paste the Base64 into the model's text. |
+| `audio` | `data` (Base64), `mimeType` | The same. |
+| `resource_link` | `uri`, `name` | It is only a pointer. Decide whether to follow it. |
+| `resource` | a nested `resource` with `uri`, plus `text` or `blob` | Pass on the text, describe the blob. |
 
-`describe_block` in [`results.py`](codebox) flattens each of them into a `kind`, a rendering safe to put in front of a model, and a `data` dictionary keeping what a host might act on. [`content_blocks.py`](codebox) passes one block of each type through it, plus one whose type no revision defines:
+`describe_block` in [`results.py`](codebox) makes a safe line of text from each, and keeps the original for the host. [`content_blocks.py`](codebox) tries all five, both forms of the last one, and a kind that does not exist. A line break is printed as ` | `:
 
 ```
 TextContent      kind=text           12 processes
@@ -468,26 +594,26 @@ EmbeddedResource kind=resource       resource file:///x.bin (application/octet-s
 FutureContent    kind=unknown        unsupported content block: hologram
 ```
 
-(The script prints a newline inside a rendering as ` | `.) Two of its choices are worth arguing for.
+**Pictures are described.** A screenshot can be a megabyte of Base64. As text it would fill a large part of the model's context and tell it nothing. The line says that there is a picture, and `block.data` still holds it, so the host can show it to the user, or hand it to a model that reads images.
 
-**Binary payloads are described, never inlined.** A screenshot can be a megabyte of base64, and pasting it into a transcript costs a large share of the model's context and tells the model nothing, so the rendering names the type and the size while `block.data["data"]` still holds the payload for a host that wants to draw it (`the image payload is still kept for the host: 4096 characters`).
-
-**An unknown block type is a placeholder, not a crash.** The content union is versioned, and a newer server may one day send a type this client has never heard of. The final branch of the `isinstance` chain in `describe_block` catches it:
+**An unknown kind gets a placeholder.** A later revision may add a sixth kind. These two lines at the end of `describe_block` are ready for it:
 
 ```python
     kind = getattr(block, "type", None) or type(block).__name__
     return Block("unknown", f"unsupported content block: {kind}", {"type": kind})
 ```
 
-A client that raises on an unrecognized `type` fails an entire tool call because one block in it came from the future.
+Without them, one new block would cost you the whole result.
 
 ### `structuredContent` is a separate field
 
-If a tool declares an `outputSchema`, its result carries `structuredContent` as well as `content`, and that is the machine-readable form of the same answer. On the wire it is `structuredContent`; the Python SDK exposes it as `structured_content`. It can be any JSON value since SEP-2106 (Specification Enhancement Proposal 2106) loosened it from an object, so a client must not assume a dictionary; the SDK types it as `Any`.
+If a tool declares an `outputSchema`, the same answer also arrives as data, in `structuredContent` (in Python, `structured_content`). `ToolOutcome` keeps both forms. Since SEP-2106, a proposal that changed the specification, it can be any JSON value. So do not assume a dictionary.
 
-The Tools page says a tool that returns structured content **SHOULD** also return the serialized JSON in a text block, for backward compatibility, which is what the first result in this section carries. So a client that reads only `content` usually gets *something*, and that "usually" is what makes the bug hard to notice. `ToolOutcome` keeps both, and falls back to the structured form when there are no text blocks at all; [`content_blocks.py`](codebox) prints `structuredContent and no text block: [3, 1, 2]` for a result whose only payload is a list.
+> **Watch out.** A client that ignores this field seems to work, because a server **should** repeat the data as text for older clients. Should is not must. Our `for_model` uses the data only when no content block gives a line: `structuredContent and no text block: [3, 1, 2]`. A picture does give a line. So for a picture with data, the model reads the description and never learns of the data. The host has to look at `outcome.structured`.
 
-Finally, **concurrent `call_tool` calls on one client are safe.** Request identifier correlation is the client's job, so `asyncio.gather` over several calls on one connection needs no lock. [`wire_frames.py`](codebox) sends three `find_process` calls at once over one stdio connection:
+### Several calls at once
+
+You may start several calls on one client without a lock. Each request has its own `id`, and the client gives every answer to the caller that waits for it. Three calls through `asyncio.gather` over one stdio connection, from [`wire_frames.py`](codebox):
 
 ```
 request ids on the wire: [2, 3, 4]
@@ -495,58 +621,25 @@ each result's query, in the order gather returned them: ['zzz-a', 'zzz-b', 'zzz-
 every answer matched its call: True
 ```
 
-[Post 11](mcp-011) leans on that hard.
+[Post 11](mcp-011) uses this when a model asks for several tools in one turn.
 
 ## 7. Handling `input_required` from the client side
 
-[Post 08](mcp-008) built Multi Round-Trip Requests (MRTR) from the server's side. Here is the same mechanism seen from the client, which is where it stops being abstract, because the client is now the one that has to answer.
+So far every call ended with an answer. [Post 08](mcp-008) showed the other possibility: the server returns `input_required`, the client collects what is missing, and calls the same tool again. That is a Multi Round-Trip Request (MRTR), and the asking is called elicitation. This time you are the one who has to answer.
 
-Under revision 2026-07-28 a server has no back channel. It cannot call into the client and wait. So a tool that needs a human answer does not ask, it **returns**, and the client calls the same tool again with the answer attached. [`mrtr_client.py`](codebox) drives `terminate_process` by hand over stdio for process identifier (PID) 999999, which is not running, so nothing can be terminated. This is the first leg, printed in full because the shape is the lesson, except that the script replaces the sealed part of `requestState`, which differs on every run, with `<sealed>`:
+[`mrtr_client.py`](codebox) plays it through over stdio, for a process that does not exist. The messages are the ones that Section 4 of post 08 prints. A client has to get four things right in the second call:
 
-```json
-{
-  "_meta": {
-    "io.modelcontextprotocol/serverInfo": {
-      "name": "system-info",
-      "version": ""
-    }
-  },
-  "resultType": "input_required",
-  "inputRequests": {
-    "system_info.interactive:_confirm_terminate": {
-      "method": "elicitation/create",
-      "params": {
-        "mode": "form",
-        "message": "Terminate process 999999 (unknown)? This cannot be undone.",
-        "requestedSchema": {
-          "properties": {
-            "confirm": {
-              "description": "Confirm that this process should be terminated.",
-              "title": "Confirm",
-              "type": "boolean"
-            },
-            "reason": {
-              "default": "",
-              "description": "Optional note recorded in the server log.",
-              "title": "Reason",
-              "type": "string"
-            }
-          },
-          "required": [
-            "confirm"
-          ],
-          "type": "object"
-        }
-      }
-    }
-  },
-  "requestState": "v1.<sealed>"
-}
-```
+1. **The same tool with the same arguments.** Each call is complete in itself, and may reach another copy of the server.
+2. **Each answer under the server's key.** Ours is `system_info.interactive:_confirm_terminate`. It looks like a module and a function, and another server's key may look like anything.
+3. **The `requestState` untouched.** The [MRTR page](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr) says that a client **must** send back the exact value, and **must not** inspect, parse, or modify it.
+4. **A new `id`.**
 
-Three things to read off it. `inputRequests` is a **map**, keyed by identifiers the server chose, so a server may ask several questions in one round and the client must answer them by key. The values are bare request objects with a `method` and `params` and no JSON-RPC envelope, because they are not requests on the wire. And `requestState` is an opaque string, about 400 characters long in this post's runs, which the [MRTR page](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr) says the client **MUST** echo back exactly and **MUST NOT** inspect, parse, or modify.
+The script checks the last two: `JSON-RPC ids of the two legs: 2 and 3; requestState echoed byte for byte: True`. Then it breaks the rules, once with one character of the state changed and once with other arguments. The server refuses both in the same words: `MCPError(-32602, 'Invalid or expired requestState', {'reason': 'invalid_request_state'})`.
 
-The reply is the same tool, the same arguments, a **new** JSON-RPC identifier, and two extra parameters. These are the retry's `params` as the client wrote them, with `_meta` left out and `requestState` shortened again:
+<details>
+<summary>Show the second call and its result</summary>
+
+These are the `params` that the client wrote, without `_meta`. The script shortens the sealed state, which is about 400 characters long:
 
 ```json
 {
@@ -566,7 +659,7 @@ The reply is the same tool, the same arguments, a **new** JSON-RPC identifier, a
 }
 ```
 
-The script prints the identifiers of the two legs and checks the echo: `JSON-RPC ids of the two legs: 2 and 3; requestState echoed byte for byte: True`. The second leg completes:
+And this is what came back:
 
 ```json
 {
@@ -590,17 +683,13 @@ The script prints the identifiers of the two legs and checks the echo: `JSON-RPC
 }
 ```
 
-Note that "the user said no" came back as a **successful** result with `isError` false. A refusal is an outcome, not an error; a server that reported it as `isError: true` would tell the model that the tool had failed.
+</details>
 
-There are two ways to be the client in that exchange, and one thing that is not optional in either of them.
+The user said no, and `isError` is `false`. A refusal is a normal outcome, so our reader reports `ok=True`. Whoever reads `ok` as "it was done" has misread it.
 
-![Three lanes under a band stating that passing an elicitation callback is what puts the elicitation capability into the clientCapabilities carried on every request, and that the manual path never invokes the callback and still needs one. The first lane connects without a callback and dead-ends: the server refuses with -32021, MISSING_REQUIRED_CLIENT_CAPABILITY, before it ever asks. The second lane hands the SDK a callback and lets it drive the retry. The third lane drives the same loop by hand through allow_input_required, answering each key the server chose. Both converge on one CallToolResult, and a band across the bottom explains the round cap and the question digest.](diagrams/03-two-ways-to-answer.svg)
+### Let the SDK do it
 
-*The two paths differ only in who writes the loop. Neither runs at all without a callback on the `Client`.*
-
-### The automatic path
-
-In practice a host does not write that loop. Hand `Client` an `elicitation_callback` and the SDK drives the whole thing: it dispatches each entry of `inputRequests` to the callback, retries with the answers and the echoed `request_state`, and returns a plain `CallToolResult`. The loop is bounded by `input_required_max_rounds`, which defaults to 10, and running past it raises `InputRequiredRoundsExceededError`. [`mrtr_client.py`](codebox) lets the SDK drive the same call three times, with a callback that accepts with `confirm` false, one that declines, and one that cancels:
+You rarely have to write that loop. Give `Client` an `elicitation_callback`, and the SDK calls it for each question, sends the second call, and hands you a normal result:
 
 ```
 Client.input_required_max_rounds defaults to 10
@@ -609,7 +698,22 @@ decline                isError=false  Not terminated. The user declined to confi
 cancel                 isError=false  Not terminated. The confirmation was dismissed for process 999999.
 ```
 
-`interactive.py` supplies the callback, and its interesting part is not the adapter but the console responder underneath it. From [`interactive.py`](codebox):
+What remains for you is the callback, and in a terminal it has to wait for a person.
+
+> **Predict first.** Your host talks to two servers in one event loop, the single loop that takes turns between all its coroutines. One server asks a question, and your callback reads the answer with Python's `input()`. The user goes to make tea. Meanwhile the other server hangs, in a call with a timeout of five seconds. When do you hear of the timeout?
+>
+> - **A.** After five seconds.
+> - **B.** When the user presses Enter.
+> - **C.** Never, because `input()` cancels the other calls.
+
+<details>
+<summary>Check your prediction</summary>
+
+**B.** `input()` does not give up its turn, so the loop stands still. The five seconds pass, but the code that would report it is waiting for its turn too. Nothing is cancelled, and every connection of the host is stuck until somebody presses a key.
+
+</details>
+
+So the project's [`interactive.py`](codebox) reads the line in another thread:
 
 ```python
 async def _ask(prompt: str) -> str:
@@ -625,11 +729,11 @@ async def _ask(prompt: str) -> str:
         return ""
 ```
 
-**Never call bare `input()` inside a coroutine.** It blocks the event loop for as long as the person takes to read the question. Nothing else progresses, no other server's call completes, and every timeout in the process waits on a loop that is not running. It is one of the easiest ways to make an async host feel broken, and `asyncio.to_thread` costs one line. The `EOFError` branch matters too: piped input that runs out, or a closed terminal, should read as "no", not as a crash.
+The `except` is worth copying too. When nobody can answer any more, the safe reading is "no".
 
-### The manual path
+### Do it by hand
 
-Driving it by hand is still worth knowing, because a host that batches several servers' questions into one dialog has to. `call_with_input` in [`interactive.py`](codebox) does it through the session, whose `call_tool(..., allow_input_required=True)` returns the `InputRequiredResult` instead of resolving it:
+Sometimes you want the loop in your own hands. A host may want to put the questions of two servers into one form, or save a half-finished call and go on after a restart. The method on the session returns the question if you pass `allow_input_required=True`. This is the core of `call_with_input` in [`interactive.py`](codebox):
 
 ```python
     result = await session.call_tool(name, arguments, allow_input_required=True)
@@ -651,20 +755,19 @@ Driving it by hand is still worth knowing, because a host that batches several s
         )
 ```
 
-Three rules hold that together, and breaking any of them makes the call fail or spin until it hits the cap.
+The first three rules are all in it, and the new `id` is the SDK's work.
 
-1. **Same tool name and the same arguments on every leg.** The arguments are not "already sent". Each leg is a complete, independent request that may land on a different server instance.
-2. **Echo `request_state` verbatim.** The server encodes the state of the exchange in it, and the SDK's server seals it and binds it to the request. [`mrtr_client.py`](codebox) retries once with one character of it changed and once with it attached to other arguments, and the post 05 server refuses both the same way: `MCPError(-32602, 'Invalid or expired requestState', {'reason': 'invalid_request_state'})`.
-3. **Key the responses by the server's keys.** They are strings the server chose; in the capture above the key happens to be `module:qualname`, and a client must not depend on that.
+The loop needs a limit. Post 08 showed a server that rewords its question each time, so that no answer ever counts. The SDK's client gives up after ten rounds, and ours after eight. With the limit set to 3, the script's callback says yes three times, and then the call ends in an `InputRequiredRoundsExceededError`.
 
-There is also a rule about the *server's* side that bites client authors. The SDK's server matches a recorded answer against a digest of the exact question text. If a server rewords its question between rounds, by including a timestamp or a live reading, the answer never matches, the server asks again, and the call runs to the round cap. From the outside it looks as though the user's answer was ignored. [`mrtr_client.py`](codebox) builds a throwaway server whose question carries a counter, and calls it with the cap set to 3:
+<details>
+<summary>Show the error, and the test on our own server</summary>
 
 ```
 InputRequiredRoundsExceededError: Server returned InputRequiredResult for more than 3 rounds; raise input_required_max_rounds on the Client, or use client.session.<method>(..., allow_input_required=True) to drive the loop manually.
 questions the callback answered: 3
 ```
 
-The project pins the good behavior of the post 05 server by counting, in [`test_client.py`](codebox):
+Raising the limit, as the message suggests, does not help with such a server. For the server of post 05, a test in [`test_client.py`](codebox) counts the questions:
 
 ```python
 async def test_the_question_is_asked_once_per_call():
@@ -678,25 +781,29 @@ async def test_the_question_is_asked_once_per_call():
     assert len(responder.seen) == 1
 ```
 
-### Passing a callback is what declares the capability
+</details>
 
-This is the trap, and it is worth its own paragraph because the manual path never invokes the callback, which makes it look optional.
+### The callback that is never called
 
-**It is not optional.** A `Client` with no `elicitation_callback` declares no elicitation capability in its per-request `_meta` (section 3's frame shows the declaration a callback adds), and the Base protocol page requires a server that needs an undeclared capability to refuse with `-32021` (`MISSING_REQUIRED_CLIENT_CAPABILITY`) and a `data.requiredCapabilities` member naming what is missing. Here is the real one, raised by `client.call_tool` in [`mrtr_client.py`](codebox) against a client that connected without a callback:
+The loop by hand never uses the callback. So it seems safe to leave it out, and then every question fails:
 
 ```
 MCPError(-32021, "Client did not declare the form elicitation capability required by resolver 'system_info.interactive:_confirm_terminate'", {'requiredCapabilities': {'elicitation': {'form': {}}}})
 ```
 
-The server refused before it asked anything, and the data names exactly what to add. Note the resolver in the message: it is the same key that appears in `inputRequests` when the call gets that far.
+**Passing a callback is what declares the capability.** Without one, the `_meta` of your requests does not say that you can ask a user, and a server **must not** send a question that the client has not declared. It refuses with `-32021` (`MissingRequiredClientCapability`) before it asks. Through `open_connection` this becomes `ok=False`, and your users will tell you that the tool is broken.
 
-The manual path still needs a callback on the `Client`, purely as the declaration. Through `open_connection` the same refusal becomes a failed outcome rather than a crash (`through open_connection: ok=False`), and the project pins that with a test of its own, because otherwise the bug report says "the tool is broken".
+![Three lanes under a band stating that passing an elicitation callback is what puts the elicitation capability into the clientCapabilities carried on every request, and that the manual path never invokes the callback and still needs one. The first lane connects without a callback and dead-ends: the server refuses with -32021 before it ever asks. The second lane hands the SDK a callback and lets it drive the retry. The third lane drives the same loop by hand through allow_input_required, answering each key the server chose. Both converge on one CallToolResult, and a band across the bottom explains the round cap.](diagrams/03-two-ways-to-answer.svg)
 
-Two of the three request types a server may put in `inputRequests` are deprecated in this revision: `sampling/createMessage` and `roots/list` still appear in the union, and elicitation is the only client feature that is not deprecated. The project answers `roots/list` with an empty list, an honest answer for a host that exposes no filesystem roots, and refuses sampling outright.
+*Two ways to write the loop. Both need the callback, and only one of them calls it.*
+
+> **Good to know.** One callback declares both kinds of question, forms and links to a web page (`"url"` in the message of Section 3). So check `params.mode` before you draw a form. Our `ConsoleResponder` shows the address and asks whether the user is done.
+
+Two other requests can stand in `inputRequests`, for sampling and for roots, and both are deprecated. Our client declares neither, so a server must not send them. If one does, our loop by hand answers roots with an empty list, and refuses sampling.
 
 ## 8. Resources and prompts
 
-Tools get the attention. The other two primitives, which [post 07](mcp-007) covers from the server's side, take a few lines between them. From [`resources_prompts.py`](codebox):
+The other two things that a server offers ([post 07](mcp-007)) take a line each. From [`resources_prompts.py`](codebox):
 
 ```python
         read = await client.read_resource("system://processes/top")
@@ -704,36 +811,36 @@ Tools get the attention. The other two primitives, which [post 07](mcp-007) cove
         prompt = await client.get_prompt("diagnose_performance", {"symptom": "slow"})
 ```
 
-which prints:
-
 ```
 resources/read system://processes/top: first line '| PID | Name | Memory (MB) |'
 prompts/get diagnose_performance: 1 message(s), role 'user'
 ```
 
-Two things a client author should know. First, `resources/read` and `prompts/get` take part in MRTR exactly as `tools/call` does, because all three methods' parameters extend the same retry parameters in the schema; any of them can answer with `input_required` and expect a retry, and the SDK's `read_resource` and `get_prompt` drive that loop just as `call_tool` does. Those three methods, and only those three, take `inputResponses` and `requestState`.
+**Both can ask questions too.** `resources/read` and `prompts/get` may return `input_required`, just like `tools/call`, and no other method may. The SDK runs the same loop for all three.
 
-Second, resource-not-found is `-32602` in this revision, not `-32002`. The [Resources page](https://modelcontextprotocol.io/specification/2026-07-28/server/resources) says a server **MUST** answer a missing resource with `-32602` and a client **SHOULD** still accept `-32002` from an older server, which used that code. Asking the post 05 server for a Uniform Resource Identifier (URI) it does not have raises, because it is a protocol error and not a tool failure:
+**Their failures do raise.** There is no `isError` here. A resource that does not exist is a protocol error:
 
 ```
 MCPError(-32602, 'Unknown resource: system://does/not/exist', {'uri': 'system://does/not/exist'})
 ```
 
+> **Tip.** Treat `-32002` as "not found" as well. A server **must** now send `-32602` for a missing resource, but earlier revisions used the other code. The [Resources page](https://modelcontextprotocol.io/specification/2026-07-28/server/resources) says that clients **should** still accept it.
+
 ## 9. When not to write a client
 
-**When the goal is only to test a server.** `Client(server_object)` in a test file is three lines and gives the real request path. No wrapper is needed for that, and [post 12](mcp-012) shows the pattern properly.
+You can build one now. Here are four reasons not to:
 
-**When an existing host will do.** If the users already live in an editor or a desktop application that speaks MCP, shipping a server and a configuration snippet is a smaller product than shipping a client.
+- **You only want to test a server.** `Client(server_object)` in a test is three lines, and needs no wrapper ([post 12](mcp-012)).
+- **An existing host will do.** If your users already work in an editor or a desktop application that speaks MCP, a server and a few lines of configuration are the smaller product.
+- **Nobody has decided what the host is for.** Which model, which tools, when to ask the user: those decisions live in the host. A client is plumbing, and laying pipes first can hide that nobody has made them.
+- **It has to work with every server.** A client that you give to other people meets servers that you have never seen. Then you need the conformance suite, to find the places where your client speaks a dialect.
 
-**When nobody has decided what the host is for.** A client is transport plumbing. The interesting decisions (which model, which tools to expose, what to prompt about) live in the host, and building the plumbing first can hide the fact that nobody has made them.
+## 10. Make it run: the project and the scripts behind this post
 
-**When conformance matters more than control.** A client shipped to other people has to be right about every server it meets, and needs the conformance suite to find the dialect its authors invented without noticing.
+The project depends on the server of [post 05](mcp-005). It has 68 tests, shared with [post 11](mcp-011), and those that need a server open it in memory.
 
-## 10. Make it run: the project, the command line, and the scripts behind this post
-
-The project is the post's code, in the [code panel](codebox); it depends on [post 05](mcp-005)'s project by path. Its command line lists the catalog of `servers.example.json`, inspects one server's tools, resources and prompts, and calls a tool, and its suite passes.
-
-The suite:
+<details>
+<summary>Show the test run</summary>
 
 ```
 tests\test_catalog.py .............                                      [ 19%]
@@ -741,12 +848,24 @@ tests\test_client.py ......................                              [ 51%]
 tests\test_permissions.py ..................                             [ 77%]
 tests\test_results.py ...............                                    [100%]
 
-============================= 68 passed in 7.81s ==============================
+============================= 68 passed in 9.08s ==============================
 ```
 
-Sixty-eight tests across posts 10 and 11, every one that needs a server connecting to post 05's in memory. The count is the result; the seconds vary by machine. Without a `servers.json` of its own the command line falls back to `servers.example.json` and says so on its first line (`[info] no servers.json; using servers.example.json`).
+</details>
 
-The `isError` path, end to end through the command line, calling `find_process` with a string where an integer belongs, as [`cli_run.py`](codebox) runs it:
+Eight scripts in the [code panel](codebox) print everything else that this post quotes. Press Run on any of them. Each needs a few seconds, or half a minute on a busy machine. It starts the servers that it needs, and stops them again.
+
+- [`lying_client.py`](codebox): the naive client, the raw result, and the flag (Sections 1 and 6).
+- [`wire_frames.py`](codebox): what a client writes, three calls by hand, and three at once (Sections 3 and 6).
+- [`transports.py`](codebox): one server reached in three ways, and two wrong addresses (Sections 3 and 6).
+- [`lifetimes.py`](codebox): the leaked process, and the connection that cleans up (Sections 3 and 4).
+- [`resources_prompts.py`](codebox): caching fields, one resource, and one prompt (Sections 5 and 8).
+- [`content_blocks.py`](codebox): five kinds of block and an unknown one (Section 6).
+- [`mrtr_client.py`](codebox): both ways of answering, and what the server refuses (Section 7).
+- [`cli_run.py`](codebox): the command line, listing tools and calling one (Sections 5 and 10).
+
+<details>
+<summary>Show a failed call on the command line</summary>
 
 ```
 $ mcp-host call find_process --args '{"limit": "not-a-number"}'
@@ -760,69 +879,90 @@ limit
 (exit code 1)
 ```
 
-The prefix is the whole point. `TOOL FAILED (find_process):` is added by `ToolOutcome.for_model`, and it is what the model sees. A model can recover from a tool error it can read; it cannot recover from one that arrives disguised as an answer.
+</details>
 
-Everything the project prints is plain American Standard Code for Information Interchange (ASCII), on purpose: when output on Windows goes to a pipe or a file, Python encodes it with the system code page, often cp1252, which has no checkmark and no arrow, so `print` raises `UnicodeEncodeError` and the traceback points at the output code rather than at the glyph. `[ok]` and `->` render everywhere.
+> **Good to know.** The project prints `[ok]` and `->` instead of a tick and an arrow. When output on Windows goes to a pipe or a file, Python often encodes it as cp1252, which has neither character. Then `print` raises a `UnicodeEncodeError`, and the traceback points at your output code.
 
-Eight scripts under `snippets/` print every transcript quoted above that the suite does not. Each runs with no arguments, in about ten seconds or less here, in an environment that pins `mcp[cli]==2.3.0`, `psutil` and `httpx<1`. Each imports this project, [post 05](mcp-005)'s server, or both, starts any server it needs itself, and stops it before it exits; none needs a host or any network beyond 127.0.0.1.
+## Case file: the dome that never opened
 
-- [`lying_client.py`](codebox): sections 1 and 6: the naive client, the raw result, isError's type.
-- [`wire_frames.py`](codebox): sections 3 and 6: the frames a client writes, three result shapes, concurrent calls.
-- [`transports.py`](codebox): sections 3, 6 and 11: memory, stdio, HTTP; headers; a trailing slash; stdio://.
-- [`lifetimes.py`](codebox): sections 4 and 11: the hand-rolled leak, open_connection, a timedelta.
-- [`resources_prompts.py`](codebox): sections 5 and 8: cache hints, a resource, a prompt, -32602.
-- [`content_blocks.py`](codebox): section 6: all five content block types and an unknown one.
-- [`mrtr_client.py`](codebox): section 7: both legs by hand, the callback, -32021, the round cap.
-- [`cli_run.py`](codebox): sections 5 and 10: the command line's list and call.
+This observatory is invented. It is small, it is run by volunteers, and its telescope can work through a night alone. An assistant plans the night and calls the tools of a server that came with the telescope. The client between them was written by Ines, one of the volunteers. The committee asks you whether the assistant may go on observing without a person beside it.
 
-[`transports.py`](codebox) and [`lifetimes.py`](codebox) together are this post's end-to-end check: every transport through one code path, a tool failure that no `except` sees, and the process table read after each connection closes. [`cli_run.py`](codebox) runs the command line in process with a temporary servers file pointing at the root environment's interpreter, so its first line differs from the project's own run in the way just described.
+After the first night, the assistant's report says: "The dome is open. The wind is 62 km/h, and the limit is 50." In the morning the dome was closed, and it had not moved all night. "My client caught no exception," says Ines, "so the server must have told us that the dome was open."
 
-## 11. What can go wrong?
+> **Case question 1.** What do you ask Ines for?
+>
+> - **A.** The result of `open_dome`, exactly as the server sent it.
+> - **B.** The conversation of that night, exactly as the model saw it.
+> - **C.** The client's log of exceptions, with the exact times.
 
-Three failures belong to the sections that explain them: the `ExceptionGroup` that an `except` around a whole `async with` block never catches (section 4), the missing elicitation callback that turns every question into `-32021` (section 7), and the reworded question that runs a call to the round cap (section 7). Three more are mistakes of the first hour, each printed by one of the scripts above.
+<details>
+<summary>Check your answer</summary>
 
-**Passing `"stdio://..."` to `Client`.** A string is always an HTTP URL, so the HTTP library rejects the scheme, and the error arrives wrapped, as section 4 explained. [`transports.py`](codebox) prints:
+**A.** A failed tool raises nothing, so an empty log fits a closed dome as well as an open one, and C cannot help. B shows what the client passed on. If the client left something out, it is missing there too. Only the raw result can show what the server said.
 
-```
-raised ExceptionGroup; inside it: UnsupportedProtocol: Request URL has an unsupported protocol 'stdio://'.
-```
+</details>
 
-A stdio server goes in as `StdioServerParameters(...)`, or as `stdio_client(StdioServerParameters(...))`.
+The raw result has `isError: true` and the text "Wind 62 km/h, limit 50." The server had said no. The client passed on the text without the flag, and the model made a cheerful sentence of it.
 
-**A `timedelta` for `read_timeout_seconds`.** 1.x code passes one; 2.x wants a float of seconds, and nothing checks the type at the constructor. The failure arrives at the first request, inside the timeout arithmetic, naming no parameter at all, as [`lifetimes.py`](codebox) prints:
+Ines adds the check, and failures now carry a label. The second night is calm. The assistant takes a test picture, reports "The test exposure is finished", and starts the series. By morning there are forty black pictures, because the lens cap was on. In the raw result of `take_test_picture`, `isError` is `false`, and `content` holds a text, "Exposure finished", and an image. After its check of the flag, the client still joins the `.text` of all blocks that have one.
 
-```
-escaped as ExceptionGroup; inside it: TypeError: unsupported operand type(s) for +: 'float' and 'datetime.timedelta'
-```
+> **Case question 2.** Forty pictures were black, and nobody was warned. Where was the warning lost?
+>
+> - **A.** At the server, which should have set `isError` for a black picture.
+> - **B.** At the model, which read the text and paid no attention to the picture.
+> - **C.** At the client, which dropped the picture and did not mention it.
 
-**A trailing slash on the endpoint path.** The post 05 server, mounted at `/mcp`, answers a POST to `/mcp/` with a redirect and an empty body rather than 404. The SDK's client follows a redirect that keeps the endpoint's origin and the request method, so it connects anyway; a hand-written client that does not follow redirects sees nothing worth reading:
+<details>
+<summary>Check your answer</summary>
 
-```
-POST /mcp/ without following redirects: HTTP 307, Location http://127.0.0.1:PORT/mcp, body 0 bytes
-the SDK client on /mcp/: connected, 4 tools
-```
+**C.** The image block has no `.text`, so it vanished in the join. The model could not ignore a picture that it never heard of. The server was right as well: the camera had been told to take a picture, and it took one. A description such as `image (image/png, ...)` would have told the host that there is something to look at. Somebody still has to look, a person or a model that reads images.
 
-(`PORT` stands in for the free port the script picked.)
+</details>
+
+For the third night, the client describes every block. In the evening the connection hangs, and Ines presses "Reconnect" in the running application, twice. Then `start_series` fails, properly labelled this time: `TOOL FAILED (start_series): The camera is in use by another program.` The list of processes shows three telescope servers, and all three were started by Ines's application. At each press of the button, its log says `RuntimeError: Attempted to exit cancel scope in a different task than it was entered in`.
+
+> **Case question 3.** Which repair do you ask for?
+>
+> - **A.** At the start, the application ends every telescope server that it finds.
+> - **B.** One task opens each connection and closes it, with a single `async with`.
+> - **C.** `start_series` waits until the camera is free, and then tries again.
+
+<details>
+<summary>Check your answer</summary>
+
+**B.** Each press ran a `close()` from another task. It raised, the old server lived on, and the first one still holds the camera. A comes too late, because the servers piled up while the application was running, and it could end a server that somebody else is using. C would wait for a process that nobody is going to end.
+
+</details>
+
+<details>
+<summary>Close the case</summary>
+
+Not yet. The server told the truth on all three nights, and each time the client lost a piece of it or left something behind. The flag and the blocks are repaired, and the connection has to follow. Even then the assistant should not start a series before somebody has looked at the test picture, because `ok=True` says only that the camera worked.
+
+</details>
 
 ## Common pitfalls
 
-1. **Wrapping `call_tool` in `try`/`except` and calling it error handling.** A tool that ran and failed returns a normal result with `isError: true` and `resultType: "complete"`, so check the flag explicitly and fold both failure paths into one outcome type.
-2. **Reading `.text` off every content block.** Four of the five block types have no `text` attribute, so images, audio, resource links and embedded resources vanish silently, and `structuredContent` is a separate field again.
-3. **Entering a client by hand and closing it from another task.** The close raises a cancel-scope `RuntimeError`, and a second context exited after it never runs, which leaks the subprocess; use `async with` or one `AsyncExitStack` in one task.
-4. **Calling bare `input()` inside a coroutine.** It stalls the event loop, and every other in-flight call with it, for as long as the user reads; `asyncio.to_thread(input, prompt)` is the whole fix.
-5. **Sending capabilities once.** There is no handshake and no session, so the protocol revision and the client's capabilities travel in `_meta` on every request, and a server must not infer them from an earlier one.
+A last look at the traps, each of which you have now met:
+
+1. A `try`/`except` around `call_tool` as the only check, so that a failure with `isError: true` passes for an answer.
+2. Joining the `.text` of all blocks, which drops pictures, sound, links, and embedded resources without a word.
+3. Reading `ok=False` as "nothing happened", and repeating a call that has already changed something.
+4. Closing a connection from another task, which can leave the server's process running.
+5. Calling `input()` in a coroutine, where one slow answer stops every connection and every timeout.
+6. Leaving out the `elicitation_callback` because you answer by hand, although it is also the declaration.
 
 ## Further reading
 
-- Specification, [*"Tools"*](https://modelcontextprotocol.io/specification/2026-07-28/server/tools), revision 2026-07-28. The `isError` rule, the five content block types, structured content, annotations as untrusted, and the split between a protocol error and a tool execution error.
-- Specification, [*"Multi Round-Trip Requests (MRTR)"*](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr), revision 2026-07-28, and SEP-2322. The `inputRequests` map, the `requestState` rules, and the requirement that the retry carry a different JSON-RPC identifier.
-- Specification, [*"Base protocol"*](https://modelcontextprotocol.io/specification/2026-07-28/basic), revision 2026-07-28. The `_meta` carried on every request and the error codes, including `-32021` and its `requiredCapabilities` payload.
-- Specification, [*"Transports: Streamable HTTP"*](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http), revision 2026-07-28, and SEP-2243. The `Mcp-Method` and `Mcp-Name` routing headers shown in section 3.
-- Specification, [*"Resources"*](https://modelcontextprotocol.io/specification/2026-07-28/server/resources) and [*"Caching"*](https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/caching), revision 2026-07-28. Resource-not-found as `-32602`, and what `ttlMs` and `cacheScope` mean.
-- [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk), release 2.3.0. `Client`, `StdioServerParameters`, `streamable_http_client`, `CacheConfig`, and the input-required driver.
-- The complete project, in the [code panel](codebox), with the suite run in section 10.
+- Specification, [*"Tools"*](https://modelcontextprotocol.io/specification/2026-07-28/server/tools), revision 2026-07-28: the two kinds of error, the five content blocks, structured content, and annotations as untrusted.
+- Specification, [*"Multi Round-Trip Requests"*](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr), revision 2026-07-28, and SEP-2322: the rules for `inputRequests`, `requestState`, and the new `id`.
+- Specification, [*"Base protocol"*](https://modelcontextprotocol.io/specification/2026-07-28/basic), revision 2026-07-28: the `_meta` on every request, and the error codes with `-32021` and its `requiredCapabilities`.
+- Specification, [*"Streamable HTTP"*](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http), revision 2026-07-28, and SEP-2243: the headers `Mcp-Method` and `Mcp-Name`.
+- Specification, [*"Resources"*](https://modelcontextprotocol.io/specification/2026-07-28/server/resources) and [*"Caching"*](https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/caching), revision 2026-07-28: the code for a missing resource, and the meaning of `ttlMs` and `cacheScope`.
+- [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk), release 2.3.0: `Client`, `StdioServerParameters`, `streamable_http_client`, and `CacheConfig`.
+- MCP Python SDK, [*Migration Guide*](https://py.sdk.modelcontextprotocol.io/v2/migration/): every change from version 1 to version 2, with the code before and after.
 
 ## What to read next
 
-- **[Post 11 - Building a host: the tool loop, many servers, and permissions](mcp-011):** the same project four modules further on, with several clients behind one catalog, a model driving them, and the permission gate that decides which calls may happen.
-- **[Post 12 - Testing and debugging MCP](mcp-012):** the in-memory pattern behind this project's client tests, and how to read a wire trace like the ones above.
+- **[Post 11 - Building a host: the tool loop, many servers, and permissions](mcp-011):** the same project, four modules further. Several clients share one catalogue, a model drives them, and a gate decides which calls may happen.
+- **[Post 12 - Testing and debugging MCP](mcp-012):** the pattern behind this project's tests, and how to read a trace like the ones above.

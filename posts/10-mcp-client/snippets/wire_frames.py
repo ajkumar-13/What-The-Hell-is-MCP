@@ -1,13 +1,15 @@
-"""Post 10, sections 3 and 6: what the client writes, and the three shapes that come back.
+"""What a client writes to a server, and what can come back.
 
-Part one connects the SDK's Client to the server under posts/05-first-server/snippets/project/first-server/
-over stdio, through a transport wrapper that records every frame the client
-writes, and prints those frames exactly as the stdio transport serializes
-them. Part two starts the same server again and talks to it with no SDK at
-all, one JSON line per request, to print the three shapes a tools/call can
-come back in. Part three sends three calls at once on one client and checks
-that each answer went to the call that asked for it. Every subprocess is
-stopped before the script exits.
+Part one connects the client of the software development kit (SDK) to the server
+of post 05 over standard input and output, and records each line that the client
+writes. The script asks for one tool call. Count the lines.
+
+Part two sends three calls by hand, without the SDK: one that works, one with a
+misspelled tool name, and one that is malformed. Only the last answer has a
+member called "error".
+
+Part three sends three calls at the same time over one connection, and checks
+that each caller got its own answer.
 """
 
 from __future__ import annotations
@@ -20,7 +22,7 @@ import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
+sys.dont_write_bytecode = True  # leave no compiled files behind
 ROOT = Path(__file__).resolve().parents[3]
 SRC = ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"
 sys.path.insert(0, str(ROOT / "posts" / "10-mcp-client" / "snippets" / "project" / "mcp-client" / "src"))
@@ -30,7 +32,7 @@ from mcp.client.stdio import stdio_client  # noqa: E402
 
 from mcp_host.interactive import ScriptedResponder, as_elicitation_callback  # noqa: E402
 
-logging.disable(logging.WARNING)  # keep the output to what is printed
+logging.disable(logging.WARNING)  # hide the log lines
 QUIET = {"PYTHONDONTWRITEBYTECODE": "1"}
 params = StdioServerParameters(command=sys.executable, args=["-m", "system_info"], cwd=str(SRC), env=QUIET)
 
@@ -43,7 +45,7 @@ class RecordingStream:
         self._frames = frames
 
     async def send(self, message) -> None:
-        # The same serialization the stdio transport writes, one line per frame.
+        # The same text that the stdio transport writes, one line per message.
         self._frames.append(message.message.model_dump_json(by_alias=True, exclude_unset=True))
         await self._stream.send(message)
 

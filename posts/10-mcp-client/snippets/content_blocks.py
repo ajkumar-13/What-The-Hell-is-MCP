@@ -1,11 +1,12 @@
-"""Post 10, section 6: every content block type, flattened for a model.
+"""Every kind of content block, made safe to put in front of a model.
 
-Builds one block of each of the five content types the specification
-defines, plus one of a type no revision defines, and passes each through
-describe_block from posts/10-mcp-client/snippets/project/mcp-client/src/mcp_host/results.py. Prints the
-kind and the rendering a host would put in front of a model, then shows what
-ToolOutcome.for_model falls back to when a result has structuredContent and no
-text block. Pure: no client, no server, no event loop.
+A tool can return five kinds of block. The script builds one of each (and two
+of the last kind), adds one that no revision of the protocol defines, and passes
+all of them through the project's describe_block. Notice that no picture or sound
+is pasted into the text, and that the unknown block causes no crash.
+
+The last line shows what a model reads when a result has structured content and
+no text. There is no client and no server here.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
+sys.dont_write_bytecode = True  # leave no compiled files behind
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "posts" / "10-mcp-client" / "snippets" / "project" / "mcp-client" / "src"))
 

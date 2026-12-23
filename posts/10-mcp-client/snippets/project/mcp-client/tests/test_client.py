@@ -1,7 +1,7 @@
 """The client and the host, end to end. Posts 10 and 11.
 
-Every test here drives a real client against the real server from
-`code/05-first-server`, in memory: no subprocess, no socket, and no network.
+Every test here drives a real client against the real server of post 05, in
+memory: no subprocess, no socket, and no network.
 `Client(server_object)` connects straight through, so the whole file runs in
 seconds while still going over the genuine protocol path -- schemas,
 validation, result shapes, and the multi-round trip.

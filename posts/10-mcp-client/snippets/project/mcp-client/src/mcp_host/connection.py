@@ -16,8 +16,8 @@ what a lot of 1.x-era client code does:
 
 That has two bugs, and they compound. The first is that `close()` runs in
 whatever task happens to call it, and you get "Attempted to exit cancel scope
-in a different task". The second is that the paired `close()` almost always
-looks like this:
+in a different task". The second is that the paired `close()` often looks
+like this:
 
     await self.session.__aexit__(None, None, None)
     await self._transport_cm.__aexit__(None, None, None)
@@ -82,7 +82,7 @@ class ServerSpec:
 
     @classmethod
     def from_config(cls, name: str, entry: dict[str, Any]) -> ServerSpec:
-        """Parse one entry of the `mcpServers` object hosts have standardized on.
+        """Parse one entry of the `mcpServers` object hosts have standardised on.
 
         Two shapes: `{"command": ..., "args": [...]}` for stdio, and
         `{"url": ...}` for Streamable HTTP.
@@ -116,8 +116,9 @@ class ServerConnection:
     """A live client, wrapped so a host never touches raw result types.
 
     The wrapper is thin on purpose. Its whole job is that `call_tool` returns
-    a `ToolOutcome` rather than a `CallToolResult`, so a caller cannot forget
-    to check `is_error`. See results.py.
+    a `ToolOutcome` rather than a `CallToolResult`, so that a failed call
+    arrives in one flag, `ok`. See results.py, and `call_tool` for the one
+    failure that does not arrive there.
     """
 
     def __init__(self, spec: ServerSpec, client: Client) -> None:
@@ -158,10 +159,15 @@ class ServerConnection:
     ) -> ToolOutcome:
         """Call a tool and come back with something safe to branch on.
 
-        Both failure modes are folded into `ToolOutcome.ok`:
+        Two kinds of failure are folded into `ToolOutcome.ok`:
 
-        - the call raised, meaning the transport or the protocol failed;
-        - the call returned with `is_error`, meaning the tool itself failed.
+        - the call raised: a protocol error, a stdio server that died, a
+          `read_timeout_seconds` that ran out, or an answer the SDK rejected;
+        - the call returned with `is_error`: the server reports a failure.
+
+        A lost HTTP connection is neither. The transport cancels the code
+        inside `open_connection`, and the exception leaves that block. Handle
+        it there.
 
         The broad `except Exception` is deliberate and is the one place in
         this project where one belongs. A host that dies because one tool call

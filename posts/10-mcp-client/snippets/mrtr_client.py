@@ -1,15 +1,15 @@
-"""Post 10, section 7: answering input_required from the client side.
+"""Answering a server that needs something from the user.
 
-Drives terminate_process on the server under posts/05-first-server/snippets/project/first-server/, always
-for pid 999999 (a pid that is not running, so nothing can be terminated).
-Part one does it by hand over stdio through client.session.call_tool(...,
-allow_input_required=True), recording the frames the client writes: it prints
-the first leg's InputRequiredResult, the retry's params, and the second leg's
-result. Part two lets the SDK drive the loop with a callback, in memory. Part
-three connects without a callback. Part four uses call_with_input from
-posts/10-mcp-client/snippets/project/mcp-client/src/mcp_host/interactive.py and counts the questions.
-Part five builds a throwaway server whose question changes every round and
-shows where the call ends. The stdio subprocess is stopped before it exits.
+The tool terminate_process asks for a confirmation first. The script always
+names process 999999, which does not exist, so nothing can be terminated.
+
+1. By hand: the server's question, the second call with the answer, and its
+   result. Then two dishonest second calls, which the server refuses.
+2. With a callback: the SDK runs the same loop, for three different answers.
+3. Without a callback: the server refuses before it asks.
+4. The project's call_with_input, with a count of the questions.
+5. A small server that changes its question every time. The user says yes to
+   each one, and the call still fails.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
+sys.dont_write_bytecode = True  # leave no compiled files behind
 ROOT = Path(__file__).resolve().parents[3]
 SRC = ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"
 sys.path.insert(0, str(SRC))
@@ -40,7 +40,7 @@ from mcp_host.connection import ServerSpec, open_connection  # noqa: E402
 from mcp_host.interactive import ScriptedResponder, as_elicitation_callback, call_with_input  # noqa: E402
 from system_info import mcp  # noqa: E402
 
-logging.disable(logging.WARNING)  # keep the output to what is printed
+logging.disable(logging.WARNING)  # hide the log lines
 QUIET = {"PYTHONDONTWRITEBYTECODE": "1"}
 params = StdioServerParameters(command=sys.executable, args=["-m", "system_info"], cwd=str(SRC), env=QUIET)
 PID = {"pid": 999999}
@@ -56,6 +56,8 @@ def answering(action: str, content: dict | None = None):
 
 
 class Tap:
+    """Wraps the client's write stream and keeps a copy of each message."""
+
     def __init__(self, stream, frames: list[dict]) -> None:
         self._stream, self._frames = stream, frames
 

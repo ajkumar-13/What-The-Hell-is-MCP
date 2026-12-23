@@ -17,9 +17,9 @@ host. `as_elicitation_callback` adapts a responder to that signature.
 
 **The manual one.** `call_with_input` drives the loop by hand through
 `client.session.call_tool(..., allow_input_required=True)`, which returns the
-`InputRequiredResult` instead of resolving it. Slower to write and identical
-in effect, but it is the only way to *see* the mechanism, and a host that
-wants to batch several servers' questions into one dialog needs it.
+`InputRequiredResult` instead of resolving it. It takes longer to write and has
+the same effect. It shows every step, and a host can use it to put the
+questions of several servers into one form.
 
 One thing that is not optional either way: the client must still declare the
 elicitation capability, which it does by having an `elicitation_callback` at
@@ -47,10 +47,9 @@ from mcp_types import (
 class InputResponder(Protocol):
     """How this host answers a server's question.
 
-    One method, because form elicitation is the only request type a host is
-    obliged to support. Sampling and roots are both deprecated as of
-    2026-07-28; the default handling below declines them politely rather than
-    pretending.
+    One method, because elicitation is the only one of the three request types
+    that is not deprecated. Sampling and roots both are, as of 2026-07-28:
+    `_fulfil` below answers roots with an empty list and refuses sampling.
     """
 
     async def elicit(self, params: Any) -> ElicitResult: ...
@@ -82,12 +81,13 @@ class ConsoleResponder:
 
     Every read goes through `asyncio.to_thread`. A bare `input()` inside a
     coroutine blocks the event loop: nothing else progresses, no other
-    server's call completes, and any read timeout you configured fires while
-    the loop sits waiting on stdin. It is the single easiest way to make an
-    async host feel broken.
+    server's call completes, and a read timeout cannot fire until the user has
+    pressed Enter. It is one of the easiest ways to make an async host feel
+    broken.
 
-    Output is ASCII only. A checkmark or an arrow written to a Windows console
-    under cp1252 raises `UnicodeEncodeError` and takes the host down with it.
+    Output is ASCII only. On Windows, output that goes to a pipe or a file is
+    often encoded as cp1252, where printing a checkmark or an arrow raises
+    `UnicodeEncodeError`.
     """
 
     async def elicit(self, params: Any) -> ElicitResult:
@@ -184,7 +184,7 @@ async def call_with_input(
     1. Same tool name and the *same arguments* on every leg. The arguments are
        not "already sent"; each leg is a complete, independent call.
     2. Echo `request_state` back verbatim. It is sealed by the server and is
-       how it recognizes the continuation.
+       how it recognises the continuation.
     3. Key the responses by the same keys the server used in `input_requests`.
     """
     session = getattr(client, "client", client)

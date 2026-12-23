@@ -3,11 +3,11 @@ slug: 10-mcp-client
 title: "10 - Building your own MCP client"
 summary: "Builds an MCP client that reaches a server over stdio, Streamable HTTP or in memory through one code path, reads tool failures that arrive as successful results, answers mid-call questions, and closes without leaking a subprocess."
 date: 2026-07-24
-updated: 2026-10-09
+updated: 2026-12-23
 status: complete
 part: "Part III - Clients, hosts, and testing"
 level: intermediate
-reading_time: 42
+reading_time: 22
 tags: [mcp, clients, python-sdk, transports, tool-results, mrtr]
 hero: diagrams/01-client-internals.svg
 prerequisites: [mcp-005]

@@ -1,14 +1,13 @@
-"""Post 10, sections 3, 6 and 11: three transports through one code path.
+"""One server, reached in three ways through the same function.
 
-Starts the server under posts/05-first-server/snippets/project/first-server/ over Streamable HTTP on
-127.0.0.1 and a free port, then opens it three ways through open_connection
-from posts/10-mcp-client/snippets/project/mcp-client/src/mcp_host/connection.py: in memory, as a stdio
-subprocess, and over HTTP. For each it prints what discovery reported and
-the tools it found, and for stdio whether any process the connection started
-is still running after the block exits. Then it shows the shapes Client
-accepts directly, the headers the SDK puts on a tools/call POST, what a
-trailing slash on the endpoint path does, and what a "stdio://" string does.
-Stops the HTTP server before it exits.
+The script opens the server of post 05 in memory, as a child process, and over
+HTTP on a free local port. The three lines at the top of the output should
+agree, and no child process should be left over.
+
+After that it prints the HTTP headers of one tool call, a tool failure that
+arrives with status 200, what a slash too many at the end of the address does,
+and what happens to an address that begins with stdio://. The HTTP server is
+stopped at the end.
 """
 
 from __future__ import annotations
@@ -22,7 +21,7 @@ import sys
 import time
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
+sys.dont_write_bytecode = True  # leave no compiled files behind
 ROOT = Path(__file__).resolve().parents[3]
 SRC = ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"
 sys.path.insert(0, str(SRC))
@@ -37,7 +36,7 @@ from mcp.client.streamable_http import streamable_http_client  # noqa: E402
 from mcp_host.connection import ServerSpec, open_connection  # noqa: E402
 from system_info import mcp  # noqa: E402
 
-logging.disable(logging.WARNING)  # keep the output to what is printed
+logging.disable(logging.WARNING)  # hide the log lines
 QUIET = {"PYTHONDONTWRITEBYTECODE": "1"}
 
 

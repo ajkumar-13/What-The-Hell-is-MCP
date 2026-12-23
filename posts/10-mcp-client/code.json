@@ -1,0 +1,34 @@
+{
+  "standard": "2.1.0",
+  "post": "mcp-010",
+  "questions": [
+    {
+      "id": "mcp-010-q11",
+      "type": "code",
+      "track": "run",
+      "difficulty": 3,
+      "outcomes": [
+        "o2"
+      ],
+      "section": "6",
+      "est_minutes": 10,
+      "tags": [
+        "is-error",
+        "result-reader"
+      ],
+      "status": "reviewed",
+      "updated": "2026-12-23",
+      "prompt": "`for_model` takes one parsed JSON-RPC response to a `tools/call`, and returns the string that a host gives to the model. At present it reads only the text blocks. Repair it so that it follows these rules. A response with an `error` member returns `\"PROTOCOL ERROR <code>: <message>\"`. A result whose `isError` is true returns `\"TOOL FAILED: \"` and then its text blocks, joined with newlines. Any other result returns its text blocks, joined with newlines. If it has no text block, it returns its `structuredContent` as JSON from `json.dumps`, or `\"(no content)\"` if there is none. A result without `isError` succeeded. Use only the standard library.",
+      "kind": "fix",
+      "language": "python",
+      "starter": "import json\n\n\ndef for_model(response):\n    \"\"\"Return the string a host hands the model for one tools/call response.\"\"\"\n    result = response[\"result\"]\n    return \"\\n\".join(b[\"text\"] for b in result[\"content\"] if b.get(\"type\") == \"text\")\n",
+      "solution": "import json\n\n\ndef for_model(response):\n    \"\"\"Return the string a host hands the model for one tools/call response.\"\"\"\n    if \"error\" in response:\n        error = response[\"error\"]\n        return f\"PROTOCOL ERROR {error['code']}: {error['message']}\"\n    result = response[\"result\"]\n    text = \"\\n\".join(b[\"text\"] for b in result.get(\"content\", []) if b.get(\"type\") == \"text\")\n    if result.get(\"isError\", False):\n        return f\"TOOL FAILED: {text}\"\n    if text:\n        return text\n    if \"structuredContent\" in result:\n        return json.dumps(result[\"structuredContent\"])\n    return \"(no content)\"\n",
+      "tests": "\nok = json.loads('{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"content\":[{\"text\":\"{\\\\n  \\\\\"query\\\\\": \\\\\"zzz\\\\\",\\\\n  \\\\\"total_matches\\\\\": 0\\\\n}\",\"type\":\"text\"}],\"isError\":false,\"resultType\":\"complete\",\"structuredContent\":{\"query\":\"zzz\",\"total_matches\":0},\"_meta\":{\"io.modelcontextprotocol/serverInfo\":{\"name\":\"system-info\",\"version\":\"\"}}}}')\nunknown = json.loads('{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"text\":\"Unknown tool: get_sysinfo\",\"type\":\"text\"}],\"isError\":true,\"resultType\":\"complete\"}}')\nbad_params = json.loads('{\"jsonrpc\":\"2.0\",\"id\":3,\"error\":{\"code\":-32602,\"message\":\"Invalid request parameters\",\"data\":\"\"}}')\nmixed = json.loads('{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"here is the chart\"},{\"type\":\"image\",\"data\":\"AAAA\",\"mimeType\":\"image/png\"},{\"type\":\"resource_link\",\"uri\":\"file:///data.csv\",\"name\":\"data\"}],\"resultType\":\"complete\"}}')\nonly_structured = json.loads('{\"jsonrpc\":\"2.0\",\"id\":5,\"result\":{\"content\":[],\"structuredContent\":{\"result\":5},\"resultType\":\"complete\"}}')\nnothing = json.loads('{\"jsonrpc\":\"2.0\",\"id\":6,\"result\":{\"content\":[],\"isError\":false,\"resultType\":\"complete\"}}')\n\nassert for_model(ok) == '{\\n  \"query\": \"zzz\",\\n  \"total_matches\": 0\\n}', for_model(ok)\nassert for_model(unknown) == \"TOOL FAILED: Unknown tool: get_sysinfo\", for_model(unknown)\nassert for_model(bad_params) == \"PROTOCOL ERROR -32602: Invalid request parameters\", for_model(bad_params)\nassert for_model(mixed) == \"here is the chart\", for_model(mixed)\nassert for_model(only_structured) == '{\"result\": 5}', for_model(only_structured)\nassert for_model(nothing) == \"(no content)\", for_model(nothing)\ntwo_texts = json.loads('{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"line one\"},{\"type\":\"text\",\"text\":\"line two\"}],\"resultType\":\"complete\"}}')\ntwo_errors = json.loads('{\"jsonrpc\":\"2.0\",\"id\":8,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"first\"},{\"type\":\"text\",\"text\":\"second\"}],\"isError\":true,\"resultType\":\"complete\"}}')\nzero = json.loads('{\"jsonrpc\":\"2.0\",\"id\":9,\"result\":{\"content\":[],\"structuredContent\":0,\"resultType\":\"complete\"}}')\nassert for_model(two_texts) == \"line one\\nline two\", for_model(two_texts)\nassert for_model(two_errors) == \"TOOL FAILED: first\\nsecond\", for_model(two_errors)\nassert for_model(zero) == \"0\", for_model(zero)\nprint(\"all tests passed\")\n",
+      "explanation": "This is `read_result` and `for_model` from Section 6 in small, working on the messages themselves. There are two kinds of failure, a JSON-RPC error and a result with `isError`, and both need a label, because in a real client only the first one raises. A missing `isError` means false. When there is no text, `structuredContent` steps in. The project prints it as Python does, with `True` and `None`. The exercise asks for JSON, with `true` and `null`. That is better, because it is the form in which the server sent the data, and any JSON parser can read it.",
+      "hints": [
+        "Check for the `error` member before touching `result`, since an error response has no `result` at all.",
+        "Read `isError` with a default of false, and keep the structured fallback for the case with no text blocks."
+      ]
+    }
+  ]
+}

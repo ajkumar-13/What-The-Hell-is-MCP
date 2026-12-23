@@ -1,13 +1,9 @@
-"""Post 10, sections 5 and 10: the project's command line, list and call.
+"""The project's command line, listing tools and calling one.
 
-Runs the command line of posts/10-mcp-client/snippets/project/mcp-client/ (mcp_host.cli.main) in this
-process, with a temporary servers file whose one entry starts the server
-under posts/05-first-server/snippets/project/first-server/ as a stdio subprocess with this interpreter. It
-runs `list`, then `call find_process` with a string where an integer
-belongs, and prints each command's exit code. Inside posts/10-mcp-client/snippets/project/mcp-client/ the
-same commands are `uv run python -m mcp_host list` and
-`uv run python -m mcp_host call ...`, against servers.example.json. The
-subprocess is stopped when each command returns.
+The script writes a temporary configuration file with one entry, the server of
+post 05, and runs two commands on it. `list` connects and prints what the server
+offers. `call` sends a text where the tool wants a number. Look at the words
+TOOL FAILED in front of the message, and at the exit code.
 """
 
 from __future__ import annotations
@@ -18,14 +14,14 @@ import sys
 import tempfile
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
+sys.dont_write_bytecode = True  # leave no compiled files behind
 ROOT = Path(__file__).resolve().parents[3]
 SRC = ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"
 sys.path.insert(0, str(ROOT / "posts" / "10-mcp-client" / "snippets" / "project" / "mcp-client" / "src"))
 
 from mcp_host.cli import main  # noqa: E402
 
-logging.disable(logging.WARNING)  # keep the output to what the command line prints
+logging.disable(logging.WARNING)  # hide the log lines
 
 
 def run(config: Path, *argv: str) -> None:

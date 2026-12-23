@@ -1,14 +1,15 @@
-"""Post 10, sections 4 and 11: lifetimes, and the subprocess the cleanup code leaked.
+"""Who closes a connection, and what stays behind.
 
-Starts the server under posts/05-first-server/snippets/project/first-server/ as a stdio subprocess four
-times. First with the hand-rolled pattern much 1.x-era client code uses
-(enter the transport and the session by hand in one task, exit them in
-close() from another), and checks the process table afterwards. Then the
-2.x Client alone, entered and exited the same wrong way. Then open_connection
-from posts/10-mcp-client/snippets/project/mcp-client/src/mcp_host/connection.py with a body that raises,
-to show the nesting of the exception that escapes and that the subprocess is
-gone. Last, a datetime.timedelta where the SDK wants a float. Kills anything
-it leaked before it exits.
+Each part but the last starts the server of post 05 as a child process, closes
+the connection, and then looks in the list of processes. Watch the lines that
+end in True or False.
+
+1. A class that opens two contexts by hand and closes them from another task.
+2. The Client of the SDK alone, closed from another task in the same way.
+3. The project's open_connection, with an exception inside the block.
+4. A timeout given as a timedelta, where the SDK wants seconds as a float.
+
+Whatever the first two parts leave behind is stopped by the script itself.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ import sys
 from datetime import timedelta
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
+sys.dont_write_bytecode = True  # leave no compiled files behind
 ROOT = Path(__file__).resolve().parents[3]
 SRC = ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"
 sys.path.insert(0, str(SRC))
@@ -32,7 +33,7 @@ from mcp.client.stdio import stdio_client  # noqa: E402
 from mcp_host.connection import ServerSpec, open_connection  # noqa: E402
 from system_info import mcp  # noqa: E402
 
-logging.disable(logging.CRITICAL)  # asyncio reports the abandoned exit task on stderr; the output below says it
+logging.disable(logging.CRITICAL)  # asyncio would report the failed close a second time
 QUIET = {"PYTHONDONTWRITEBYTECODE": "1"}
 params = StdioServerParameters(command=sys.executable, args=["-m", "system_info"], cwd=str(SRC), env=QUIET)
 
@@ -79,7 +80,7 @@ def depth(exc: BaseException) -> int:
 
 
 class HandRolled:
-    """The pattern section 4 warns against, spelled exactly as 1.x code spells it."""
+    """How code for version 1 of the SDK often opened and closed a connection."""
 
     async def open(self):
         # Do not do this.

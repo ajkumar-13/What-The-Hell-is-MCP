@@ -1,10 +1,12 @@
-"""Post 10, sections 5 and 8: discovery, the cache hints, resources and prompts.
+"""How long a list stays fresh, and how to read a resource and a prompt.
 
-Connects an in-memory client to the server under posts/05-first-server/snippets/project/first-server/ and
-prints, for each list method, the ttlMs and cacheScope the result carried;
-which of the SDK's Client methods take a cache_mode argument; which result
-types extend CacheableResult; one resource read, one prompt, and what asking
-for a resource the server does not have raises.
+For each list of the server of post 05, the script prints the two caching
+fields that came with it. Then it asks the SDK which client methods can use the
+cache, and which results carry the caching fields at all. Compare the two
+lists: tool calls and prompts are in neither.
+
+At the end it reads one resource, fetches one prompt, and asks for a resource
+that does not exist, which raises an exception.
 """
 
 from __future__ import annotations
@@ -15,7 +17,7 @@ import logging
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
+sys.dont_write_bytecode = True  # leave no compiled files behind
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"))
 
@@ -24,7 +26,7 @@ from mcp import Client  # noqa: E402
 
 from system_info import mcp  # noqa: E402
 
-logging.disable(logging.INFO)  # the server logs the unknown resource at INFO on stderr
+logging.disable(logging.INFO)  # hide the server's log line about the unknown resource
 
 
 async def main() -> None:

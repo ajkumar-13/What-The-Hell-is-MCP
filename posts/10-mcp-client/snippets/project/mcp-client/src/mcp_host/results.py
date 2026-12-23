@@ -3,14 +3,14 @@
 Post 10. This is the smallest module in the project and the one that most
 client code gets wrong, in two specific ways.
 
-**One: a failed tool is a successful response.** `call_tool` raises only when
-the *transport* or the *protocol* failed: the process died, the JSON-RPC
-request was rejected, the tool does not exist as far as the dispatcher is
-concerned. A tool that ran and failed comes back as a perfectly ordinary
-`CallToolResult` with `is_error=True` and the error text in `content`. A
-`try/except` around `call_tool` does not see it. If you only catch exceptions
-you will hand the model "Error executing tool find_process: 2 validation
-errors" as though it were the answer, and the model will believe you.
+**One: a failed tool is a successful response.** `call_tool` raises when the
+process of a stdio server died, when a timeout ran out, or when the JSON-RPC
+request was rejected. It also raises when an answer does not fit the tool's
+published output schema. (A lost HTTP connection ends the whole connection
+block instead: see `call_tool` in connection.py.) A failure that the server reports for the tool itself comes back
+as an ordinary `CallToolResult` with `is_error=True` and the error text in
+`content`. A `try/except` around `call_tool` does not see it. If you only catch
+exceptions, you hand that text to the model as though it were the answer.
 
 **Two: text is not the only content block.** The wire type is a union of five:
 text, image, audio, resource links, and embedded resources. Reading `.text`
@@ -133,8 +133,9 @@ class ToolOutcome:
     """What actually happened when we called a tool.
 
     `ok` is the single flag a host branches on, and it is the union of two
-    different failures that look nothing alike on the wire: the transport
-    raised, or the result carried `is_error`.
+    different failures that look nothing alike on the wire: the call raised,
+    or the result carried `is_error`. When an HTTP connection is lost, there
+    is no outcome at all, because the connection block ends.
     """
 
     tool: str
@@ -154,7 +155,7 @@ class ToolOutcome:
     def for_model(self) -> str:
         """The string to send back as the tool result.
 
-        A failure is labeled, not hidden. Models recover from a tool error
+        A failure is labelled, not hidden. Models recover from a tool error
         they can read ("no such process") and cannot recover from one that
         arrives disguised as an answer.
         """
@@ -168,17 +169,19 @@ class ToolOutcome:
 
     @classmethod
     def failed(cls, tool: str, reason: str) -> ToolOutcome:
-        """A failure that never reached the server: denied, unknown, crashed."""
+        """A failure without a result: denied, unknown, or the call raised.
+
+        After a raise, the tool may still have done its work on the server.
+        """
         return cls(tool=tool, ok=False, failure=reason)
 
 
 def read_result(tool: str, result: CallToolResult) -> ToolOutcome:
     """Turn a `CallToolResult` into something a host can branch on.
 
-    `result.is_error` is checked explicitly, and it is the first thing
-    checked. It is optional on the wire and defaults to False, so absent and
-    false mean the same thing; and it is *not* an exception, so nothing
-    upstream of here will have caught it.
+    `result.is_error` is checked explicitly. It is optional on the wire and
+    defaults to False, so absent and false mean the same thing. And it is
+    *not* an exception, so nothing upstream of here will have caught it.
     """
     blocks = tuple(describe_block(b) for b in (result.content or []))
     return ToolOutcome(
