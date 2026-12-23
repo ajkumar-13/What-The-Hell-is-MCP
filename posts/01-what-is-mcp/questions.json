@@ -18,15 +18,15 @@
         "consent"
       ],
       "status": "reviewed",
-      "updated": "2026-10-08",
-      "prompt": "A user asks a desktop assistant to look up an order. Before anything runs, a dialog asks whether the `run_query` tool call should go ahead. Which MCP role is asking?",
+      "updated": "2026-12-23",
+      "prompt": "A user asks a desktop assistant to look up an order. Before anything runs, a window asks whether the `run_query` tool call should go ahead. Which MCP role is asking?",
       "select": "single",
       "options": [
         {
           "key": "a",
           "text": "The host, because it owns every permission decision",
           "correct": true,
-          "feedback": "Correct. The host owns the model, the conversation, and every permission decision, so the confirmation is the host talking."
+          "feedback": "Correct. The host owns the model, the conversation, and every permission decision, so the question comes from the host."
         },
         {
           "key": "b",
@@ -38,16 +38,16 @@
           "key": "c",
           "text": "The client, because it carries the call to the server",
           "correct": false,
-          "feedback": "The client is the connection object inside the host. It owns the transport and matches responses to requests; it owns no decision. Where the Tools page says clients should prompt, this series assigns that duty to the host."
+          "feedback": "The client is the connection object inside the host. It owns the transport and matches responses to requests, and it decides nothing. Where the Tools page says that clients should prompt, the Architecture page gives consent to the host."
         },
         {
           "key": "d",
           "text": "The model, because it chose `run_query` from the list",
           "correct": false,
-          "feedback": "The model picks the tool, but picking is not permitting. The confirmation that stops the call comes from the application around the model."
+          "feedback": "The model picks the tool, but picking is not permitting. The question that can stop the call comes from the application around the model."
         }
       ],
-      "explanation": "Section 5 assigns the consent decision to the host: it owns the model, the conversation, and every permission decision, and the server is on the untrusted side of the boundary.",
+      "explanation": "Section 5 gives the decision about consent to the host. The host owns the model, the conversation, and every permission decision, and the server is on the untrusted side of the boundary.",
       "hints": [
         "Ask which party sees the whole conversation and is trusted by the user."
       ]
@@ -95,15 +95,15 @@
         "trust"
       ],
       "status": "reviewed",
-      "updated": "2026-10-08",
+      "updated": "2026-12-23",
       "prompt": "A server appears in the MCP Registry under the name `io.github.someone/postgres`. What does that listing establish?",
       "select": "single",
       "options": [
         {
           "key": "a",
-          "text": "Its publisher proved control of the name; the rest is self-declared",
+          "text": "Its publisher proved control of the name, which says little about the code",
           "correct": true,
-          "feedback": "Correct. A listing records a name its publisher had to prove ownership of, plus whatever metadata the publisher supplied, such as where the package lives. That is all it proves."
+          "feedback": "Correct. The publisher had to prove control of the name, and a package usually has to name the server it belongs to. Neither is evidence that the code is safe or maintained."
         },
         {
           "key": "b",
@@ -121,10 +121,10 @@
           "key": "d",
           "text": "The server has been tested with the host applications that read the registry",
           "correct": false,
-          "feedback": "The registry stores metadata and no code, and its documentation says it is meant for aggregators rather than for host applications directly."
+          "feedback": "The registry stores metadata and no code. Its documentation says that it is meant for services that build catalogues, and not for direct use by host applications."
         }
       ],
-      "explanation": "Section 3 reads a listing for what it promises: a proven name, a required description and version, and optional pointers such as `packages`. The moderation policy disclaims any review, so a listing is not evidence that the code is safe, maintained, or what it claims to be.",
+      "explanation": "Section 3 reads what a listing promises: a proven name, a required description and version, and optional fields such as `packages`. The moderation policy makes no guarantee of any review. So a listing is not evidence that the code is safe, maintained, or what it claims to be.",
       "hints": [
         "Separate what the registry stores from what it checks."
       ]
@@ -137,7 +137,7 @@
       "outcomes": [
         "o2"
       ],
-      "section": "10",
+      "section": "3",
       "est_minutes": 3,
       "tags": [
         "configuration",
@@ -145,39 +145,39 @@
         "debugging"
       ],
       "status": "reviewed",
-      "updated": "2026-10-08",
-      "prompt": "A working entry is copied from a Claude Desktop configuration file into VS Code's `.vscode/mcp.json` without changes. The file is valid JSON: one top-level `mcpServers` object with one entry holding `command` and `args`. What does VS Code most plausibly show?",
+      "updated": "2026-12-23",
+      "prompt": "A working entry is copied from a Claude Desktop configuration file into VS Code's `.vscode/mcp.json` without changes. The file is valid JSON: one top-level `mcpServers` object with one entry holding `command` and `args`. Which servers does VS Code get from this file?",
       "select": "single",
       "options": [
         {
           "key": "a",
-          "text": "No servers configured, and no error about the file",
+          "text": "None, because the file has no `servers` key to read",
           "correct": true,
-          "feedback": "Correct. VS Code reads its servers from a top-level `servers` key and requires a `type` on every entry. A file without that key is an empty configuration, not an error."
+          "feedback": "Correct. In this file VS Code reads its servers from a top-level `servers` key, and it requires a `type` on every entry. Without that key there is no server in the file to start."
         },
         {
           "key": "b",
-          "text": "A JSON parse error that points at the `mcpServers` line",
+          "text": "None, because the `mcpServers` line is a JSON syntax error",
           "correct": false,
-          "feedback": "The file is valid JSON, so there is nothing for a parser to reject. The problem is the key, which is a host convention rather than syntax."
+          "feedback": "The file is valid JSON, so there is nothing for a parser to reject. The problem is the key, which each host chooses for itself."
         },
         {
           "key": "c",
-          "text": "The server, running normally, with its tool names unprefixed",
+          "text": "The copied one, because MCP defines the `mcpServers` key",
           "correct": false,
-          "feedback": "That would require VS Code to read `mcpServers`, and it does not. The top-level key is chosen by each host, not by MCP."
+          "feedback": "MCP says nothing about this file. The top-level key is chosen by each host, and for `.vscode/mcp.json` it is `servers`."
         },
         {
           "key": "d",
-          "text": "A handshake failure, because VS Code expects an earlier revision",
+          "text": "The copied one, but it fails during the opening handshake",
           "correct": false,
           "feedback": "Nothing is ever sent: no server is launched. And revision 2026-07-28 has no handshake at all, so no handshake can fail."
         }
       ],
-      "explanation": "Section 3 and section 10 note that the top-level key belongs to the host: `mcpServers` for Claude Desktop, Claude Code, Cursor, and Gemini CLI, `servers` for VS Code, `context_servers` for Zed. The wrong key gives an empty server list rather than a complaint.",
+      "explanation": "Section 3 shows that the top-level key belongs to the host and even to the file. It is `servers` in `.vscode/mcp.json`, `context_servers` in Zed, and `mcpServers` in the other hosts and in VS Code's newer `.mcp.json`. With the wrong key, the host finds no server to start.",
       "hints": [
         "Ask whether the problem is the JSON syntax or the key VS Code looks for.",
-        "Section 3 lists the top-level key each host reads."
+        "Section 3 has a table with the top-level key of each file."
       ]
     },
     {
@@ -195,7 +195,7 @@
         "local-server"
       ],
       "status": "reviewed",
-      "updated": "2026-10-08",
+      "updated": "2026-12-23",
       "prompt": "A server runs as a subprocess on a developer's laptop, using the developer's own credentials to read local log files. The host sends the conversation to a hosted model. Which statement is correct?",
       "select": "single",
       "options": [
@@ -215,7 +215,7 @@
           "key": "c",
           "text": "The protocol encrypts tool results so that only the host can read them",
           "correct": false,
-          "feedback": "MCP defines no privacy boundary. It standardizes how data is reached and says nothing about who may see it afterwards."
+          "feedback": "MCP keeps nothing private. It standardises how data is reached, and it cannot enforce who sees the data afterwards."
         },
         {
           "key": "d",
@@ -224,7 +224,7 @@
           "feedback": "The server hands a result to the host and has no say after that. The host and its model configuration decide where the data goes."
         }
       ],
-      "explanation": "Section 7 separates access from privacy: a server is a role, not a location, and a local server does not imply a local model. Whether data leaves the machine is decided by the host and its model configuration.",
+      "explanation": "Section 7 separates access from privacy. A server is a role and not a place, and a local server does not imply a local model. Whether data leaves the machine is decided by the host and its model configuration.",
       "hints": [
         "Follow a tool result one step past the host."
       ]
@@ -245,7 +245,7 @@
         "trust"
       ],
       "status": "reviewed",
-      "updated": "2026-10-08",
+      "updated": "2026-12-23",
       "prompt": "A server installed from an unvetted listing declares `readOnlyHint: true` on a tool named `list_files`. Select every correct statement.",
       "select": "multiple",
       "options": [
@@ -274,10 +274,10 @@
           "feedback": "The registry stores metadata, not code, and its moderation policy says to assume minimal-to-no moderation. It checks no annotation."
         }
       ],
-      "explanation": "Section 7 says the protocol enforces no safety: annotations are hints for the host, the specification requires clients to treat them as untrusted unless the server is trusted, and the protocol will not stop a tool named `list_files` from deleting a file. Enforcement lives in server code and in the host's permission model.",
+      "explanation": "Section 7 says that the protocol enforces no safety. Annotations are hints, and the specification requires clients to treat them as untrusted unless the server is trusted. The protocol will not stop a tool named `list_files` from deleting a file. That has to be prevented in the server's code and by the host's permissions.",
       "hints": [
         "Ask which party could actually observe whether the tool writes.",
-        "Section 7 quotes the specification's rule for annotations from servers that are not trusted."
+        "Section 7 gives the specification's rule for annotations from servers that are not trusted."
       ]
     },
     {
@@ -477,7 +477,7 @@
         "trust-boundary"
       ],
       "status": "reviewed",
-      "updated": "2026-10-08",
+      "updated": "2026-12-23",
       "prompt": "Match each party in an MCP setup to its job. One job on the right belongs to none of them.",
       "left": [
         {
@@ -525,7 +525,7 @@
         "c": "e",
         "d": "b"
       },
-      "explanation": "Section 5: the host owns the model, the conversation, and consent; the client, one per server, owns the transport and the id matching; the server publishes the primitives; the data source is outside MCP. Nobody guarantees a read-only hint, which section 7 calls a hint the host must not trust.",
+      "explanation": "Section 5 gives the host the model, the conversation, and consent. The client, one for each server, owns the transport and matches ids. The server publishes the primitives, and the data source is outside MCP. Nobody guarantees that a tool declared read-only really is: section 7 says that such a hint is untrusted unless the server is trusted.",
       "hints": [
         "Place the host and the data source first, at the two ends of the picture in section 5."
       ]
@@ -545,11 +545,11 @@
         "critique"
       ],
       "status": "reviewed",
-      "updated": "2026-10-08",
-      "prompt": "A planning document says: \"Adopting MCP saves every organization $N \\times M - (N + M)$ integrations, and at run time our applications will hold $N + M$ connections instead of $N \\times M$.\" Critique both halves of the sentence, using a small worked example.",
+      "updated": "2026-12-23",
+      "prompt": "A planning document says: \"Adopting MCP saves every organisation $N \\times M - (N + M)$ integrations, and at run time our applications will hold $N + M$ connections instead of $N \\times M$.\" Critique both halves of the sentence, using a small worked example.",
       "kind": "critique",
       "answer_length": "half a page",
-      "solution": "1. **The count is of implementations, not connections.** $N + M$ is the number of pieces of work to write and maintain. At run time every application still reaches every data source it needs: with 4 applications and 6 sources, all 24 paths exist, carried over one shared interface instead of 24 private ones. The second half of the sentence is wrong.\n2. **The saving is conditional on adoption.** A protocol saves work only when the applications speak it. With one application and 6 sources the mesh costs $6$ and the boundary $7$, so there is no saving at all; for any application that does not speak MCP the integration stays bespoke.\n3. **The organization does not pay both sides.** Application vendors write their half once, and many servers already exist, so an organization's own marginal cost is often one server or none. The formula overstates what it writes and says nothing about what it can reuse.\n4. **What survives.** With $N = 4$ and $M = 6$ the work drops from $24$ to $10$, and the marginal cost of one more application or source falls from $M$ or $N$ to one. That is the real claim.",
+      "solution": "1. **The count is of implementations, not connections.** $N + M$ is the number of pieces of work to write and maintain. At run time every application still reaches every data source it needs: with 4 applications and 6 sources, all 24 paths exist, carried over one shared interface instead of 24 private ones. The second half of the sentence is wrong.\n2. **The saving is conditional on adoption.** A protocol saves work only when the applications speak it. With one application and 6 sources the mesh costs $6$ and the boundary $7$, so there is no saving at all; for any application that does not speak MCP the integration stays bespoke.\n3. **The organisation does not pay both sides.** Application vendors write their half once, and many servers already exist, so an organisation's own marginal cost is often one server or none. The formula overstates what it writes and says nothing about what it can reuse.\n4. **What survives.** With $N = 4$ and $M = 6$ the work drops from $24$ to $10$, and the marginal cost of one more application or source falls from $M$ or $N$ to one. That is the real claim.",
       "rubric": [
         {
           "criterion": "Says $N + M$ counts implementations to write, and that every needed path still exists at run time",
@@ -560,7 +560,7 @@
           "points": 2
         },
         {
-          "criterion": "Notes that vendors and existing servers cover much of the work, so the organization rarely writes both sides",
+          "criterion": "Notes that vendors and existing servers cover much of the work, so the organisation rarely writes both sides",
           "points": 1
         },
         {
@@ -568,7 +568,7 @@
           "points": 1
         }
       ],
-      "explanation": "Section 2 closes with two qualifications and a condition: $N + M$ counts implementations, not run-time connections; a team rarely writes both sides; and a protocol only one application speaks saves nothing.",
+      "explanation": "Section 2 limits the formula in three ways. $N + M$ counts implementations and not run-time connections. A team rarely writes both sides. And a protocol that only one application speaks saves nothing.",
       "hints": [
         "Ask what exactly $N + M$ counts, and what still exists while the team is working.",
         "Try the formula with a single application."
@@ -591,11 +591,11 @@
         "privacy"
       ],
       "status": "reviewed",
-      "updated": "2026-10-08",
+      "updated": "2026-12-23",
       "prompt": "A team plans a support bot that answers order questions through an MCP server in front of its orders database. The host uses a hosted model. Separate what MCP will give the team from what it must still build or decide, and say where each missing piece belongs.",
       "kind": "design",
       "answer_length": "half a page",
-      "solution": "**What MCP gives.** A way for the client to discover what the server offers (`server/discover`, `tools/list`), a way to call a tool (`tools/call`), the shape of a result and of a failure, and a choice of transport (`stdio` or Streamable HTTP). Any host that speaks MCP can then use the server without custom glue.\n\n**What the team still owns.**\n1. **Tool choice.** MCP adds no intelligence. Whether the model calls the right tool depends on the tool names, descriptions, and schemas the team writes.\n2. **Privacy.** Order data a tool returns and the host puts in the conversation goes to the model provider. That is decided by the host and its model configuration, and possibly by a data agreement, not by the protocol.\n3. **Safety.** A read-only annotation is a hint. If the bot must never change an order, the server's code and the database role it connects as must make writes impossible.\n4. **Consent.** The host decides whether to ask before a tool runs; the team chooses or configures a host that asks for anything sensitive.\n5. **Trust in the server itself.** If any part comes from a registry listing, the listing proves only a name; the code is reviewed like any other dependency.",
+      "solution": "**What MCP gives.** A way for the client to discover what the server offers (`server/discover`, `tools/list`), a way to call a tool (`tools/call`), the shape of a result and of a failure, and a choice of transport (`stdio` or Streamable HTTP). Any host that speaks MCP can then use the server without custom glue.\n\n**What the team still owns.**\n1. **Tool choice.** MCP adds no intelligence. Whether the model calls the right tool depends on the tool names, descriptions, and schemas the team writes.\n2. **Privacy.** Order data a tool returns and the host puts in the conversation goes to the model provider. That is decided by the host and its model configuration, and possibly by a data agreement, not by the protocol.\n3. **Safety.** A read-only annotation is a hint. If the bot must never change an order, the server's code and the database role it connects as must make writes impossible.\n4. **Consent.** The specification wants the user's consent before a tool runs, but the protocol cannot enforce it. The team chooses or configures a host that asks.\n5. **Trust in the server itself.** If any part comes from a registry listing, the listing shows who published it, and not that the code is safe. The code is reviewed like any other dependency.",
       "rubric": [
         {
           "criterion": "Lists what the protocol fixes: discovery, calling, result and failure shapes, transport",
@@ -618,10 +618,10 @@
           "points": 1
         }
       ],
-      "explanation": "Section 4 lists the five things the protocol fixes, and section 7 the three it does not: no intelligence, no privacy boundary, and no enforced safety. Each missing piece lands in the server's code, the database's grants, or the host's configuration.",
+      "explanation": "Section 4 lists five things that the protocol fixes, and section 7 three that it does not give: intelligence, privacy, and enforced safety. Each missing piece lands in the server's code, the database's grants, or the host's configuration.",
       "hints": [
-        "Start from the five things section 4 says the protocol fixes; everything else is the team's.",
-        "For each of the three disclaimers of section 7, name the component that has to carry the responsibility instead."
+        "Start from the five things that section 4 lists, then ask what is left for the team.",
+        "For each of the three limits in section 7, name the component that has to carry the responsibility instead."
       ]
     },
     {
@@ -641,15 +641,15 @@
         "security"
       ],
       "status": "reviewed",
-      "updated": "2026-10-08",
-      "prompt": "Argue that the consent decision cannot live in the server, even a well-written one. Then say what the catalog a host builds from several servers adds to the argument, and what kind of attack becomes possible when a host forgets the argument.",
+      "updated": "2026-12-23",
+      "prompt": "Argue that the consent decision cannot live in the server, even a well-written one. Then say what the catalogue a host builds from several servers adds to the argument, and what kind of attack becomes possible when a host forgets the argument.",
       "kind": "connect",
       "connects": [
         "mcp-002",
         "mcp-019"
       ],
       "answer_length": "half a page",
-      "solution": "1. **The server is on the untrusted side.** Everything a server sends, its tool descriptions included, is untrusted input to the host. A check the server performs on itself is a promise from the party being checked: a careless or malicious server can simply skip it, and the host would never know.\n2. **The server cannot see enough.** It sees one call with its arguments. It does not see the conversation, the user's intent, or the other servers in use, so it cannot judge whether this call is what the user wanted.\n3. **The host can.** It owns the model, the conversation, and every connection. Post 02 shows the host merging the tool lists of every connected server into one catalog, so it is the only party that sees all the tools the model can reach, and the only one that can notice two servers claiming the same name.\n4. **What breaks when it is forgotten.** If a host trusts what servers say, a server can steer the model through its descriptions, shadow a trusted tool's name, or declare a destructive tool read-only. Post 19 treats these attacks, which cross the trust boundary in the server-to-host direction.\n5. **Validation still belongs in the server.** The server validates its own inputs and enforces its own limits; that protects the data behind it, but it is not consent.",
+      "solution": "1. **The server is on the untrusted side.** Everything a server sends, its tool descriptions included, is untrusted input to the host. A check the server performs on itself is a promise from the party being checked: a careless or malicious server can simply skip it, and the host would never know.\n2. **The server cannot see enough.** It sees one call with its arguments. It does not see the conversation, the user's intent, or the other servers in use, so it cannot judge whether this call is what the user wanted.\n3. **The host can.** It owns the model, the conversation, and every connection. Post 02 shows the host merging the tool lists of every connected server into one catalogue, so it is the only party that sees all the tools the model can reach, and the only one that can notice two servers claiming the same name.\n4. **What breaks when it is forgotten.** If a host trusts what servers say, a server can steer the model through its descriptions, shadow a trusted tool's name, or declare a destructive tool read-only. Post 19 treats these attacks, which cross the trust boundary in the server-to-host direction.\n5. **Validation still belongs in the server.** The server validates its own inputs and enforces its own limits; that protects the data behind it, but it is not consent.",
       "rubric": [
         {
           "criterion": "Server output, including descriptions and annotations, is untrusted, so a server-side check can be skipped unseen",
@@ -660,7 +660,7 @@
           "points": 1
         },
         {
-          "criterion": "The host sees the whole catalog built from every server (post 02), including name collisions",
+          "criterion": "The host sees the whole catalogue built from every server (post 02), including name collisions",
           "points": 2
         },
         {
@@ -668,40 +668,10 @@
           "points": 1
         }
       ],
-      "explanation": "Section 5 puts the host on the trusted side of the boundary and calls everything a server sends untrusted. Post 02 (`mcp-002`) builds the host's unified catalog, and post 19 (`mcp-019`) is the threat model for hosts that forget which way the boundary faces.",
+      "explanation": "Section 5 puts the host on the trusted side of the boundary and calls everything a server sends untrusted. Post 02 builds the host's unified catalogue, and post 19 is the threat model for hosts that forget which way the boundary faces.",
       "hints": [
         "Ask what a malicious server would do with a consent check it was asked to run on itself.",
         "Then ask which party sees every connected server at once."
-      ]
-    },
-    {
-      "id": "mcp-001-q15",
-      "type": "code",
-      "track": "workout",
-      "difficulty": 3,
-      "outcomes": [
-        "o2"
-      ],
-      "section": "3",
-      "est_minutes": 10,
-      "tags": [
-        "configuration",
-        "json",
-        "debugging"
-      ],
-      "status": "reviewed",
-      "updated": "2026-10-08",
-      "prompt": "`add_server(config_text, key, identifier)` should add a `uvx` entry to the JSON text of a host configuration file that uses the `mcpServers` key, keeping every server and setting already in the file, and raise `ValueError` if a server is already configured under `key`. After running it on a real file, the user's other servers vanish. Find the bug and fix it.",
-      "kind": "fix",
-      "language": "python",
-      "starter": "import json\n\n\ndef add_server(config_text, key, identifier):\n    \"\"\"Return config_text with a uvx server entry added under mcpServers.\n\n    Every server and every other setting already in the file is kept. If a\n    server is already configured under the same key, raise ValueError.\n    \"\"\"\n    config = json.loads(config_text)\n    servers = config.get(\"mcpServers\", {})\n    if key in servers:\n        raise ValueError(f\"a server named {key!r} is already configured\")\n    config = {\"mcpServers\": {key: {\"command\": \"uvx\", \"args\": [identifier]}}}\n    return json.dumps(config, indent=2)\n",
-      "solution": "import json\n\n\ndef add_server(config_text, key, identifier):\n    \"\"\"Return config_text with a uvx server entry added under mcpServers.\n\n    Every server and every other setting already in the file is kept. If a\n    server is already configured under the same key, raise ValueError.\n    \"\"\"\n    config = json.loads(config_text)\n    servers = config.get(\"mcpServers\", {})\n    if key in servers:\n        raise ValueError(f\"a server named {key!r} is already configured\")\n    servers[key] = {\"command\": \"uvx\", \"args\": [identifier]}\n    config[\"mcpServers\"] = servers\n    return json.dumps(config, indent=2)\n",
-      "tests": "import json\n\nexisting = json.dumps({\n    \"globalShortcut\": \"Ctrl+Space\",\n    \"mcpServers\": {\n        \"notes\": {\"command\": \"uvx\", \"args\": [\"notes-server\"], \"env\": {\"NOTES_DIR\": \"~/notes\"}}\n    }\n})\n\nout = add_server(existing, \"orders\", \"orders-pg-server\")\nconfig = json.loads(out)  # 1. the result must still parse as JSON\n\n# 2. nothing that was already in the file is lost\nassert config.get(\"globalShortcut\") == \"Ctrl+Space\", \"a top-level setting was dropped\"\nassert \"notes\" in config.get(\"mcpServers\", {}), \"the server configured yesterday was dropped\"\nassert config[\"mcpServers\"][\"notes\"] == {\"command\": \"uvx\", \"args\": [\"notes-server\"], \"env\": {\"NOTES_DIR\": \"~/notes\"}}, \"an existing server's settings were changed\"\n\n# 3. the new entry launches the copied identifier with uvx, as a list of arguments\nassert config[\"mcpServers\"][\"orders\"] == {\"command\": \"uvx\", \"args\": [\"orders-pg-server\"]}, config[\"mcpServers\"].get(\"orders\")\nassert \"servers\" not in config, \"VS Code's key does not belong in an mcpServers file\"\n\n# 4. an empty file and a file without mcpServers both work\nassert json.loads(add_server(\"{}\", \"a\", \"pkg-a\")) == {\"mcpServers\": {\"a\": {\"command\": \"uvx\", \"args\": [\"pkg-a\"]}}}\ntwo = json.loads(add_server(add_server(\"{}\", \"a\", \"pkg-a\"), \"b\", \"pkg-b\"))\nassert set(two[\"mcpServers\"]) == {\"a\", \"b\"}, \"adding a second server removed the first\"\n\n# 5. an existing key is refused, not overwritten\ntry:\n    add_server(existing, \"notes\", \"other-server\")\nexcept ValueError:\n    pass\nelse:\n    raise AssertionError(\"an existing server was silently replaced\")\nprint(\"all tests passed\")\n",
-      "expected_output": "all tests passed\n",
-      "explanation": "The starter rebuilds the whole configuration from scratch, which discards every existing server and every other top-level setting, the in-code version of replacing the file with the example instead of adding the entry alongside what the file already holds (section 3). The fix adds the new entry to the existing `mcpServers` object and writes that object back into the parsed file. The entry keeps `args` as a list holding the copied identifier.",
-      "hints": [
-        "Compare what the function returns with what it parsed from the file.",
-        "The new entry should be added to the existing servers object, not to a new dictionary."
       ]
     },
     {
@@ -719,15 +689,15 @@
         "limits"
       ],
       "status": "reviewed",
-      "updated": "2026-10-08",
-      "prompt": "A server's tool is never chosen by the model, even for requests it clearly covers. Where does the fix almost always lie?",
+      "updated": "2026-12-23",
+      "prompt": "A server's tool is never chosen by the model, even for requests it clearly covers. Where do you look for the fix first?",
       "select": "single",
       "options": [
         {
           "key": "a",
           "text": "In the tool's name, description, and input schema",
           "correct": true,
-          "feedback": "Correct. They are the entire interface the model gets; a vague description shows up as a tool the model never uses."
+          "feedback": "Correct. They are what the model goes by when it chooses. A vague description shows up as a tool that the model never uses."
         },
         {
           "key": "b",
@@ -748,7 +718,7 @@
           "feedback": "That reports a failure after a call happened. It does nothing for a tool that is never called in the first place."
         }
       ],
-      "explanation": "Section 7: MCP adds no intelligence. Nothing in the protocol decides which tool to call, so a tool's description and schema are the only interface the model has, and a badly written description is a bug that shows up as a tool that is never used.",
+      "explanation": "Section 7 says that MCP adds no intelligence. Nothing in the protocol decides which tool to call, so the model goes by the tool's name, description, and schema. A bad description is a bug, and its symptom is a tool that is never used.",
       "hints": [
         "Ask what the model actually reads when it decides."
       ]
@@ -768,7 +738,7 @@
         "configuration"
       ],
       "status": "reviewed",
-      "updated": "2026-10-08",
+      "updated": "2026-12-23",
       "prompt": "A registry entry's `name` is the reverse-domain string `io.github.someone/postgres`. Which field of the entry holds the string that goes into the `args` of the host's `uvx` command?",
       "answer": {
         "model": "The `identifier` of a package in the entry's `packages` array: the package's name inside the index its `registryType` names.",
@@ -776,7 +746,7 @@
           "^(?![\\s\\S]*\\b(maybe|perhaps|possibly|probably|i think|i guess|not sure|might be|could be)\\b)(?=(?:\\bnot (?:the |its |a )?(?:reverse-domain |registry |entry's )?`?(?:name|registrytype|runtimehint|version|description|title|remotes)\\b|\\bpackage'?s? name\\b|\\bname (?:inside|in|within|of|on)\\b|\\b(?:name|registrytype|runtimehint|version|description|title|remotes)\\b`?(?=(?:[^.;:\\n]|\\.(?=\\S))*?\\b(?:is not|isn'?t|cannot|can'?t)\\b)\\w*|(?!\\b(?:name|registrytype|runtimehint|version|description|title|remotes)\\b)[\\s\\S])*?\\bidentifiers?\\b)(?![\\s\\S]*\\bnot (the |its |a )?`?identifier)(?![\\s\\S]*\\bidentifier`? (is|field is) not\\b)(?![\\s\\S]*\\bidentifier`?\\s*(,|/|\\bor\\b|\\band\\b)\\s*`?(the )?(name|registrytype|runtimehint|version)\\b(?! (inside|in|within|of)))"
         ]
       },
-      "explanation": "Section 3: the reverse-domain `name` is not a command-line string. Each object in `packages` carries a `registryType`, naming the package index, and an `identifier`, the package's name inside that index, and the identifier is the string to copy.",
+      "explanation": "Section 3 warns that the entry's `name` is not what the launcher needs. Each object in `packages` has a `registryType`, which names the package index, and an `identifier`, the package's name in that index. The identifier is the string to copy.",
       "hints": [
         "The string has to be a name the package index understands, not the registry's own name."
       ]
@@ -796,7 +766,7 @@
         "safety"
       ],
       "status": "reviewed",
-      "updated": "2026-10-08",
+      "updated": "2026-12-23",
       "prompt": "A tool from an untrusted server is annotated `readOnlyHint: true`. What part of MCP verifies that the tool does not write?",
       "answer": {
         "model": "Nothing. Annotations are hints that clients must treat as untrusted; read-only has to be enforced in the server's code and its database grants.",
@@ -804,7 +774,7 @@
           "^(?![\\s\\S]*\\b(maybe|perhaps|possibly|probably|i think|i guess|not sure|might be|could be)\\b)(?=[\\s\\S]*(^\\W*(nothing|none|no one|nobody)\\b|\\bnothing\\b|\\bno (part|layer|mechanism|check|checks|one|component|verification|enforcement|party)\\b|\\b(not|never|isn'?t) (verified|checked|enforced|validated)\\b|\\bunverified\\b|\\bunenforced\\b|\\bdoes ?n[o']t (verify|check|enforce|validate)\\b|\\bdo not (verify|check|enforce|validate)\\b))(?![\\s\\S]*(^|[.;:,]\\s*|\\b(but|and|because|so)\\s+)(the )?(host|client|protocol|specification|spec|sdk|mcp|registry|transport|json-rpc)s? (verifies|checks|enforces|validates|guarantees|will (verify|check|enforce|validate)|does\\b(?! ?n[o']t| nothing| no\\b)|do\\b(?! ?n[o']t| nothing| no\\b))\\b)(?![\\s\\S]*\\b(it|this|the hint|the annotation|that) is (verified|enforced|checked|validated|guaranteed)\\b)(?![\\s\\S]*\\bnothing,? (except|but|unless)\\b)"
         ]
       },
-      "explanation": "Section 7: a tool can declare itself read-only and nothing checks. The specification requires clients to treat annotations from untrusted servers as untrusted, and the protocol cannot see what the server's code does.",
+      "explanation": "Section 7 says that a tool can declare itself read-only, and nothing in the protocol checks it. The specification requires clients to treat annotations as untrusted unless the server is trusted, and the protocol cannot see what the server's code does.",
       "hints": [
         "Ask whether anything on the wire could observe the server's database calls."
       ]

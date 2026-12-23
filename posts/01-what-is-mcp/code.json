@@ -1,0 +1,36 @@
+{
+  "standard": "2.1.0",
+  "post": "mcp-001",
+  "questions": [
+    {
+      "id": "mcp-001-q15",
+      "type": "code",
+      "track": "workout",
+      "difficulty": 3,
+      "outcomes": [
+        "o2"
+      ],
+      "section": "3",
+      "est_minutes": 10,
+      "tags": [
+        "configuration",
+        "json",
+        "debugging"
+      ],
+      "status": "reviewed",
+      "updated": "2026-12-23",
+      "prompt": "`add_server(config_text, key, identifier)` receives the JSON text of a host's configuration file that uses the `mcpServers` key. It should add an entry that starts the server with `uvx`, and keep every server and every setting that is already in the file. If a server is already configured under `key`, it should raise `ValueError`. After somebody ran it on a real file, their other servers were gone. Find the bug and fix it.",
+      "kind": "fix",
+      "language": "python",
+      "starter": "import json\n\n\ndef add_server(config_text, key, identifier):\n    \"\"\"Return config_text with a uvx server entry added under mcpServers.\n\n    Every server and every other setting already in the file is kept. If a\n    server is already configured under the same key, raise ValueError.\n    \"\"\"\n    config = json.loads(config_text)\n    servers = config.get(\"mcpServers\", {})\n    if key in servers:\n        raise ValueError(f\"a server named {key!r} is already configured\")\n    config = {\"mcpServers\": {key: {\"command\": \"uvx\", \"args\": [identifier]}}}\n    return json.dumps(config, indent=2)\n",
+      "solution": "import json\n\n\ndef add_server(config_text, key, identifier):\n    \"\"\"Return config_text with a uvx server entry added under mcpServers.\n\n    Every server and every other setting already in the file is kept. If a\n    server is already configured under the same key, raise ValueError.\n    \"\"\"\n    config = json.loads(config_text)\n    servers = config.get(\"mcpServers\", {})\n    if key in servers:\n        raise ValueError(f\"a server named {key!r} is already configured\")\n    servers[key] = {\"command\": \"uvx\", \"args\": [identifier]}\n    config[\"mcpServers\"] = servers\n    return json.dumps(config, indent=2)\n",
+      "tests": "import json\n\nexisting = json.dumps({\n    \"globalShortcut\": \"Ctrl+Space\",\n    \"mcpServers\": {\n        \"notes\": {\"command\": \"uvx\", \"args\": [\"notes-server\"], \"env\": {\"NOTES_DIR\": \"~/notes\"}}\n    }\n})\n\nout = add_server(existing, \"orders\", \"orders-pg-server\")\nconfig = json.loads(out)  # 1. the result must still parse as JSON\n\n# 2. nothing that was already in the file is lost\nassert config.get(\"globalShortcut\") == \"Ctrl+Space\", \"a top-level setting was dropped\"\nassert \"notes\" in config.get(\"mcpServers\", {}), \"the server configured yesterday was dropped\"\nassert config[\"mcpServers\"][\"notes\"] == {\"command\": \"uvx\", \"args\": [\"notes-server\"], \"env\": {\"NOTES_DIR\": \"~/notes\"}}, \"an existing server's settings were changed\"\n\n# 3. the new entry launches the copied identifier with uvx, as a list of arguments\nassert config[\"mcpServers\"][\"orders\"] == {\"command\": \"uvx\", \"args\": [\"orders-pg-server\"]}, config[\"mcpServers\"].get(\"orders\")\nassert \"servers\" not in config, \"VS Code's key does not belong in an mcpServers file\"\n\n# 4. an empty file and a file without mcpServers both work\nassert json.loads(add_server(\"{}\", \"a\", \"pkg-a\")) == {\"mcpServers\": {\"a\": {\"command\": \"uvx\", \"args\": [\"pkg-a\"]}}}\ntwo = json.loads(add_server(add_server(\"{}\", \"a\", \"pkg-a\"), \"b\", \"pkg-b\"))\nassert set(two[\"mcpServers\"]) == {\"a\", \"b\"}, \"adding a second server removed the first\"\n\n# 5. an existing key is refused, not overwritten\ntry:\n    add_server(existing, \"notes\", \"other-server\")\nexcept ValueError:\n    pass\nelse:\n    raise AssertionError(\"an existing server was silently replaced\")\nprint(\"all tests passed\")\n",
+      "expected_output": "all tests passed\n",
+      "explanation": "The starter builds a whole new configuration, so every existing server and every other top-level setting is lost. It is the same mistake as replacing the file with the example of section 3, instead of adding the entry next to what is there. The fix adds the new entry to the existing `mcpServers` object and puts that object back into the parsed file. `args` stays a list that holds the copied identifier.",
+      "hints": [
+        "Compare what the function returns with what it read from the file.",
+        "Add the new entry to the existing servers object, not to a new dictionary."
+      ]
+    }
+  ]
+}
