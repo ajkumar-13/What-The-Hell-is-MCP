@@ -1,0 +1,37 @@
+{
+  "standard": "2.1.0",
+  "post": "mcp-007",
+  "questions": [
+    {
+      "id": "mcp-007-q14",
+      "type": "code",
+      "track": "run",
+      "difficulty": 3,
+      "outcomes": [
+        "o3"
+      ],
+      "section": "4",
+      "est_minutes": 8,
+      "tags": [
+        "completion",
+        "python"
+      ],
+      "status": "reviewed",
+      "updated": "2026-12-23",
+      "prompt": "The function below is the core of a `@mcp.completion()` handler, without the SDK's types. `value` is what the user has typed so far: a string, or `None` if nothing has been typed. `candidates` is the allowlist. As written, it offers every candidate, whatever the user types. Repair `suggest` so that it returns only the candidates that start with the typed prefix. Upper and lower case should not matter for the comparison, but return each candidate in its own spelling. Sort the result, and never return more than the 100 values that the schema allows.",
+      "kind": "fix",
+      "language": "python",
+      "starter": "def suggest(value, candidates):\n    \"\"\"Return the completion values for what the user has typed so far.\"\"\"\n    return sorted(candidates)\n",
+      "solution": "MAX_VALUES = 100  # the schema caps completion.values at 100 items\n\n\ndef suggest(value, candidates):\n    \"\"\"Return the completion values for what the user has typed so far.\"\"\"\n    prefix = (value or \"\").lower()\n    matches = sorted(c for c in candidates if c.lower().startswith(prefix))\n    return matches[:MAX_VALUES]\n",
+      "tests": "disks = {\"root\", \"data\", \"backup\"}\nsymptoms = [\"general slowness\", \"high fan noise\", \"slow disk access\", \"unresponsive windows\"]\n\nassert suggest(\"r\", disks) == [\"root\"], suggest(\"r\", disks)\nassert suggest(\"zzz\", disks) == [], \"a prefix that matches nothing must offer nothing, not everything\"\nassert suggest(\"\", disks) == [\"backup\", \"data\", \"root\"], suggest(\"\", disks)\nassert suggest(None, disks) == [\"backup\", \"data\", \"root\"], \"a missing value means nothing typed yet\"\nassert suggest(\"H\", symptoms) == [\"high fan noise\"], \"compare case-insensitively\"\nassert suggest(\"s\", symptoms) == [\"slow disk access\"], \"a prefix match, not a substring match\"\nassert suggest(\"d\", [\"disk\", \"Data\"]) == [\"Data\", \"disk\"], \"keep each candidate's own spelling\"\nmany = [f\"item{i:03d}\" for i in range(150)]\nresult = suggest(\"item\", many)\nassert len(result) == 100, f\"completion.values holds at most 100 items, got {len(result)}\"\nassert result == many[:100], \"keep the first 100 in sorted order\"\nassert suggest(\"item\", many[::-1]) == many[:100], \"sort before cutting to 100\"\nprint(\"all suggest tests passed\")\n",
+      "entry": "python -c \"exec(open('solution.py').read()); exec(open('tests.py').read())\"",
+      "expected_output": "all suggest tests passed\n",
+      "explanation": "The SDK passes the handler's list on unchanged, so the handler has to match the prefix. Lowering both sides makes `H` match `high fan noise`. With `startswith` and not `in`, an `s` does not match every symptom that contains an s. `None` counts as nothing typed, and the slice keeps the result within the limit of 100.",
+      "hints": [
+        "The SDK will not filter for you. The comparison has to happen here.",
+        "Bring the typed value and each candidate to the same case before you compare them, and handle `None`.",
+        "Sort the matches, then keep the first 100 at most."
+      ]
+    }
+  ]
+}

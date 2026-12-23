@@ -1,13 +1,18 @@
-"""Post 07, section 3: four hostile reads of a templated resource, and where each one stops.
+"""Four hostile reads, and the layer that stops each one.
 
-Part 1 connects an in-memory client to the project under posts/05-first-server/snippets/project/first-server/
-and reads system://disk/{disk} with four values, printing the JSON-RPC error
-each read gets. Part 2 asks the SDK's two layers that run before the handler,
-the URI template matcher and the ResourceSecurity policy, what they make of
-the same URIs. Part 3 widens the template to {+disk} on a throwaway server,
-first with the default policy and then with the policy switched off for that
-parameter, and prints what the handler receives. Part 4 lets the first refusal
-escape the client's async with block and prints the type that arrives.
+Part 1 reads system://disk/{disk} from the server of post 05 with four values.
+All four fail with the same code. Compare the messages: only one comes from the
+server's own allowlist.
+
+Part 2 asks the SDK's two layers directly: the matcher, which compares an address
+with the template, and ResourceSecurity, which checks the value for path tricks.
+
+Part 3 widens the template to {+disk}, which allows slashes. With the default
+check the trick is still refused. With the check switched off for this variable,
+it reaches the handler.
+
+Part 4 lets the first error leave the client's `async with` block, and prints
+the type that arrives outside.
 """
 
 from __future__ import annotations
@@ -18,7 +23,7 @@ import logging
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
+sys.dont_write_bytecode = True  # leave no __pycache__ folder behind
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"))
 
@@ -29,7 +34,7 @@ from mcp.shared.uri_template import UriTemplate  # noqa: E402
 
 from system_info import mcp  # noqa: E402
 
-# The server logs each refused read at INFO on stderr; keep stdout for the results.
+# The server would log a line for each refused read. Leave those out here.
 logging.getLogger("mcp.server.mcpserver.server").setLevel(logging.WARNING)
 
 HOSTILE = [
@@ -54,7 +59,7 @@ async def part1() -> None:
 def part2() -> None:
     print("\n== 2. the two SDK layers in front of the handler ==")
     template = UriTemplate.parse("system://disk/{disk}")
-    policy = ResourceSecurity()  # the default MCPServer applies to every template
+    policy = ResourceSecurity()  # what MCPServer uses by default
     for uri in HOSTILE:
         params = template.match(uri)
         if params is None:
@@ -92,7 +97,7 @@ async def part4() -> None:
             await client.read_resource("system://disk/etc")
     except MCPError:
         print("caught as MCPError")
-    except BaseException as exc:  # what actually arrives once the block has unwound
+    except BaseException as exc:  # what arrives once the block has been left
         inner, depth = exc, 0
         while isinstance(inner, BaseExceptionGroup):
             inner, depth = inner.exceptions[0], depth + 1

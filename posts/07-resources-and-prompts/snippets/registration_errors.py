@@ -1,9 +1,10 @@
-"""Post 07, sections 2, 3 and 10: what @mcp.resource accepts, and what it refuses at registration.
+"""Which resources the SDK accepts, and which it refuses.
 
-Registers the three working URI shapes on a throwaway MCPServer and prints how
-the SDK classified each one (static resource or template). Then registers six
-broken resources, each on a fresh server, and prints the exception each one
-raises when the decorator runs, before any client has connected.
+Three resources are registered correctly. Look at which list each one lands in:
+an address with {...} variables is a template, and any other is a static resource.
+
+Then six broken ones are registered, each on a fresh server. Every error appears
+while the decorator runs, so a real server with this mistake would not start.
 """
 
 from __future__ import annotations
@@ -70,7 +71,7 @@ async def main() -> None:
         try:
             attempt(MCPServer("broken"))
             print(f"{attempt.__name__}: registered")
-        except Exception as exc:  # each one raises while the decorator runs
+        except Exception as exc:  # raised by the decorator, before any client connects
             print(f"{attempt.__name__}:\n    {type(exc).__name__}: {exc}")
 
 

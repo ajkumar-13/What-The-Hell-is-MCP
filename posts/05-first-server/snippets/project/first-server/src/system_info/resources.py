@@ -26,7 +26,7 @@ _GB = 1024**3
 
 # The disks we are willing to describe through the templated resource below.
 # An allowlist, rather than accepting any path the caller sends, is the whole
-# defense here: a resource template variable is untrusted input.
+# defence here: a resource template variable is untrusted input.
 _ALLOWED_DISKS = {
     "root": pathlib.Path.home().anchor or "/",
 }

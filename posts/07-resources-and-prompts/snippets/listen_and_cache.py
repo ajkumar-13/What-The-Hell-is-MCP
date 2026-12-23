@@ -1,13 +1,13 @@
-"""Post 07, sections 5 and 6: subscriptions/listen and the caching fields, end to end.
+"""A listen stream, and the caching fields.
 
-Builds a throwaway server with one static resource and one tool that changes
-it, and connects an in-memory client. The client opens a subscriptions/listen
-stream naming the resource, calls the tool, prints the one event that arrives
-(and that the list-change notification it did not ask for does not), and
-re-reads. Then prints what a server built with subscriptions=False declares
-and answers, what a pre-2026 client's resources/subscribe call gets over a
-legacy initialize connection, and the ttlMs and
-cacheScope that MCPServer(cache_hints=...) puts on the results.
+The server has one resource, a note, and one tool that rewrites it. The client
+opens a subscriptions/listen stream that names the note, and calls the tool. The
+tool announces two changes. Look at how many arrive, and at what the event holds:
+the address, and not the new text.
+
+Then come two refusals: an old client that calls resources/subscribe, and a
+server that was built with subscriptions=False. The last part prints `ttlMs` and
+`cacheScope` with the SDK's default and with MCPServer(cache_hints=...).
 """
 
 from __future__ import annotations
@@ -66,11 +66,11 @@ async def main() -> None:
         await watch(client)
 
     print("\n== a pre-2026 resources/subscribe call ==")
-    # mode="legacy" connects with the initialize handshake, as a pre-2026 client does;
-    # on a 2026-07-28 connection the method does not exist for any server.
+    # mode="legacy" connects with the old handshake, as a client from before 2026 does.
+    # In revision 2026-07-28 this method does not exist at all.
     async with Client(mcp, mode="legacy") as client:
         with warnings.catch_warnings():
-            warnings.simplefilter("ignore")  # the client marks the method deprecated
+            warnings.simplefilter("ignore")  # the SDK warns that this method is deprecated
             try:
                 await client.subscribe_resource("notes://today")
             except MCPError as exc:

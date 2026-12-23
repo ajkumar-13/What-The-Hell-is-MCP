@@ -117,7 +117,7 @@ async def test_resource_template_resolves():
 
 
 async def test_disk_outside_the_allowlist_is_rejected():
-    """A template variable is untrusted input, and the allowlist is the defense."""
+    """A template variable is untrusted input, and the allowlist is the defence."""
     async with Client(mcp) as c:
         with pytest.raises(Exception) as excinfo:
             await c.read_resource("system://disk/etc")

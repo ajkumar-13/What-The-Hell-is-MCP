@@ -1,10 +1,12 @@
-"""Post 07, sections 2, 6, 7 and 8: what the first server publishes beside its tools.
+"""What the server offers besides its tools.
 
-Imports the project under posts/05-first-server/snippets/project/first-server/ and connects an in-memory
-client to it, as that project's tests/test_server.py does: no subprocess, no
-socket, the real protocol path. Prints the capabilities the server declares,
-the three list results in their wire spelling with their caching fields, what
-a cursor changes (nothing), and the first line of each resource read.
+A client in this process talks to the server of post 05. The script prints the
+capabilities that the server declares, its three lists, and the first line of
+two resource reads.
+
+Look at the caching fields under each list, which are zero and private unless a
+server says otherwise. And look at the list that was asked for with the cursor
+`page-2`: the server never issued that cursor, and it changes nothing.
 """
 
 from __future__ import annotations
@@ -15,7 +17,7 @@ import sys
 from importlib.metadata import version
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
+sys.dont_write_bytecode = True  # leave no __pycache__ folder behind
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"))
 
@@ -25,7 +27,7 @@ from system_info import mcp  # noqa: E402
 
 
 def wire(model) -> dict:
-    """A result or object in its wire spelling (camelCase, unset fields left out)."""
+    """The object as it travels, with camelCase names and without the fields that are not set."""
     return model.model_dump(mode="json", by_alias=True, exclude_none=True)
 
 

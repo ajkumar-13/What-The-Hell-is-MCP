@@ -1,10 +1,13 @@
-"""Post 07, sections 4 and 8: the completion handler and the prompt, driven by a client.
+"""Suggestions while typing, and a prompt.
 
-Connects an in-memory client to the project under posts/05-first-server/snippets/project/first-server/ and
-prints the completion/complete results for a few prefixes, then the expanded
-diagnose_performance prompt. Then, on a throwaway server with one required
-prompt argument, prints what the SDK answers for a missing argument and an
-unknown prompt name, and what the client does with a non-string argument.
+A client in this process talks to the server of post 05. First it asks for
+completions with several prefixes: look at `zzz`, which gets nothing, and at the
+capital `H`, which still finds its match. Then it expands the prompt
+diagnose_performance.
+
+The last part uses a small server of its own, with one prompt whose argument is
+required. It shows the errors for a missing argument and for an unknown prompt,
+and what the client does with an argument that is not a string.
 """
 
 from __future__ import annotations
@@ -15,7 +18,7 @@ import logging
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
+sys.dont_write_bytecode = True  # leave no __pycache__ folder behind
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"))
 
@@ -26,12 +29,13 @@ from pydantic import ValidationError  # noqa: E402
 
 from system_info import mcp  # noqa: E402
 
-# The in-memory dispatcher logs the traceback of each deliberate prompt failure
-# below at ERROR on stderr; the client's view of it is what this script prints.
+# The server logs a traceback for each prompt that we make fail below. We keep
+# that quiet, because this script is about what the client sees.
 logging.getLogger("mcp.shared.direct_dispatcher").setLevel(logging.CRITICAL)
 
 
 def wire(model) -> dict:
+    """The object as it travels, without the fields that are not set."""
     return model.model_dump(mode="json", by_alias=True, exclude_none=True)
 
 

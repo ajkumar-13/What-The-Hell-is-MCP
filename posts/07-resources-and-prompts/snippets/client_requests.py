@@ -1,15 +1,15 @@
-"""Post 07, sections 4, 5 and 8: the requests the SDK's client sends for completions, prompts and listening.
+"""Three requests, as the client sends them.
 
-Connects an in-memory client to the project under posts/05-first-server/snippets/project/first-server/ and
-prints the method and params of three requests exactly as the client hands
-them to its transport: completion/complete for the disk template, prompts/get
-for diagnose_performance, and subscriptions/listen. The `_meta` envelope every
-2026-07-28 request carries (post 03) is printed as its key list, and the
-transport adds `jsonrpc` and `id` around what is shown.
+A client in this process talks to the server of post 05. The script prints the
+method and the params of three requests: completion/complete for the disk
+template, prompts/get for diagnose_performance, and subscriptions/listen.
 
-To see the params, this script wraps the in-memory dispatcher's
-send_raw_request, a private seam of mcp 2.3.0 (`client.session._dispatcher`);
-it observes the call and changes nothing.
+Look at how little each request holds. The `_meta` object, which every request
+carries (post 03), is shown only as a list of its keys. The transport adds
+`jsonrpc` and `id` around what you see here.
+
+To see the params, the script wraps `send_raw_request`, a private method inside
+mcp 2.3.0. It only watches, and a later release may move that method.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ import json
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
+sys.dont_write_bytecode = True  # leave no __pycache__ folder behind
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"))
 
@@ -39,6 +39,7 @@ def show(method: str, params: dict) -> None:
 
 async def main() -> None:
     async with Client(mcp) as client:
+        # Put our own function in front of the one that sends, print, then send as usual.
         dispatcher = client.session._dispatcher
         send = dispatcher.send_raw_request
 
