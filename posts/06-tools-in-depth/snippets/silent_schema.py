@@ -1,11 +1,10 @@
-"""Post 06, section 5: the return type that publishes no outputSchema, silently.
+"""A return type that publishes no output schema, and does not say so.
 
-Prints the branch of the installed SDK that decides the matter, registers two
-tools whose return classes differ only in where the attribute names are
-written, lists and calls them on an in-memory server, shows the registration
-error structured_output=True turns the silence into, and runs the project's
-own schema assertion against the silent tool. Nothing is served over a
-transport and nothing is left running.
+Two tools return the same two numbers. Their classes differ only in where the names of the fields
+are written. Compare what is published for each, and then look at what a call to `silent` returns:
+a memory address, marked as a success. The script counts the SDK's log lines about it. It also
+prints the lines of the SDK that cause this, and two ways to notice it: a flag that refuses the
+tool when it is registered, and a test that looks at every published schema.
 """
 
 from __future__ import annotations
@@ -22,7 +21,7 @@ from mcp.server.mcpserver.utilities import func_metadata
 
 
 class Records(logging.Handler):
-    """Keep the server's log records, to show that there are none."""
+    """Keep the server's log records, so that they can be counted."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -91,7 +90,7 @@ async def main() -> None:
     strict = MCPServer("strict-demo")
     try:
         @strict.tool(structured_output=True)
-        def silent() -> Snapshot:  # noqa: F811 - a second server, the same mistake
+        def silent() -> Snapshot:  # noqa: F811 - the same mistake, on a second server
             return Snapshot(cpu_percent=12.5, memory_percent=40.0)
         print("registered without error")
     except Exception as exc:  # noqa: BLE001 - printing the failure is the point

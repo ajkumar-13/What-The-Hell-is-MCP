@@ -1,9 +1,8 @@
-"""Post 06, section 9: what the SDK does with a tool name outside the advised set.
+"""What the SDK does with a tool name that contains a slash.
 
-Registers a tool named files/search on a throwaway in-memory server, prints the
-warning lines the SDK logs at registration, and lists the server to show the
-name it publishes. Nothing is served over a transport and nothing is left
-running.
+The slash is outside the set of characters that the specification advises. The script registers a
+tool called files/search and prints the warnings that the SDK logs. Then it lists the tools. The
+name is still there, slash included, so the warnings are the only sign.
 """
 
 from __future__ import annotations

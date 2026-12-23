@@ -1,11 +1,9 @@
-"""Post 06, section 4: which return annotations publish an outputSchema, and who checks it.
+"""Which return annotations publish an output schema, and who checks the result.
 
-Registers one throwaway tool per kind of return annotation on an in-memory
-server and prints what each publishes as outputSchema. Then calls a tool that
-builds a top-level array by hand, and shows the two checks a published schema
-gets: the server's own check of a hand-built result, and the client's check of
-whatever arrives. Nothing is served over a transport and nothing is left
-running.
+The script registers one small tool for each kind of return annotation and prints what the SDK
+publishes for it. Look for the rows that say "none", and for the ones that are wrapped. Then it
+calls a tool that returns a list, and one that builds a bare array by hand. At the end it breaks
+the promise of a schema twice. The first time the server notices, the second time the client.
 """
 
 from __future__ import annotations
@@ -88,7 +86,7 @@ ROWS = [
 ]
 
 for index, (_, annotation) in enumerate(ROWS):
-    def fn():  # noqa: ANN202 - the annotation is set below, per row
+    def fn():  # noqa: ANN202 - each row sets its own annotation below
         return None
 
     fn.__name__ = f"t{index:02d}"
@@ -102,12 +100,12 @@ def t99():  # no return annotation at all
 
 
 @mcp.tool(structured_output=False)
-def t98() -> AsDataclass:  # a schema-worthy type, switched off
+def t98() -> AsDataclass:  # a dataclass would publish a schema, and the flag switches it off
     return AsDataclass(cpu_percent=0.0)
 
 
 @mcp.tool(structured_output=True)
-def t97() -> TextContent:  # a content block, switched on
+def t97() -> TextContent:  # a content block publishes nothing, unless the flag asks for it
     return TextContent(type="text", text="hi")
 
 
@@ -176,10 +174,10 @@ async def main() -> None:
             if record.levelno >= logging.ERROR:
                 print(f"server log: {record.levelname} {record.getMessage()}")
 
-    # Corrupt the schema the server publishes for `celsius`, so that the data it
-    # really returns no longer fits: the published copy now requires `units`.
-    # This reaches into the SDK's private tool table, which is only acceptable in
-    # a demonstration.
+    # Now change the schema that the server publishes for `celsius`, so that it
+    # asks for a field `units` that the tool does not return. The server's own
+    # check still uses the old type and sees nothing wrong. Reaching into the
+    # SDK's private table like this is acceptable only in a demonstration.
     tool = mcp._tool_manager.get_tool("celsius")
     corrupted = copy.deepcopy(tool.output_schema)
     corrupted["properties"]["units"] = {"type": "string"}

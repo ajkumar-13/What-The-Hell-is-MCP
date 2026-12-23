@@ -1,13 +1,9 @@
-"""Post 06, sections 4, 7 and 10: the first server's tool traffic, read off the wire.
+"""The first server's tool traffic, read directly from its standard output.
 
-Starts `python -m system_info` from posts/05-first-server/snippets/project/first-server/src as a child process,
-the command a desktop host runs, writes one JSON-RPC request per line to its
-standard input and reads one line back from its standard output for each. No
-SDK client is involved on this side. Prints two tools/list results compared
-byte for byte, their order and caching fields, one find_process result, and the
-answers to an unknown tool, an unknown method, an argument of the wrong type
-and an arguments value that is not an object. Closing standard input ends the
-server; the script waits for it to exit.
+The script starts the server of post 05 as a child process, as a desktop host does, and writes
+one JSON-RPC request per line. There is no SDK on this side. It asks for the list of tools twice
+and compares the raw bytes. Then it prints one full result of find_process. At the end come four
+bad requests. Look at which of them get an `error`, and which get a result with `isError: true`.
 """
 
 from __future__ import annotations
@@ -56,7 +52,7 @@ def main() -> None:
     try:
         first = exchange(request(1, "tools/list"))
         second = exchange(request(2, "tools/list"))
-        body = lambda line: line.split('"result":', 1)[1]  # noqa: E731 - everything after the id
+        body = lambda line: line.split('"result":', 1)[1]  # noqa: E731 - the ids differ, so compare what follows them
         listing = json.loads(first)["result"]
         print("== tools/list, twice ==")
         print(f"results byte-identical after the id: {body(first) == body(second)}")

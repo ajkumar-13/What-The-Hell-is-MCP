@@ -3,11 +3,11 @@ slug: 06-tools-in-depth
 title: "06 - Tools in depth: schemas, structured output, and annotations"
 summary: "Reads the complete MCP Tool object field by field, designs input schemas a model fills in correctly, publishes output schemas on purpose, and routes every tool failure to a JSON-RPC error or to an isError result."
 date: 2026-07-23
-updated: 2026-10-09
+updated: 2026-12-23
 status: complete
 part: "Part II - Building servers"
 level: intermediate
-reading_time: 35
+reading_time: 22
 tags: [mcp, tools, json-schema, structured-output, annotations, python-sdk]
 hero: diagrams/01-anatomy-of-a-tool-call.svg
 prerequisites: [mcp-005]

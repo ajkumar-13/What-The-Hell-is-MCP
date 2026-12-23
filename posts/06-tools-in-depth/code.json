@@ -1,0 +1,64 @@
+{
+  "standard": "2.1.0",
+  "post": "mcp-006",
+  "questions": [
+    {
+      "id": "mcp-006-q11",
+      "type": "code",
+      "track": "run",
+      "difficulty": 3,
+      "outcomes": [
+        "o4",
+        "o3"
+      ],
+      "section": "7",
+      "est_minutes": 10,
+      "tags": [
+        "errors",
+        "json-rpc",
+        "structured-content"
+      ],
+      "status": "reviewed",
+      "updated": "2026-12-23",
+      "prompt": "Write `respond(request_id, outcome)`. It returns, as a dict, the JSON-RPC response that a server of revision 2026-07-28 sends to one request, without `_meta`. `outcome` is one of four tuples. `(\"unknown_method\", method)` is answered with code `-32601`, message `\"Method not found\"`, and `data` set to the method. `(\"arguments_not_object\",)` is answered with code `-32602`. `(\"tool_failed\", text)` stands for a tool that ran and failed with that text. `(\"ok\", data)` stands for a tool that returned `data` as structured content, and the same JSON has to stand in one text block, as the Tools page asks. Every result carries `resultType` `\"complete\"` and an explicit `isError`. Use only the standard library.",
+      "kind": "implement",
+      "language": "python",
+      "starter": "import json\n\n\ndef respond(request_id, outcome):\n    \"\"\"Return the JSON-RPC response (without _meta) a server sends to one request.\"\"\"\n    raise NotImplementedError\n",
+      "solution": "import json\n\n\ndef respond(request_id, outcome):\n    \"\"\"Return the JSON-RPC response (without _meta) a server sends to one request.\"\"\"\n    kind = outcome[0]\n    if kind == \"unknown_method\":\n        return {\"jsonrpc\": \"2.0\", \"id\": request_id,\n                \"error\": {\"code\": -32601, \"message\": \"Method not found\", \"data\": outcome[1]}}\n    if kind == \"arguments_not_object\":\n        return {\"jsonrpc\": \"2.0\", \"id\": request_id,\n                \"error\": {\"code\": -32602, \"message\": \"Invalid params\"}}\n    if kind == \"tool_failed\":\n        result = {\"content\": [{\"type\": \"text\", \"text\": outcome[1]}],\n                  \"isError\": True, \"resultType\": \"complete\"}\n        return {\"jsonrpc\": \"2.0\", \"id\": request_id, \"result\": result}\n    data = outcome[1]\n    result = {\"content\": [{\"type\": \"text\", \"text\": json.dumps(data)}],\n              \"structuredContent\": data, \"isError\": False, \"resultType\": \"complete\"}\n    return {\"jsonrpc\": \"2.0\", \"id\": request_id, \"result\": result}\n",
+      "tests": "\nimport json\n\nr = respond(5, (\"unknown_method\", \"tools/nonexistent\"))\nassert r[\"jsonrpc\"] == \"2.0\" and r[\"id\"] == 5\nassert \"result\" not in r, \"a protocol error carries no result\"\nassert r[\"error\"][\"code\"] == -32601, r\nassert r[\"error\"].get(\"data\") == \"tools/nonexistent\"\nassert r[\"error\"][\"message\"] == \"Method not found\", r\n\nr = respond(7, (\"arguments_not_object\",))\nassert r[\"jsonrpc\"] == \"2.0\" and r[\"id\"] == 7 and \"result\" not in r\nassert r[\"error\"][\"code\"] == -32602, r\n\nr = respond(4, (\"tool_failed\", \"seconds must be between 1 and 30, got 500. Retry with a value in range.\"))\nassert \"error\" not in r, \"a tool that ran and failed is not a protocol error\"\nassert r[\"jsonrpc\"] == \"2.0\" and r[\"id\"] == 4\nres = r[\"result\"]\nassert res[\"isError\"] is True\nassert res[\"content\"] == [{\"type\": \"text\", \"text\": \"seconds must be between 1 and 30, got 500. Retry with a value in range.\"}]\nassert res[\"resultType\"] == \"complete\"\n\nr = respond(3, (\"ok\", {\"rows\": 12000}))\nassert \"error\" not in r and r[\"jsonrpc\"] == \"2.0\" and r[\"id\"] == 3\nres = r[\"result\"]\nassert res[\"isError\"] is False\nassert res[\"structuredContent\"] == {\"rows\": 12000}\nassert len(res[\"content\"]) == 1 and res[\"content\"][0][\"type\"] == \"text\"\nassert json.loads(res[\"content\"][0][\"text\"]) == {\"rows\": 12000}, \"the text block carries the serialized structured content\"\nassert res[\"resultType\"] == \"complete\"\nprint(\"all respond tests passed\")\n",
+      "explanation": "An unknown method and an `arguments` value that is not an object are protocol errors, so the response has an `error` member and no `result`. A tool that ran and failed gets a result with `isError: true` and its message in a text block, so that a client can hand it to the model. A success carries `structuredContent`, and the same JSON as text for clients that do not read that field. Section 7 shows the errors and Section 4 the success.",
+      "hints": [
+        "Decide first which outcomes get an `error` member and which get a `result`.",
+        "Only a result carries `isError`. For a success, put `json.dumps(data)` into the text block beside `structuredContent`."
+      ]
+    },
+    {
+      "id": "mcp-006-q12",
+      "type": "code",
+      "track": "run",
+      "difficulty": 3,
+      "outcomes": [
+        "o3"
+      ],
+      "section": "5",
+      "est_minutes": 6,
+      "tags": [
+        "output-schema",
+        "testing"
+      ],
+      "status": "reviewed",
+      "updated": "2026-12-23",
+      "prompt": "Write `missing_output_schemas(listing)`. It takes a parsed `tools/list` result, a dict with a `tools` list in the spelling of the wire. It returns the sorted names of the tools that publish no output schema, which means that `outputSchema` is absent or JSON `null`. An empty object `{}` is a valid JSON Schema that accepts any value, so a tool that publishes it does have a schema. Use only the standard library.",
+      "kind": "implement",
+      "language": "python",
+      "starter": "def missing_output_schemas(listing):\n    \"\"\"Names of the tools in a tools/list result that publish no outputSchema, sorted.\"\"\"\n    raise NotImplementedError\n",
+      "solution": "def missing_output_schemas(listing):\n    \"\"\"Names of the tools in a tools/list result that publish no outputSchema, sorted.\"\"\"\n    return sorted(tool[\"name\"] for tool in listing[\"tools\"] if tool.get(\"outputSchema\") is None)\n",
+      "tests": "\nimport json\n\nwire = \"\"\"{\"resultType\": \"complete\", \"ttlMs\": 0, \"cacheScope\": \"private\", \"tools\": [\n  {\"name\": \"get_system_info\", \"inputSchema\": {\"type\": \"object\", \"properties\": {}},\n   \"outputSchema\": {\"type\": \"object\", \"properties\": {\"cpu_percent\": {\"type\": \"number\"}}}},\n  {\"name\": \"silent\", \"inputSchema\": {\"type\": \"object\"}, \"outputSchema\": null},\n  {\"name\": \"raw_array\", \"inputSchema\": {\"type\": \"object\"}},\n  {\"name\": \"anything\", \"inputSchema\": {\"type\": \"object\"}, \"outputSchema\": {}},\n  {\"name\": \"loud\", \"inputSchema\": {\"type\": \"object\"}, \"outputSchema\": {\"type\": \"object\"}}\n]}\"\"\"\nlisting = json.loads(wire)\ngot = missing_output_schemas(listing)\nassert got == [\"raw_array\", \"silent\"], got\nassert missing_output_schemas({\"tools\": []}) == []\nassert missing_output_schemas({\"tools\": [{\"name\": \"z\", \"inputSchema\": {\"type\": \"object\"}},\n                                         {\"name\": \"a\", \"inputSchema\": {\"type\": \"object\"}}]}) == [\"a\", \"z\"]\nprint(\"all missing_output_schemas tests passed\")\n",
+      "explanation": "This is the test from Section 5, written for the JSON on the wire. A missing key and an explicit `null` both mean that nothing was published, while `{}` is a real schema that allows everything. `dict.get` handles the missing key. The comparison with `None`, instead of a test for truth, keeps `{}` on the right side.",
+      "hints": [
+        "`dict.get` without a default returns `None` for a missing key, and JSON `null` becomes `None` as well.",
+        "An empty dict counts as false in Python, so `if not schema` would treat `{}` as missing."
+      ]
+    }
+  ]
+}

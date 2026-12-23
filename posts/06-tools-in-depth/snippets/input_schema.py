@@ -1,9 +1,10 @@
-"""Post 06, section 3: input schemas, as published and as redesigned.
+"""The form that a model fills in, before and after a redesign.
 
-Prints the inputSchema the project's find_process and get_system_info publish,
-then registers a redesigned find_process on a throwaway in-memory server and
-prints its schema and what the SDK answers when a call breaks a bound or the
-enumeration. Nothing is served over a transport and nothing is left running.
+First come the input schemas that the server of post 05 publishes. Look at `limit`: it is an
+integer, and nothing says how large it may be. Then a redesigned find_process is registered on a
+throwaway server. Its fields carry descriptions, bounds, and a closed list of values. The last
+two calls break a bound and the list. Neither reaches the function, and each error message says
+which value would have been accepted.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ import sys
 from pathlib import Path
 from typing import Annotated, Literal
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
+sys.dont_write_bytecode = True  # leave no compiled files behind
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"))
 

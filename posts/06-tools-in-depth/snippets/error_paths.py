@@ -1,11 +1,9 @@
-"""Post 06, section 7: what a failing tool sends, and what the server logs.
+"""Three tools that fail, each with another kind of exception.
 
-Registers three throwaway tools on an in-memory server: one that refuses an
-out-of-range argument with ToolError, one that crashes with an exception it did
-not anticipate, and one that raises MCPError. Calls each, prints the result or
-the protocol error the client receives, and prints the first line of each log
-record the server wrote. Nothing is served over a transport and nothing is left
-running.
+The first refuses a value with ToolError, the second crashes, and the third raises MCPError. For
+each, the script prints what the caller receives and what the server writes into its log. Compare
+the first two: the text of the ToolError reaches the caller, and the text of the crash is found
+only in the log. The third arrives as a protocol error, not as a result.
 """
 
 from __future__ import annotations
@@ -73,7 +71,7 @@ def drain() -> None:
         if record.name.startswith("mcp"):
             print(f"server log: {record.levelname} {record.getMessage().splitlines()[0]}")
             if record.exc_info:
-                print(f"            (with a traceback ending in {record.exc_info[1].__cause__!r})")
+                print(f"            (with a traceback, caused by {record.exc_info[1].__cause__!r})")
     LOG.records.clear()
 
 

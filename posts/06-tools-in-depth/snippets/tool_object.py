@@ -1,11 +1,10 @@
-"""Post 06, sections 2 and 8: one complete Tool object, and its annotations.
+"""What a client sees of one tool, and what its annotations look like in Python.
 
-Imports the project under posts/05-first-server/snippets/project/first-server/ and connects an in-memory
-client to it, as that project's tests/test_server.py does: no subprocess, no
-socket, the real protocol path. Prints the terminate_process entry of
-tools/list in its wire spelling, the parameters @mcp.tool() accepts, what the
-bare decorator raises, the annotations get_system_info publishes, and how the
-two spellings of an annotation behave in Python.
+A client connects to the server of post 05 inside this one process, with no pipe and no port, and
+asks for the list of tools. Look at the entry for terminate_process: the Python function has a
+second parameter, `approval`, and the entry does not mention it. Then come the parameters that
+the decorator accepts, the error for a decorator without parentheses, and the annotations of
+get_system_info. The last lines read an annotation by both of its spellings, and only one works.
 """
 
 from __future__ import annotations
@@ -17,7 +16,7 @@ import sys
 from importlib.metadata import version
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
+sys.dont_write_bytecode = True  # leave no compiled files behind
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"))
 
@@ -48,7 +47,7 @@ def compact(value, indent: int = 0) -> str:
 def bare_decorator() -> None:
     server = MCPServer("broken")
 
-    @server.tool  # the mistake: no parentheses
+    @server.tool  # the mistake: the parentheses are missing
     def ping() -> str:
         return "pong"
 
@@ -59,7 +58,7 @@ async def main() -> None:
     async with Client(mcp) as client:
         tools = {t.name: t for t in (await client.list_tools()).tools}
 
-    # by_alias=True gives the wire spelling (inputSchema, readOnlyHint).
+    # by_alias=True gives the spelling of the wire: inputSchema, readOnlyHint.
     wire = tools["terminate_process"].model_dump(mode="json", by_alias=True, exclude_none=True)
     print("\n== terminate_process, as tools/list carries it ==")
     print(compact(wire))

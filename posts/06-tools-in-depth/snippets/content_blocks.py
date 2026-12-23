@@ -1,10 +1,9 @@
-"""Post 06, section 6: content blocks.
+"""The kinds of content that a tool result may contain.
 
-Prints the five members of the protocol's ContentBlock union as the installed
-mcp_types package defines them, the image block the SDK's Image helper
-produces for a one-pixel PNG, and the result of a tool that returns a short
-text block beside a resource link. Nothing is served over a transport and
-nothing is left running.
+The script prints the five kinds of block as the installed package defines them. Then it calls a
+tool that returns a picture of one pixel, built here so that no file is needed. The last tool
+returns two blocks: a short sentence for the model, and a link to the full data. Look at how
+little of the 12,000 rows travels in that result.
 """
 
 from __future__ import annotations
