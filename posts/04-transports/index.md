@@ -1,9 +1,33 @@
 # 04 - Transports: stdio and Streamable HTTP
 
-> **TL;DR.** The transport is the only layer of the Model Context Protocol (MCP) that knows about processes and sockets, and the specification defines two: stdio, where the host spawns the server as a child process and exchanges one JavaScript Object Notation (JSON) message per line over its pipes, and Streamable HTTP (Hypertext Transfer Protocol), where the server listens on one endpoint and answers each ordinary POST with one JSON object or an event stream scoped to that request. The messages are identical on both, so the choice follows the shape of the deployment, not any capability. On stdio a single stray write to standard output corrupts the frame stream, and although the SDK used here diverts writes made while it serves, a startup banner or text that Python buffered until exit still lands on the pipe; on HTTP every POST mirrors its revision and method, and for three methods a name, into headers that a load balancer routes on and the server must check against the body. Four scripts in `snippets/` reproduce every exchange quoted here that is not the specification's own example, including how a server of revision 2026-07-28 answers a client that still expects sessions.
+> **TL;DR.** A message of the Model Context Protocol (MCP) can travel in two ways: through the pipes of a program that the host starts, or as an ordinary web request to a server that listens. The message stays the same, and almost everything around it changes: who starts the server, who can reach it, and what breaks it. In this post we watch both ways at the level of single lines and headers, and break each of them on purpose. One forgotten `print()` is enough to confuse a client.
+
+![Two panels of equal size. On the left, a host spawns a server as a child process, and three pipes run between them for standard input, standard output, and standard error, with two newline-terminated JSON objects beneath. On the right, the same host sends an ordinary POST with protocol and method headers to one HTTP endpoint, and the server answers with either one JSON object or an event stream.](diagrams/01-two-transports.svg)
+
+*Left, stdio: pipes that belong to the host. Right, Streamable HTTP: one address that listens.*
+
+<details>
+<summary>In a hurry? The whole post in one minute</summary>
+
+Reading the full post? Leave this closed, because it gives away the answers.
+
+- **One question chooses the transport: who is allowed to run this process?** The person at the machine means stdio. One service for everybody means Streamable HTTP.
+- **On stdio, standard output belongs to the protocol.** One message per line, and nothing else. Logs go to standard error.
+- **MCP's Python library catches many stray writes, and not all.** A plain `print()` waited in Python's buffer and reached the client at shutdown.
+- **On HTTP, every message is its own POST.** The answer is one JSON object or a stream that belongs to this one request. Closing the stream cancels the request.
+- **Headers repeat part of the body, and both must agree.** Build them from the finished body. A server must refuse a mismatch, with error `-32020`.
+- **Sessions are gone, so any copy of the server can answer.** Resuming a broken stream is gone too: send the request again with a new id.
+- **A local HTTP server can be reached through your own browser.** Bind it to `127.0.0.1` *and* check the `Host` and `Origin` headers.
+
+**Have ten minutes?** Read [Section 3](#3-the-stdout-rule) for the stray line, [Section 5](#5-the-headers-one-by-one) for the headers, and [Section 9](#9-choosing-between-them) for the choice.
+
+</details>
+
+> **Before you start.**
 >
 > **Prerequisites:** [Post 03 - The wire protocol: JSON-RPC, discovery, and the stateless model](mcp-003).
-> **Safe to skip?** Skip it if the reader can already list every header a Streamable HTTP POST needs, say why one `print()` breaks a stdio server, and tell a modern server from a legacy one with a single probe.
+>
+> **Safe to skip?** You can skip this post if you can list every header that a Streamable HTTP POST needs, say why one `print()` can break a stdio server, and tell a modern server from a legacy one with a single probe.
 >
 > **After reading, you will be able to:**
 >
@@ -12,53 +36,55 @@
 > - Diagnose stdout corruption in a stdio server, including the stray text that output buffering delays until the server exits.
 > - Probe an unfamiliar server for its era instead of guessing which revision it speaks.
 
-![Two panels of equal size. On the left, a host spawns a server as a child process and three pipes run between them for standard input, standard output, and standard error, with two newline-terminated JSON objects beneath. On the right, the same host sends an ordinary POST with protocol and method headers to one HTTP endpoint, and the server answers with either one JSON object or an event stream.](diagrams/01-two-transports.svg)
-
-*Same messages, same metadata, two different operational pictures: pipes owned by the host on the left, one listening endpoint on the right.*
-
 ---
 
 ## 1. The question: one message, two ways to move it
 
-This post asks how identical messages physically travel over stdio and over Streamable HTTP, and how the shape of a deployment should choose between them. Part II builds the first real server; this post reads both transports at the wire level first, and a reader who has not written a server yet loses nothing, since [post 05](mcp-005) does not assume this post and this post does not assume post 05.
+In a small restaurant there is a hatch between the kitchen and the dining room. The waiter pushes an order slip through. A little later a plate comes back, with the slip on it, and the waiter carries it to the right table. Nobody needs to talk.
 
-Consider one server and two deployments. On a laptop, a desktop host such as Claude Desktop starts it by running a command, which makes the server a child process with three pipes attached and no network anywhere. A colleague wants the same server available to a team from a browser-based host on another continent, which means a listening socket, a certificate, and a load balancer. Same file, same tools, same JSON.
+Then, in the middle of the rush, the cook shouts through the hatch: *we're out of parsley*. The waiter serves whatever comes out of that hatch, and now looks for the table that ordered it.
 
-That gap is what a transport is for. [Post 03](mcp-003) covered the messages themselves: the JSON-RPC 2.0 envelope (JSON remote procedure call), `server/discover`, the `_meta` contract, `resultType`, and the split between protocol errors and tool execution errors. It said almost nothing about how the bytes get from one process to another, and this post is only that.
+The following year the restaurant opens a counter to the street. Strangers cannot share one hatch, so every order now comes in its own envelope, with a note on the outside that says what is in it.
 
-MCP defines two standard transports.
+MCP has both. **stdio**, short for standard input and output, is the hatch: the host starts the server, and the two exchange messages through pipes. **Streamable HTTP** is the counter: the server listens at one web address, and every message is a request of the Hypertext Transfer Protocol (HTTP). Each is a **transport**, the way in which a message gets from one process to the other.
 
-**stdio**, short for standard input and output, is the one a desktop host uses. The client spawns the server, writes JSON-RPC requests to its standard input, and reads JSON-RPC responses from its standard output. There is no network layer at all.
+[Post 03](mcp-003) covered the messages. Here we follow the bytes. Take one server file and two wishes:
 
-**Streamable HTTP** is the one a shared deployment uses. The server exposes a single HTTP endpoint that accepts POST. Each JSON-RPC message is one POST, and the reply is either a single JSON object or a Server-Sent Events (SSE) stream scoped to that one request.
+- On a laptop, a desktop host such as Claude Desktop runs a command, and the server is its child process. There is no network anywhere.
+- A colleague wants the same server for a whole team, used from a host in a browser on another continent. That takes an address, a certificate, and a load balancer.
 
-Two properties are worth fixing before the details.
+The file and its tools stay the same. The [Transports page](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports) promises it: "Protocol semantics are identical on every transport." On HTTP, part of a message is repeated in headers, but "The body remains the source of truth".
 
-**Neither transport adds protocol semantics.** The Specification Enhancement Proposal (SEP) that made MCP stateless, SEP-2575, requires its statelessness rules to apply identically on stdio and on HTTP so the two do not diverge. A tool that works on one works on the other, unchanged. The difference is where request metadata lives, and even there the body is the source of truth on both.
+> **Good to know.** You may build a transport of your own. For a channel such as a Unix domain socket or a Transmission Control Protocol (TCP) connection, the specification says that you should reuse the line format of stdio. A host supports only the transports that its makers built in, though, so a transport of your own needs a host of your own.
 
-**Neither transport is the advanced one.** stdio is not a toy and HTTP is not the production upgrade. A server that reads the user's local filesystem has no business listening on a socket, and a server that ten people share has no business being spawned ten times. Section 9 turns that into a table.
-
-The specification leaves one door open: the stdio framing works unchanged over Unix domain sockets, Transmission Control Protocol (TCP) connections, or any similar channel, and a custom transport should reuse it rather than invent something new. A host supports only the transports it implements, so a custom transport is a note here rather than a plan.
+If you would rather build a server first, go to [post 05](mcp-005) and come back. Neither post needs the other.
 
 ## 2. stdio: the host spawns the process
 
-A parent process starts a child and keeps hold of the three streams every process is born with: standard input, standard output, and standard error. MCP's stdio transport is exactly that, with a framing rule on top. The specification's stdio page states the rules:
+Every process is born with three streams: standard input, standard output, and standard error. When the host starts your server, it keeps the other end of the first two, and usually of the third. Requests go in through standard input, answers come out through standard output, and logs may go to standard error.
+
+The rest is one rule about format: **one message per line, and no line break inside a message.** We call such a line a **frame**.
+
+<details>
+<summary>Show all the rules of the stdio page</summary>
+
+From the [stdio page](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio):
 
 - The server reads JSON-RPC messages from `stdin` and writes JSON-RPC messages to `stdout`.
-- Each message is a single JSON-RPC request, notification, or response.
-- Messages are delimited by newlines, and **must not** contain embedded newlines.
-- The server **may** write UTF-8 (8-bit Unicode Transformation Format) strings to `stderr` for any logging purposes.
-- The client **may** capture, forward, or ignore `stderr`, and **should not** assume that output on `stderr` indicates an error.
+- Each message is a single request, notification, or response.
+- Messages are separated by newlines and **must not** contain embedded newlines.
 - The server **must not** write anything to `stdout` that is not a valid MCP message.
 - The client **must not** write anything to the server's `stdin` that is not a valid MCP message.
-- The client **must not** write JSON-RPC responses.
-- The server **must not** write JSON-RPC requests to `stdout`.
+- The server **may** write UTF-8 text to `stderr` for any logging purpose. The client **may** capture, forward, or ignore it, and **should not** assume that it indicates an error.
+- The client **must not** write JSON-RPC responses, and the server **must not** write JSON-RPC requests.
 
-The last two restate [post 03](mcp-003)'s message-direction rules at the transport layer. Requests travel one way in this revision, so a server writes exactly three kinds of message: responses correlated by `id`; notifications relating to a request currently in flight, such as `notifications/progress` and `notifications/message`; and notifications belonging to an active `subscriptions/listen` request, which a client correlates using `_meta["io.modelcontextprotocol/subscriptionId"]`.
+So a server writes three kinds of message: responses, matched by `id`; notifications about a request that is still running, such as `notifications/progress` and `notifications/message`; and notifications for an active `subscriptions/listen` request, which the client matches by `io.modelcontextprotocol/subscriptionId` in `_meta`.
 
-There is no header layer here. The specification puts it in one sentence: all request metadata for the stdio transport is carried inline in the JSON-RPC message body. Everything section 5 says about `MCP-Protocol-Version` and `Mcp-Method` does not apply.
+There are no headers here. In the page's words, "All request metadata for the stdio transport is carried inline in the JSON-RPC message body." Nothing in Section 5 applies to stdio.
 
-Here is the whole server, the top of [`stdio_hello.py`](codebox):
+</details>
+
+Here is a whole server, the top of [`stdio_hello.py`](codebox):
 
 ```python
 import argparse
@@ -81,22 +107,7 @@ def whoami() -> str:
     return f"{platform.system()} {platform.release()}"
 ```
 
-The bottom of the same file decides what a run does. With `--serve` it is the server a host spawns; with no arguments it runs the demonstration this section quotes, which spawns the file itself with `--serve` and drives it:
-
-```python
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--serve", action="store_true", help="run as a stdio server, as a host spawns it")
-    args = parser.parse_args()
-    if args.serve:
-        mcp.run()
-    else:
-        demo()
-```
-
-`run()` takes the transport as its first positional argument and defaults to `"stdio"`, so a bare `mcp.run()` is the stdio server. It is synchronous; inside an event loop the caller already owns, `await mcp.run_stdio_async()` does the same job.
-
-**What it looks like on the pipe.** The first half of the demonstration uses nothing but `subprocess` and `json`. Lines marked `>>>` went into the child's standard input and lines marked `<<<` came back on its standard output; the script shortens the first two replies to fit and prints the third in full, broken after commas for width:
+A bare `mcp.run()` then serves it, because stdio is the default in MCP's software development kit (SDK) for Python. The same script plays the host, with nothing but Python's own `subprocess` and `json`. Lines with `>>>` went into the server and lines with `<<<` came back. The script shortens the first two answers and breaks the third for width:
 
 ```text
 === by hand: subprocess and json, one frame per line
@@ -112,15 +123,27 @@ exit code 0 after stdin was closed
 stderr carried: ['INFO whoami called']
 ```
 
-That is the entire transport: one JSON object per line in, one JSON object per line back. The `Windows 10` is the machine these transcripts were produced on; elsewhere the string names that system. The log record never touched standard output. It traveled on standard error, which is the arrangement section 3 exists to protect.
+That is the entire transport. `Windows 10` is simply the machine on which we ran it. Look at the last line: the log record took the other pipe, and no frame was disturbed.
 
-**Cancellation.** stdio is a single shared bidirectional channel, so there is no per-request stream to close. To cancel work in flight the client sends a `notifications/cancelled` notification naming the request's `id`. It is the only notification a client sends anywhere in the core protocol, and it is used only on this transport.
+> **Good to know.** If you start such a server by hand in a terminal, nothing happens. It prints nothing and seems to hang. It is waiting for a frame on standard input, and that is correct. End of file stops it: Ctrl+D, or Ctrl+Z and Enter on Windows.
 
-**Shutdown.** The client should close the child's standard input, wait for it to exit, and only then escalate: `SIGTERM` then `SIGKILL` on systems that follow the Portable Operating System Interface (POSIX), `TerminateProcess` or a Job Object on Windows. The server's side of that contract is one line: servers should exit promptly when standard input is closed or reads return end of file. The transcript above reports exit code 0 because closing the pipe was enough.
+<details>
+<summary>Show how the file starts, and what the SDK's own client sees</summary>
 
-**Lifetime.** A crashed server costs the requests that happened to be in flight and nothing else, because the protocol is stateless: the client can retry them against a fresh process, and must re-establish any `subscriptions/listen` stream. One rule constrains the host rather than the server, and it explains host behavior that would otherwise look arbitrary: clients should not use an individual task, thread, or conversation as the lifetime boundary for the stdio process. An open connection, the specification's base protocol page says, is not a conversation and not a session, so the process can outlive many conversations.
+`run()` takes the transport as its first argument. It is synchronous. Inside an event loop that is already running, `await mcp.run_stdio_async()` does the same job. With `--serve` the file is the server that a host starts, and without arguments it runs the demonstration:
 
-The second half of the demonstration hands the same file to the software development kit's (SDK) own stdio client, which spawns it as a real subprocess. The script routes the child's standard error into a temporary file and prints it last, so the output is the same on every run:
+```python
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--serve", action="store_true", help="run as a stdio server, as a host spawns it")
+    args = parser.parse_args()
+    if args.serve:
+        mcp.run()
+    else:
+        demo()
+```
+
+The second half of the demonstration gives the same file to the client of the SDK:
 
 ```text
 === with the SDK's stdio client
@@ -131,21 +154,31 @@ whoami           Windows 10
 server stderr    INFO whoami called
 ```
 
-The SDK client sent `server/discover` first, found revision 2026-07-28, and never needed a handshake. The server's identity travels in each result's `_meta` under `io.modelcontextprotocol/serverInfo`, as the third frame above shows, and its `version` is empty because this file passes no `version=` to `MCPServer`.
+This client sent `server/discover` first and found revision 2026-07-28. The server's name comes from the `_meta` of a result, as in the third frame above. Its version is empty because the file passes no `version=` to `MCPServer`.
+
+</details>
+
+### Stopping one call, and stopping the server
+
+All calls share the one pipe, so a client cannot hang up on a single call. To cancel one, it **must** send a `notifications/cancelled` that names the request's `id`. The server **should** then stop working on it soon, and **must not** send anything more for it. This is the only notification that a client sends in the core protocol, and it is used on stdio alone.
+
+To stop the server, the client **should** close its standard input and wait. The server **should** then exit promptly, and ours did, with exit code 0. Only if that fails does the client use force: `SIGTERM` and then `SIGKILL` on systems that follow the Portable Operating System Interface (POSIX), and `TerminateProcess` or a Job Object on Windows.
+
+If the server crashes, the requests in flight are lost. The client **should** start it again, and it can then retry them, because no request depends on an earlier one. Any `subscriptions/listen` stream has to be opened again as well.
+
+> **Watch out.** Do not treat the process as a conversation. The specification says that clients **should not** use a task, a thread, or a conversation as its lifetime. One process may serve many conversations, one after another or at once. A variable that you fill in for one of them is still there for the next.
 
 ## 3. The stdout rule
 
-One line in the stdio specification is especially easy for a first server to break.
+Back to the cook. The rule that the shout breaks is a single line of the stdio page: "The server **MUST NOT** write anything to its `stdout` that is not a valid MCP message."
 
-> The server **must not** write anything to `stdout` that is not a valid MCP message.
-
-Read literally it is obvious. In practice it collides with the most reflexive act in Python development, which is reaching for `print()` to see what the code is doing.
+It sounds easy to keep. But what does a Python developer do to see what the code is doing?
 
 ![On the left, a server calling print writes a bare word onto the same standard output pipe that carries JSON-RPC frames, and the client parser reports a JSON parse failure at line 1 column 1. On the right, the same server logs to standard error, so standard output carries only frames and the log line reaches the host log on a separate arrow.](diagrams/02-stdout-trap.svg)
 
-*Left, one line of prose in a stream that must contain only JSON. Right, the same diagnostic on the pipe that was built for it.*
+*Left, one line of prose where only JSON may be. Right, the same words on the pipe that was made for them.*
 
-[`stdout_trap.py`](codebox) is the server of section 2 with two bugs, one in each tool:
+[`stdout_trap.py`](codebox) is our server with two bugs, one in each tool:
 
 ```python
 @mcp.tool()
@@ -162,7 +195,24 @@ def python_version() -> str:
     return platform.python_version()
 ```
 
-**What the SDK does about it.** The SDK's stdio transport keeps handlers off the wire. While `mcp.run()` serves, file descriptor 1, the process's standard output, points at standard error, and the frames travel through a private duplicate of the pipe that nothing else in the process writes to; when the transport stops, descriptor 1 points at the pipe again. Run with no arguments, the script spawns itself under the SDK's stdio client three times, calls both tools each time, and reports what the client logged and which stray lines reached the server's standard error. The first run leaves standard output as Python leaves it for a pipe:
+The figure shows a server without any protection. The Python SDK has some. While `mcp.run()` is serving, the SDK sends its frames through a private copy of the pipe, and points the process's own standard output at standard error. When it stops serving, it points standard output back at the pipe.
+
+One more fact, about Python. When standard output is a pipe, `print()` does not write at once. The text waits in a buffer until that is full or the program ends. A child process has its own buffer, which it empties when *it* ends.
+
+> **Predict first.** The client calls both tools once, and then shuts the server down. Which of the two stray texts reaches the client?
+>
+> - **A.** Neither, because the SDK has redirected standard output.
+> - **B.** Only "whoami called", from the `print()`.
+> - **C.** Only the version, from the child process.
+
+<details>
+<summary>Check your prediction</summary>
+
+**B.** The child ran and finished while standard output pointed at standard error, so its text went to the log. The `print()` was still sitting in the buffer. Python emptied that buffer at the very end, when standard output was the real pipe again. A would be right if everything were written at once.
+
+</details>
+
+Here is what the SDK's client saw:
 
 ```text
 === SDK client, server stdout block-buffered (the default for a pipe)
@@ -177,11 +227,12 @@ after shutdown  client logged: Failed to parse JSONRPC message from server
 server stderr   ['Python 3.12.12']
 ```
 
-Both calls succeed, and the child interpreter's `Python 3.12.12` went to the server's log, because the child inherited descriptor 1 while it pointed at standard error. The `print()` escaped the diversion. When standard output is a pipe rather than a terminal, Python buffers it in blocks, so `whoami called` waited in that buffer through the whole session, and Python flushed it at exit, after the transport had pointed descriptor 1 back at the pipe. The client read it as one more line after the last response.
+Both calls succeeded. The complaint came later. It shows the text, and says nothing about `print`, or about the place in the code where the text came from. A host with a graphical interface may hide even that much in a log file.
 
-Nothing there mentions `print`, `stdout`, or the tool. The client read a line that was not JSON, which is true and unhelpful. The trailing `\r` is a Windows detail: Python's text layer on that system turns each `\n` written to standard output into a carriage return and a line feed, and the client strips only the line feed. A host with a graphical interface may hide even this much, and the detail sits in a log file.
+**So the moment of a stray write decides where it lands.** The script tries two more moments. With the output emptied after every line, as `print(..., flush=True)` does for one call, both texts went to the log and the client noticed nothing. With a greeting printed and flushed *before* `mcp.run()`, as a chatty library might do on import, the client met it as the very first line.
 
-The second run line-buffers the server's standard output, which is what `print(..., flush=True)` does for one call. Every write now happens while descriptor 1 points at standard error, and nothing reaches the pipe:
+<details>
+<summary>Show the other two runs</summary>
 
 ```text
 === SDK client, server stdout line-buffered
@@ -194,8 +245,6 @@ after shutdown  client logged nothing
 server stderr   ['whoami called', 'Python 3.12.12']
 ```
 
-The third run prints and flushes one line before `mcp.run()` starts, as a dependency that announces itself when it is imported would. At that moment descriptor 1 is still the pipe, so the first line the client reads is the banner:
-
 ```text
 === SDK client, server stdout block-buffered, a banner flushed before mcp.run()
 at connect      client logged: Failed to parse JSONRPC message from server
@@ -203,69 +252,75 @@ at connect      client logged: Failed to parse JSONRPC message from server
                   Invalid JSON: expected value at line 1 column 1 [type=json_invalid, input_value='somelib 1.0 ready\r', input_type=str]
 ```
 
-**Three details make this harder to catch than it should be.**
+The `\r` is a detail of Windows. Python turns each `\n` on standard output into a carriage return and a line feed there, and the client removes only the line feed.
 
-*Where a stray write lands depends on when it happens.* A write made while the transport serves goes to standard error; text written before `mcp.run()`, or held in Python's buffer until exit, reaches the pipe. The identical `print()` is harmless when line-buffered and corrupts the stream at shutdown when block-buffered, so a bug can pass under one configuration and fail under another. The protection also belongs to this SDK alone. Its source calls the diversion best-effort: where descriptors cannot be duplicated, it serves the pipe in place, as the SDK's 1.x line did, and then every stray write lands in the frame stream. A server written with another SDK, or by hand, has whatever protection its author built, and the rule binds it all the same.
+</details>
 
-*Recovery is a client's choice, not a guarantee.* The SDK client above logged each parse failure, skipped the line, and still delivered every tool result. That is generous behavior and a server must not rely on it. The requirement is on the server, and a client is within its rights to treat an unparseable frame as a broken connection.
+> **Watch out.** Do not count on being saved. The SDK's source calls this redirection best-effort, and where it is not possible, the frames go through the ordinary pipe, as they always did in version 1. Other SDKs may do nothing of the kind. Our client logged the bad line, skipped it, and carried on. That was generous, and another client may treat the same line as a broken connection.
 
-*It is not always a `print()` in the server's own code.* Anything that writes to file descriptor 1 at the wrong moment does the same damage: a dependency printing a startup banner or a deprecation notice, a progress bar, a `breakpoint()` left in, since the debugger prompt goes to standard output. Another is a `subprocess.run(...)` with no `stdout=` argument, as in `python_version`: a child process inherits the parent's descriptor 1 and writes wherever it points. Under this SDK that was standard error, as all three runs show; in a server that serves the pipe in place it is the frame stream itself, and the child's output arrives whatever the parent's buffering.
+It need not be your own `print()` either. A library's deprecation notice, a progress bar, or a forgotten `breakpoint()` writes to the same place. So does a child process that you start without a `stdout=` argument.
 
-**The fix is two lines, and they belong at the top of the file.** They are the logging lines of section 2:
+### The repair, and a cheap check
 
-```python
-logging.basicConfig(stream=sys.stderr, level=logging.INFO, format="%(levelname)s %(message)s")
-log = logging.getLogger("hello")
-```
+The repair is the two logging lines at the top of our first server. Python's `logging` uses standard error anyway, but naming the stream tells the next reader why. Then three habits:
 
-Python's `logging` already defaults to standard error, but naming the stream states the intent where the next reader will see it. From then on, `log.info(...)` instead of `print(...)`, nothing written to standard output before `mcp.run()`, and `subprocess.run(..., stdout=subprocess.DEVNULL)`, or `stdout=subprocess.PIPE` when the output is wanted, for anything the server shells out to. None of that relies on the SDK's diversion, so it holds on every SDK and in every configuration.
+- Write `log.info(...)` instead of `print(...)`.
+- Print nothing before `mcp.run()`.
+- Give every child process `stdout=subprocess.DEVNULL`, or `stdout=subprocess.PIPE` if you want its output.
 
-Standard error is not a consolation prize. The specification explicitly permits any UTF-8 on it, for any logging purpose, and a desktop host can collect it into a per-server log file, as post 05 shows for one host. Two facts about it are worth carrying: a client may capture, forward, or ignore that stream, so it is not a delivery mechanism, and a client should not read output there as a sign of failure, so logging at `info` is fine.
+None of them relies on the SDK, so they hold everywhere. Standard error is a proper place for logs, and a desktop host can collect it in a file for each server ([post 05](mcp-005)). It is not a way to deliver a message, though, because the client may ignore it.
 
-On Streamable HTTP, standard output carries nothing and a stray `print()` is merely untidy. The habit is still worth keeping, because the same file should run both ways (section 9), and nobody remembers six months later which functions were safe on which transport.
+Before you ship, run the check that would have caught our bug. Start the server, call each tool once, and wait for the answers. Then close its standard input, and parse every line that it wrote, to end of file. Do not skip the waiting: a server that loses its input may exit before it has finished.
 
-**A cheap check before shipping:** run the server with the exact command the host's configuration names, feed it one request, close its standard input, and parse every line it wrote to standard output until end of file. The last two lines of the demonstration run that check on the broken server, once as a host would start it and once under `python -u`, which turns Python's buffering of standard output off:
+> **Find the mistake.** A colleague reports: "I started the server with `python -u`, which turns buffering off, so that I would miss nothing. Then I did the check. Every line was valid JSON, so the server is clean." It was the server with our two bugs. What went wrong?
+
+<details>
+<summary>Show the mistake</summary>
+
+**The check tested a different server.** Without buffering, the `print()` is written at once, while the SDK is redirecting it, so it goes to the log. The host starts the server without `-u`, and then the text waits and reaches the pipe at the end. Use the exact command from the host's configuration.
+
+</details>
+
+The script checks both ways, with one call of `whoami`. Only the first way finds the bug:
 
 ```text
 cheap check, python stdout_trap.py --serve       2 stdout line(s), not JSON: ['whoami called']
 cheap check, python -u stdout_trap.py --serve    1 stdout line(s), not JSON: []
 ```
 
-Run as a host would start it, the check catches the stray line, and only because it keeps reading after the response: the line arrives once standard input has closed. Under `-u` the same check passes the broken server, because every unbuffered write happened while descriptor 1 pointed at standard error. A check run under a debugging variant of the command tests a different server.
+> **Tip.** Read to end of file, and do not stop at the answer. The stray line came *after* it, once standard input was closed. A check that is satisfied with a correct answer passes this server too.
+
+On HTTP, standard output carries nothing, and a stray `print()` is only untidy. Keep the habit anyway, because the same file may run on both transports one day.
 
 ## 4. Streamable HTTP: one endpoint, ordinary POSTs
 
-Nothing spawns an HTTP server. It listens, and any number of clients talk to it. The specification's summary of the transport is five bullets, and each one deletes a piece of machinery that earlier revisions had:
+Now the counter to the street. No host starts this server. It runs on its own, listens at one address, and any number of clients can talk to it. That address is the **MCP endpoint**, for example `https://example.com/mcp`. There is one for all methods, and no second one for streaming. Out in the world there is often a **reverse proxy** in front of it, a server that takes the requests and passes them on to yours.
 
-- The server exposes a single HTTP endpoint, the **MCP endpoint**, that accepts POST.
-- The client sends every JSON-RPC request or notification as its own HTTP POST.
-- The server answers each request with either a single JSON object or an SSE stream scoped to that request, carrying request-related notifications followed by the final response.
-- Server-to-client interactions are embedded in results as input requests, per Multi Round-Trip Requests (MRTR).
-- Long-lived change notifications are delivered on the response stream of a `subscriptions/listen` request.
+[`http_hello.py`](codebox) is our server on this transport. The tool is the same. The start is different:
 
-One path. Not a path per method, and not a second path for streaming.
+```python
+        mcp.run("streamable-http", host="127.0.0.1", port=args.port, streamable_http_path="/mcp")
+```
 
-**Sending, exactly.** Six rules govern the client side.
+`host` and `port` belong to `run()`, and not to the constructor of `MCPServer`.
 
-1. The client **must** use HTTP POST to send JSON-RPC messages.
-2. The client **must** include an `Accept` header listing both `application/json` and `text/event-stream`.
-3. The client **must** include the request metadata headers on every POST (section 5).
-4. The body **must** be a single JSON-RPC request or notification. The client **must not** send JSON-RPC responses, and there is no batching.
-5. A notification the server accepts earns `202 Accepted` with no body. Otherwise the server returns an HTTP error status whose body **may** be a JSON-RPC error with no `id`.
-6. For a request, the server **must** answer with either `Content-Type: application/json` or `Content-Type: text/event-stream`, and the client **must** support both.
+### What the client sends
 
-Rule 5 has almost nothing to apply to. The specification notes that this revision of the core protocol defines **no client-to-server notifications over Streamable HTTP**. The one client-sent notification, `notifications/cancelled`, belongs to stdio. On HTTP, closing the response stream *is* the cancellation signal: the server **must** treat the disconnect as cancellation of that request, **should** stop work promptly, and **must not** send anything further for it. Because each request has its own stream, the disconnect is unambiguous.
+Every message is its own HTTP POST, and the body is exactly one JSON-RPC request or notification. There is no batching. The client says that it accepts two kinds of answer, and adds the headers of Section 5.
 
-**Receiving, exactly.** When the server answers with `text/event-stream`:
+### What the server answers
 
-- It **may** send JSON-RPC notifications before the final response, typically `notifications/progress` or `notifications/message`. They **must** relate to the request that opened the stream.
-- It **must not** send independent JSON-RPC requests on that stream. The specification flags this as a change from revisions 2025-03-26 through 2025-11-25, where servers could.
-- The final response **should** terminate the stream.
-- The server **should** send `X-Accel-Buffering: no` when it opens the stream, so a reverse proxy does not hold the events back.
-- On a long-lived stream, notably `subscriptions/listen`, servers are encouraged to emit an SSE comment line periodically as a keep-alive, meaning a line beginning with a colon. Clients must ignore those lines and must not treat them as malformed.
-- Resumable streams via `Last-Event-ID` **are not supported** (section 7).
+For each request, the server chooses one of two forms, and the client has to understand both:
 
-Here is a real one. [`progress_stream.py`](codebox) serves one tool, `slow_count`, which reports progress at each of its steps, and sends it a hand-composed `tools/call` with a `progressToken` in `_meta`. The response headers come first (the script leaves out `date` and `server`), then the raw stream, with the long `data:` lines broken after commas for width:
+- **One JSON object**, with `Content-Type: application/json`. The SDK does this when a call finishes without sending a notification.
+- **A stream**, with `Content-Type: text/event-stream`. This format is called Server-Sent Events (SSE). It lets a server send several messages, one after another, in a single HTTP response.
+
+The stream belongs to one request. It may carry notifications about that request, and the final response **should** end it. [`progress_stream.py`](codebox) calls a tool that counts to three and reports each step. Its stream has four events: three notifications about the progress, and then the result, which ends the stream.
+
+<details>
+<summary>Show the whole stream, with its headers</summary>
+
+The script leaves out the headers `date` and `server`, and breaks the long `data:` lines after commas:
 
 ```text
 HTTP 200
@@ -295,29 +350,72 @@ data: {"jsonrpc":"2.0","id":1,"result":{"content":[{"text":"3","type":"text"}],
 4 events; SSE id: fields 0; the last carries id 1 and ends the stream
 ```
 
-Four things in that capture are the specification made visible. `x-accel-buffering: no` is the reverse-proxy hint. The notifications carry no `id`, so they are notifications rather than requests, and they name the `progressToken` of the request that opened the stream. The final message carries `"id":1` and ends the stream. And no event carries an SSE `id:` field, because there is nothing to resume to.
+- The notifications have no JSON-RPC `id`, and they name the `progressToken` of the request that opened the stream.
+- The last message has `"id":1` and ends the stream.
+- No event has an SSE `id:` field, because a stream cannot be resumed (Section 7).
+- `x-accel-buffering: no` asks a reverse proxy not to hold the events back. Servers **should** send it.
 
-The same SDK answers `tools/list`, and any call that finishes without sending a notification, with one plain JSON object and `Content-Type: application/json`. It commits to an event stream only when the handler emits a notification, or when the handler has run silently for 15 seconds, at which point it opens the stream so that a `: ping` comment line can keep an idle proxy from closing the connection. A client does not get to choose which, which is why the `Accept` header lists both.
+</details>
 
-**The status codes**, from the [Streamable HTTP page](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http):
+> **Good to know.** Silence is a risk on a long call, because a proxy may close a connection on which nothing moves. If a tool runs for 15 seconds without a word, the SDK opens the stream anyway and sends `: ping`. A line that begins with a colon is a comment, and clients must ignore it. The specification encourages such lines on long streams, above all for `subscriptions/listen`.
+
+### Stopping a call
+
+On this transport each request has its own stream, so the client can hang up on one call. Closing the stream *is* the cancellation. The server **must** treat it as such, **should** stop working soon, and **must not** send anything more for that request.
+
+A POST that carries a notification follows a rule of its own. If the server accepts it, the answer is `202 Accepted` with an empty body.
+
+> **Predict first.** You move a client from stdio to HTTP. To stop a long call, it still sends `notifications/cancelled`, now as a POST. Our server answers `202 Accepted`. What happens to the long call?
+>
+> - **A.** It runs on as if nothing had happened.
+> - **B.** It stops, because the server accepted the notification.
+> - **C.** It stops as soon as the tool reports its next progress.
+
+<details>
+<summary>Check your prediction</summary>
+
+**A.** The core protocol defines no notification from client to server on HTTP. The SDK takes the POST, answers politely, and throws the message away, as its source says. The `202` proves only that something arrived. To stop the call, close its response stream.
+
+</details>
+
+### The status codes worth knowing
+
+Three patterns cover most of what you will see:
+
+- **`200` means that the request was handled**, with one object or with a stream.
+- **`400` with a JSON-RPC error** means that the request itself is wrong, and the code in the body says how.
+- **`404` with a JSON-RPC error** means "right address, unknown method". A plain `404` without such a body means what it usually means: there is no MCP endpoint here.
+
+<details>
+<summary>Show the full table, the rules, and three answers</summary>
+
+From the [Streamable HTTP page](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http) and, for the two rows on `_meta`, the [Base protocol page](https://modelcontextprotocol.io/specification/2026-07-28/basic):
 
 | Situation | Status | Body |
 |---|---|---|
 | Request handled, single JSON reply | `200 OK` | `application/json`, one JSON-RPC response |
-| Request handled, streamed reply | `200 OK` | `text/event-stream`, notifications then the response |
+| Request handled, streamed reply | `200 OK` | `text/event-stream`, notifications and then the response |
 | Notification accepted | `202 Accepted` | none |
-| Notification not accepted | HTTP error, e.g. `400` | **may** be a JSON-RPC error with no `id` |
+| Notification not accepted | HTTP error, for example `400` | **may** be a JSON-RPC error with no `id` |
 | `Origin` present and invalid | `403 Forbidden` | **may** be a JSON-RPC error with no `id` |
 | Header and body disagree, or a required header is missing or malformed | `400 Bad Request` | JSON-RPC `-32020` (`HeaderMismatch`) |
 | Protocol revision not implemented | `400 Bad Request` | JSON-RPC `-32022` (`UnsupportedProtocolVersion`), with `data.supported` and `data.requested` |
-| Required client capability not declared | `400 Bad Request` | JSON-RPC `-32021`, with `data.requiredCapabilities` |
+| Required client capability not declared in `_meta` | `400 Bad Request` | JSON-RPC `-32021`, with `data.requiredCapabilities` |
 | Required `_meta` field missing | `400 Bad Request` | JSON-RPC `-32602` (`Invalid params`) |
 | Method not implemented | `404 Not Found` | JSON-RPC `-32601` (`Method not found`) |
-| `GET` or `DELETE` to the MCP endpoint | `405 Method Not Allowed` | none |
+| `GET` or `DELETE` to the MCP endpoint | `405 Method Not Allowed` (a **should**) | not specified |
 
-The `404` deserves a note, because a `404` from an HTTP endpoint usually means "wrong address". Here it means "right endpoint, unknown method", and the JSON-RPC error body is what tells the two apart. The specification says so explicitly: the body distinguishes this case from a `404` returned by an older HTTP+SSE server that does not host a modern MCP endpoint.
+For sending, the client **must**:
 
-[`http_hello.py`](codebox) is the server of section 2 on this transport, and the same tool. Run with no arguments, it starts itself as a server on a free loopback port, sends it hand-composed POSTs with `httpx` and no MCP client at all, prints what came back, and stops the server. Two rows of the table, from that run:
+1. use POST for every message;
+2. list both `application/json` and `text/event-stream` in `Accept`;
+3. add the metadata headers to every POST;
+4. put a single request or notification into the body, and never a JSON-RPC response;
+5. support both kinds of answer.
+
+On the stream, the server **must not** send JSON-RPC requests of its own. In revisions 2025-03-26 to 2025-11-25 it could. When it needs something from the client, it answers with an input request instead, as a Multi Round-Trip Request (MRTR, [post 08](mcp-008)).
+
+Three rows of the table, sent on purpose:
 
 ```text
 --- unknown method
@@ -331,49 +429,23 @@ HTTP 400  application/json
  "data":{"supported":["2026-07-28"],"requested":"1900-01-01"}}}
 ```
 
-The serving path is the last block of the file, behind the same `--serve` flag as before:
-
-```python
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--serve", action="store_true", help="run as a Streamable HTTP server until interrupted")
-    parser.add_argument("--port", type=int, default=8000)
-    args = parser.parse_args()
-    if args.serve:
-        mcp.run("streamable-http", host="127.0.0.1", port=args.port, streamable_http_path="/mcp")
-    else:
-        demo()
-```
-
-`host` and `port` belong on `run()`, not on the `MCPServer` constructor. Started with `--serve`, the file announces itself on standard error and then behaves like any other web service; these are the last two lines it prints:
-
 ```text
-INFO:     Application startup complete.
-INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+--- a notification body
+HTTP 202  (no content-type)
+(empty body)
 ```
 
-Pointed at `http://127.0.0.1:8000/mcp`, the no-SDK client of [post 03](mcp-003), `raw_discover.py`, reads the server's discovery result and tool list with nothing but an HTTP client.
+</details>
 
 ## 5. The headers, one by one
 
-stdio carries its metadata in the body. Streamable HTTP mirrors part of it into headers so an intermediary can route a request without parsing JSON. Every header below is required unless the text says otherwise, and every one must agree with the body.
-
-**`Accept`.** Must list both `application/json` and `text/event-stream`. The server picks per request, as section 4 showed.
-
-**`MCP-Protocol-Version`.** Required on every POST, and for this series always `2026-07-28`. The value **must** match `io.modelcontextprotocol/protocolVersion` in the body's `_meta`. If they disagree the server **must** reject the request with `400 Bad Request` and a `HeaderMismatch` error, code `-32020`. One legacy allowance: a server that supports clients older than revision 2025-06-18, which did not define this header, **may** treat a request without it as 2025-03-26. A server that does not support such clients **must** reject a request that omits it.
-
-**`Mcp-Method` and `Mcp-Name`.** Added by SEP-2243, whose status is Final.
-
-| Header | Source field | Required for |
-|---|---|---|
-| `Mcp-Method` | `method` | all requests |
-| `Mcp-Name` | `params.name` or `params.uri` | `tools/call`, `resources/read`, `prompts/get` |
-
-`Mcp-Name` takes `params.name` for `tools/call` and `prompts/get`, and `params.uri` for `resources/read`. Both headers are required for compliance. A complete `tools/call`, as the specification's Streamable HTTP page prints it:
+This is the note on the outside of the envelope. On HTTP, a few facts from the body are repeated in headers, so that a load balancer or a gateway can sort requests without opening them. Here is a `tools/call` as the Streamable HTTP page prints it:
 
 ```http
 POST /mcp HTTP/1.1
+Host: example.com
 Content-Type: application/json
+Accept: application/json, text/event-stream
 MCP-Protocol-Version: 2026-07-28
 Mcp-Method: tools/call
 Mcp-Name: get_weather
@@ -384,17 +456,85 @@ Mcp-Name: get_weather
   "method": "tools/call",
   "params": {
     "name": "get_weather",
-    "arguments": { "location": "Seattle, WA" },
+    "arguments": {
+      "location": "Seattle, WA"
+    },
     "_meta": {
       "io.modelcontextprotocol/protocolVersion": "2026-07-28",
-      "io.modelcontextprotocol/clientInfo": { "name": "ExampleClient", "version": "1.0.0" },
+      "io.modelcontextprotocol/clientInfo": {
+        "name": "ExampleClient",
+        "version": "1.0.0"
+      },
       "io.modelcontextprotocol/clientCapabilities": {}
     }
   }
 }
 ```
 
-Every routing-relevant value appears twice: once in a header a proxy can read cheaply, once in the body the server executes. That duplication is the design, and it is also its only real hazard, which is why validation is mandatory. The safe way to produce the headers is to derive them from the finished body rather than to write them separately. That is what `headers_for` in [`http_hello.py`](codebox) does, where `NAME_BEARING` maps the three name-bearing methods to the field `Mcp-Name` copies:
+`Host` and `Content-Type` belong to any such POST. MCP asks for these four:
+
+| Header | Copied from | Required on |
+|---|---|---|
+| `Accept` | nothing: always both content types | every POST |
+| `MCP-Protocol-Version` | `io.modelcontextprotocol/protocolVersion` in `_meta` | every POST |
+| `Mcp-Method` | `method` | all requests |
+| `Mcp-Name` | `params.name`, or `params.uri` for `resources/read` | `tools/call`, `prompts/get`, `resources/read` |
+
+`Mcp-Method` and `Mcp-Name` came with SEP-2243, a Specification Enhancement Proposal whose status is Final. The names of headers may be written in upper or lower case. Their *values* are case-sensitive, method names included.
+
+> **Watch out.** A client that wants plain JSON is tempted to accept only `application/json`. The SDK then answers `406 Not Acceptable`, with an empty body, to *every* request, before it even reads what you want. The status is not in the specification's list, so you will not find it there. List both types.
+
+<details>
+<summary>Show the 406, a leniency for old clients, and an open point about notifications</summary>
+
+What the SDK says to a request that accepts JSON only:
+
+```text
+--- Accept lists application/json only
+HTTP 406  (no content-type)
+(empty body)
+```
+
+`MCP-Protocol-Version` was defined in revision 2025-06-18. A server that also supports older clients **may** treat a request without the header as revision 2025-03-26. Every other server **must** refuse it.
+
+The table in SEP-2243 requires `Mcp-Method` on "All requests and notifications". The published page says "All requests", and adds that "header requirements for notification POSTs are not defined by this revision". The page is what counts.
+
+</details>
+
+### When the envelope lies
+
+Saying things twice is convenient, until the two copies differ.
+
+A request arrives with `Mcp-Name: get_weather` in the header and `"name": "whoami"` in the body. As post 03 said, a server that reads the body **must** refuse it, with `400 Bad Request` and the code `-32020` (`HeaderMismatch`).
+
+> **Predict first.** That looks strict. The body is the source of truth, and both tools exist. What could go wrong if the server simply ran `whoami`?
+>
+> - **A.** Nothing. The rule only keeps the traffic tidy.
+> - **B.** The answer could go to the wrong client, because headers decide where it is sent.
+> - **C.** A gateway may have let the request through because of the other name.
+
+<details>
+<summary>Check your prediction</summary>
+
+**C.** Suppose that the gateway checks who may use which tool, and that this client may use `get_weather` and not `whoami`. The gateway reads the header and is satisfied. If the server then runs the body, nobody has checked the tool that really runs. B is not how HTTP works: the answer goes back on the connection that brought the request.
+
+</details>
+
+The specification gives the same reason: different components must not rely on different sources of truth. A missing `Mcp-Method` or `Mcp-Name` gets the same answer. So should a missing `MCP-Protocol-Version`, and Section 7 shows what our SDK does instead. We sent one mismatch and one gap:
+
+```text
+--- Mcp-Name does not match the body
+HTTP 400  application/json
+{"jsonrpc":"2.0","id":6,"error":{"code":-32020,
+ "message":"mcp-name header does not match the request body's 'name' parameter"}}
+
+--- Mcp-Method omitted
+HTTP 400  application/json
+{"jsonrpc":"2.0","id":7,"error":{"code":-32020,
+ "message":"mcp-method header does not match the request body's method"}}
+```
+
+Most mismatches will not be attacks. They will be a variable that somebody forgot to update. You avoid them if you **write the body first and derive every header from it**, as `http_hello.py` does:
 
 ```python
 def headers_for(body: dict) -> dict[str, str]:
@@ -410,20 +550,11 @@ def headers_for(body: dict) -> dict[str, str]:
     return headers
 ```
 
-For the demonstration's own `tools/call` of `whoami`, it prints:
+`NAME_BEARING` maps the three methods with a name to the field that holds it. We come to `encode` in a moment.
 
-```text
---- the headers this demonstration derives for a tools/call body
-Content-Type: application/json
-Accept: application/json, text/event-stream
-MCP-Protocol-Version: 2026-07-28
-Mcp-Method: tools/call
-Mcp-Name: whoami
-```
+### A header for one of your arguments
 
-One ambiguity to flag, for readers of the proposal. SEP-2243's own table says `Mcp-Method` is required for "all requests and notifications". The published Streamable HTTP page says "all requests", and adds that header requirements for notification POSTs are not defined by this revision. The page is authoritative, so notification headers are undefined for now.
-
-**`Mcp-Param-{Name}`, and the `x-mcp-header` annotation.** This one is easy to misread, so it is worth stating precisely: **`x-mcp-header` is not an HTTP header.** It is a JSON Schema annotation placed on a property inside a tool's `inputSchema`, and its *value* supplies the name portion of a resulting header called `Mcp-Param-{Name}`. The specification's example:
+Suppose that your database lives in several regions, and the gateway should send each call to the right one. The region is an argument, deep in the body. A server can ask for a copy of it in a header, with an entry in the tool's `inputSchema`. The specification's example:
 
 ```json
 {
@@ -437,49 +568,65 @@ One ambiguity to flag, for readers of the proposal. SEP-2243's own table says `M
         "description": "The region to execute the query in",
         "x-mcp-header": "Region"
       },
-      "query": { "type": "string", "description": "The SQL query to execute" }
+      "query": {
+        "type": "string",
+        "description": "The SQL query to execute"
+      }
     },
     "required": ["region", "query"]
   }
 }
 ```
 
-A client calling that tool must lift `region` into a header. The argument still appears in `arguments` in the body; the header is a mirror, not a move. The header lines of the specification's resulting request:
+A call with `"region": "us-west1"` then carries one more header, `Mcp-Param-Region: us-west1`. The argument also stays in the body. The header exists exactly when the argument has a value: if it is `null` or left out, the client **must** leave the header out too.
 
-```http
-POST /mcp HTTP/1.1
-Content-Type: application/json
-MCP-Protocol-Version: 2026-07-28
-Mcp-Method: tools/call
-Mcp-Name: execute_sql
-Mcp-Param-Region: us-west1
-```
+> **Watch out.** Despite its name, `x-mcp-header` is not a header, and it never travels as one. It is a note in the schema, and its value is the last part of the real header's name, `Mcp-Param-{Name}`. If you search your traffic for `x-mcp-header`, you will find it only inside the answer to `tools/list`.
 
-The constraints on an `x-mcp-header` value are strict, and all are requirements. It **must not** be empty, **must** be a valid HTTP field-name token per Request for Comments (RFC) 9110 section 5.1, **must not** contain control characters including carriage return or line feed, and **must** be unique case-insensitively within that schema. It **may** only sit on a parameter of primitive type, meaning integer, string, or boolean, and **`number` is not permitted**; integers **must** lie within $\pm(2^{53}-1)$. And it **may** only sit on a property statically reachable from the schema root through a chain of `properties` keys alone, never through `items`, another array keyword, `oneOf`, `anyOf`, `allOf`, `not`, `if`, `then`, `else`, or `$ref`. Nested objects are fine as long as every step is a `properties` key.
+Servers may use this feature or not. Clients on Streamable HTTP **must** support it, and on other transports they **may** ignore it. Do not put it on passwords, keys, tokens, or personal data: every proxy or gateway that handles the request can read its headers.
 
-Support is asymmetric: optional for servers and **mandatory for clients**. A client on Streamable HTTP **must** reject any tool definition whose `x-mcp-header` value violates those constraints, and "reject" has a specific meaning: exclude that tool from the result of `tools/list`, and **should** log a warning naming the tool and the reason. Clients on other transports, stdio included, **may** ignore `x-mcp-header` entirely.
+<details>
+<summary>Show the rules for the annotation, and what to do when it changes</summary>
 
-Presence is exact. If the argument has a value the client **must** send the header and the server **must** validate it against the body. If the value is `null`, or the parameter is absent from `arguments`, the client **must** omit the header and the server **must not** expect it. A client that omits the header while sending the value in the body is non-conforming, and the server **must** reject the request.
+The value of `x-mcp-header`:
 
-One warning belongs on a wall: server authors **should not** mark passwords, application programming interface (API) keys, tokens, or personal data with `x-mcp-header`. Header values are visible to every intermediary on the path.
+- **must not** be empty, and **must not** contain control characters, including carriage return and line feed;
+- **must** be a valid token for a field name, by [Request for Comments (RFC) 9110](https://www.rfc-editor.org/rfc/rfc9110), [section 5.1](https://datatracker.ietf.org/doc/html/rfc9110#section-5.1);
+- **must** be unique in the `inputSchema`, with upper and lower case counted as equal.
 
-**Encoding values that are not plain text.** A string goes as-is, an integer as its decimal form, a boolean as lowercase `true` or `false`. When a value cannot be safely represented in American Standard Code for Information Interchange (ASCII), because it contains non-ASCII characters, control characters, or leading or trailing whitespace, the client **must** send the Base64 encoding of the value's UTF-8 bytes wrapped in a sentinel, and the same applies to `Mcp-Name`:
+It may stand only on an integer, a string, or a boolean. The type `number` is not permitted, and integers **must** lie within $\pm(2^{53}-1)$. The property must be reachable from the root of the schema through `properties` keys alone. Nested objects are fine. A path through `items` or another array keyword, `oneOf`, `anyOf`, `allOf`, `not`, `if`, `then`, `else`, or `$ref` is not.
+
+If a tool breaks one of these rules, the client **must** leave that tool out of the result of `tools/list`, and **should** log a warning with its name and the reason. The other tools stay usable.
+
+Servers **must** check an `Mcp-Param-{Name}` header against the body, and **must** reject a call whose argument has a value while the header is missing. When the argument is `null` or absent, they **must not** expect the header. They **should** compare integers as numbers, so that `42.0` equals `42`. An intermediary, any machine between client and server, **must** forward such a header if it does not recognise it. If an intermediary finds a mismatch itself, it **must** return an HTTP error status, and need not add a JSON-RPC body.
+
+A `HeaderMismatch` about an `Mcp-Param-*` header often means that the schema has changed since the client last read it. The client **should** call `tools/list` again, and then retry with the right headers.
+
+</details>
+
+### When a value does not fit into a header
+
+Headers are safe for plain characters of the American Standard Code for Information Interchange (ASCII). A tool name with an accent, or an argument with a line break, is not. Such a value **must** be sent as the Base64 form of its UTF-8 bytes, between two markers:
 
 ```text
 Mcp-Param-{Name}: =?base64?{Base64EncodedValue}?=
 ```
 
-The markers are lowercase and case-sensitive and must appear exactly as shown. Anything that inspects these values **must** decode before comparing. Because a plain value could itself look like the sentinel, a client **must** also Base64-encode any ASCII value that happens to match the pattern. The specification's table:
+`Mcp-Name` follows the same rule, and whoever compares the header with the body **must** decode it first. That is the job of `encode` in our script.
 
-| Value | Why | Header value |
+<details>
+<summary>Show five values, encoded</summary>
+
+A string is used as it is, an integer in decimal form, and a boolean as lowercase `true` or `false`. The markers must be written exactly as shown, in lower case. The specification gives these examples:
+
+| Value | Why | Header |
 |---|---|---|
 | `us-west1` | plain ASCII | `Mcp-Param-Region: us-west1` |
-| `Hello, 世界` | non-ASCII | `Mcp-Param-Greeting: =?base64?SGVsbG8sIOS4lueVjA==?=` |
-| `" padded "` | leading and trailing spaces | `Mcp-Param-Text: =?base64?IHBhZGRlZCA=?=` |
+| `Hello, 世界` | not ASCII | `Mcp-Param-Greeting: =?base64?SGVsbG8sIOS4lueVjA==?=` |
+| `" padded "` | spaces at the start and the end | `Mcp-Param-Text: =?base64?IHBhZGRlZCA=?=` |
 | `"line1\nline2"` | contains a newline | `Mcp-Param-Text: =?base64?bGluZTEKbGluZTI=?=` |
-| `=?base64?literal?=` | matches the sentinel | `Mcp-Param-Val: =?base64?PT9iYXNlNjQ/bGl0ZXJhbD89?=` |
+| `=?base64?literal?=` | looks like the markers | `Mcp-Param-Val: =?base64?PT9iYXNlNjQ/bGl0ZXJhbD89?=` |
 
-The `encode` function in [`http_hello.py`](codebox), a dozen lines of standard library, reproduces all five values:
+The last row is there so that nobody has to guess: a plain value that happens to look encoded is encoded once more. `encode` in [`http_hello.py`](codebox) gives the same five results:
 
 ```text
 --- header values through the Base64 sentinel rule
@@ -490,53 +637,45 @@ The `encode` function in [`http_hello.py`](codebox), a dozen lines of standard l
 '=?base64?literal?='   -> =?base64?PT9iYXNlNjQ/bGl0ZXJhbD89?=
 ```
 
-Header names are case-insensitive, as everywhere in HTTP. Header *values*, including method names, are case-sensitive.
-
-**Validation, and why it is not optional.** A server that reads the body **must** reject any request whose header values disagree with it. The stated reason is a security one: a load balancer routing on `Mcp-Name` while the server executes on `params.name` means two components acting on different sources of truth. Rejection is `400 Bad Request` with `-32020`, and the failure conditions include a required header that is missing as well as one that disagrees (section 11 shows both). For integers, servers **should** compare numerically rather than as strings, so `42.0` equals `42`. An intermediary **must** return an appropriate HTTP error status when it detects a mismatch but is not obliged to produce a JSON-RPC body, and an intermediary that does not recognize an `Mcp-Param-{Name}` header **must** forward it untouched.
-
-There is a defined recovery path, and it is more thoughtful than a retry loop. If a server rejects a request with `HeaderMismatch` because `Mcp-Param-*` headers are missing or wrong, the client **should** call `tools/list` to see whether the tool's `inputSchema` has changed, then retry with the right headers. A schema that gained an annotation since the client last looked is the expected cause.
+</details>
 
 ## 6. Why round-robin load balancing works now
 
+If many people order at the counter, you open a second one, and a third. In the same way, a load balancer can hand out requests to several copies of your server, round robin, as in post 03.
+
+With older revisions this did not work, because the next request might reach a copy that had never heard of the client. Operators needed what SEP-2575 calls "sticky sessions, which bind a client to a specific server". Three changes removed the obstacle:
+
+- **No session header.** SEP-2567 removed `Mcp-Session-Id`, so there is nothing that ties a client to one copy.
+- **No handshake.** SEP-2575 removed `initialize`. Every request brings its revision and the client's capabilities with it.
+- **No half-finished call that waits.** When a server needs an answer from the user, it ends the call, and the client sends everything again (SEP-2322). The retry can go anywhere, if all copies share the key that seals their state ([post 08](mcp-008)).
+
+A fourth change makes finer sorting cheap. A balancer that wants to treat some calls differently can go by `Mcp-Method` and `Mcp-Name` (SEP-2243), and need not parse JSON at every hop.
+
 ![One client sends three requests to a round-robin load balancer, which forwards one to each of three identical replicas. A panel shows the three headers a balancer can route on, and a second panel shows the session identifier header struck out as removed.](diagrams/03-behind-a-load-balancer.svg)
 
-*Any request can be answered by any replica, because nothing is left for the balancer to pin.*
+*Three requests, three replicas, which is the usual word for such copies. None of them needs to know the others.*
 
-[Post 03](mcp-003) argued this from the message shape. Here it is from the transport, where it pays off. Four things compose.
+The [announcement of the release candidate](https://blog.modelcontextprotocol.io/posts/2026-07-28-release-candidate/) says that a remote server of this revision "can now run behind a plain round-robin load balancer".
 
-**There is no `Mcp-Session-Id`.** SEP-2567 removed it. There is no server-minted identifier for a balancer to pin a client to, because there is no server-side state for it to point at.
+> **Watch out.** The protocol has forgotten its sessions. Your application has not forgotten its data. If your tool keeps a list in a variable or in a file beside the program, each replica has a list of its own, and round robin will show your users all of them in turn. Shared data belongs in a store that every replica can reach.
 
-**There is no `initialize`.** SEP-2575 removed the handshake. No request depends on the outcome of an earlier one, because every POST carries the protocol revision and the client's capabilities in its own `_meta`.
-
-**There is no cross-request state in flight.** MRTR ends each round trip with a real JSON-RPC result and the client re-sends everything on the retry, so the retry can land anywhere. That is SEP-2322, and [post 08](mcp-008) is the whole story.
-
-**The balancer no longer has to read the body.** That is SEP-2243, and section 5's headers are the mechanism. Routing on a header is cheap; routing on a JSON body means buffering, parsing, and re-serializing it at every hop.
-
-SEP-2575 states the problem it was solving in one sentence: under the old model a simple stateless load balancer, layer 4 or layer 7 round-robin, could not be used. The release-candidate announcement for 2026-07-28 states the result just as plainly: a remote MCP server that previously needed sticky sessions, a shared session store, and deep packet inspection at the gateway can now run behind a plain round-robin load balancer.
-
-The absence is visible on the wire. These are the names of every response header from the demonstration's `tools/list`:
-
-```text
---- tools/list
-HTTP 200  application/json
-tools                 ['whoami']
-response headers      date, server, content-length, content-type
-```
-
-No session identifier, because there is no session. Nothing for a balancer to remember, and nothing for it to get wrong. [Post 21](mcp-021) turns that into a deployment.
+[Post 21](mcp-021) turns this into a real deployment.
 
 ## 7. What was removed, and how to meet an older server
 
-Revisions 2025-03-26 through 2025-11-25 also called their transport Streamable HTTP, and it was a different thing. In a tutorial, an SDK changelog, or a server written in that window, this table is the translation:
+Revisions 2025-03-26 to 2025-11-25 also had a transport called Streamable HTTP, and it was a different thing. If you read a tutorial or a server from that time, this table translates:
 
-| Removed | Replacement |
+| Removed | What to use now |
 |---|---|
-| `Mcp-Session-Id`, and HTTP `DELETE` to end a session | Nothing. Explicit state handles passed as ordinary tool arguments |
-| A standalone `GET` SSE stream for server-initiated messages | `subscriptions/listen`, a POST whose response *is* the stream |
-| Server-initiated JSON-RPC requests on an SSE stream | MRTR, and an `InputRequiredResult` returned from the call |
-| `Last-Event-ID` and SSE event ids, for resumability and redelivery | Nothing. Re-issue the request with a new request id |
+| `Mcp-Session-Id`, and `DELETE` to end a session | A handle that your server makes up, passed as an ordinary tool argument |
+| A `GET` stream for messages from the server | `subscriptions/listen`, a POST whose response stays open |
+| Requests from the server on a stream | An answer that asks for input (MRTR) |
+| `Last-Event-ID` and SSE event ids, to resume a stream | Nothing. Send the request again, with a new id |
 
-The specification is unambiguous that none of these are part of this revision, and it tells a server that supports only this revision how to answer an older client that tries them. `GET` or `DELETE` to the MCP endpoint: answer `405 Method Not Allowed`. An `Mcp-Session-Id` header on a request: **ignore it**, and neither mint nor echo a session identifier. A `Last-Event-ID` header: **ignore it**, because streams are not resumable. All three, from the [`http_hello.py`](codebox) run:
+The specification is short about them: "None of these mechanisms are part of this revision." A server that supports only this revision **should** answer a `GET` or a `DELETE` with `405 Method Not Allowed`. It **should** ignore the headers `Mcp-Session-Id` and `Last-Event-ID`, and neither create nor repeat a session id. Ours does all of that when the request names revision 2026-07-28 in its header.
+
+<details>
+<summary>Show how our server answers an older client's habits</summary>
 
 ```text
 --- GET to the MCP endpoint
@@ -553,40 +692,51 @@ tools                 ['whoami']
 mcp-session-id echoed False
 ```
 
-The two headers were simply not there as far as the server was concerned, and nothing came back in their place. The `GET` and `DELETE` carried `MCP-Protocol-Version: 2026-07-28`; this SDK decides which era's code handles a request from that header alone, a point that matters at the end of this section.
+All three requests carried `MCP-Protocol-Version: 2026-07-28`. Without that header, this SDK treats them as traffic from an older client, as the end of this section shows.
 
-**Losing resumability has a cost, and it is worth designing for.** A broken response stream loses the in-flight request, and clients **must** re-issue it as a new request with a **new** request id. A long tool call over a flaky connection now starts again from the beginning. When that is unacceptable, the answer is the tasks extension, which turns long work into a pollable object with its own lifecycle, and that is [post 09](mcp-009).
+</details>
 
-**The `GET` stream became a POST.** Everything the standalone stream used to carry, list changes and resource updates, now arrives on the response stream of a `subscriptions/listen` request: an ordinary POST whose reply happens to stay open. Request-scoped notifications like `notifications/progress` never appear there; they flow on the response stream of the request they belong to. [Post 07](mcp-007) covers the method.
+**The last row is the one you will feel: a stream cannot be resumed.** If the connection breaks, the request is lost, and its answer with it. What the tool has already changed stays changed. In the words of the [changelog](https://modelcontextprotocol.io/specification/2026-07-28/changelog), clients "**MUST** re-issue it as a new request with a new request ID". A long call over a bad connection starts again from the beginning. When that is too expensive, turn the work into a task that the client can ask about later ([post 09](mcp-009)).
 
-**HTTP+SSE is deprecated.** The two-endpoint transport of revision 2024-11-05, with a `GET` endpoint that held the event stream open and a separate POST endpoint for messages, was replaced by Streamable HTTP in revision 2025-03-26 and is listed in the specification's deprecated features registry. It is still met in practice, because published servers outlive specifications.
+**The `GET` stream became a POST.** News such as a changed list of tools now arrives on the response stream of `subscriptions/listen` ([post 07](mcp-007)). Progress never appears there. It stays on the stream of the request that it is about.
 
-Meeting one is a probing problem, and the specification defines the probes. First the vocabulary, from the versioning page: a **modern** implementation carries revision, identity, and capabilities as per-request metadata, meaning 2026-07-28 and later. A **legacy** implementation establishes a session with `initialize`, meaning 2025-11-25 and earlier. A **dual-era** implementation supports both. Era is a property of the server, not of a request, and clients **should** cache the answer for the lifetime of the server process on stdio, or of the origin on HTTP, re-probing only if a cached assumption later fails.
+> **Good to know.** One older transport is deprecated and not removed. HTTP+SSE, from revision 2024-11-05, had two endpoints, one for a `GET` stream and one for POSTs. Streamable HTTP replaced it in revision 2025-03-26. It stands in the [registry of deprecated features](https://modelcontextprotocol.io/specification/2026-07-28/deprecated): new code **should not** adopt it, and you will still meet it, because servers outlive specifications.
 
-**The stdio probe.** Send `server/discover` first. Three outcomes:
+### Which era is this server from?
 
-1. A `DiscoverResult` comes back. The server is modern.
-2. A recognizable modern JSON-RPC error comes back. The server is modern. Retry with a revision from the error's `data.supported`, and do **not** fall back.
-3. Anything else, including a timeout. Treat the server as legacy and fall back to `initialize`.
+[Post 03](mcp-003) sorted servers into modern, legacy (up to 2025-11-25, with a session opened by `initialize`), and dual-era, which means both. It also gave us the probe for **stdio**: send `server/discover` first, and read the outcome.
 
-One requirement deserves emphasis: the fallback **must not** be keyed to one specific error code. A legacy server can fail in any number of ways, including silence.
+- A `DiscoverResult` means that the server is modern.
+- An error that only a modern server sends, such as `-32022`, means modern too: try again with a revision from `data.supported`, and do **not** fall back.
+- Anything else, or no answer in reasonable time, means legacy: send `initialize`.
 
-**The HTTP probe.** Attempt a modern request. On `400 Bad Request`, look at the body. A recognizable modern JSON-RPC error means the server is modern and the error is the thing to read. An empty or unrecognizable body means fall back to `initialize`.
+The fallback "**MUST NOT** be keyed to one specific error code", because legacy servers fail in many ways, and some say nothing.
 
-The compatibility outcomes, condensed from the versioning page:
+**On HTTP**, send an ordinary modern request. If the answer is `400 Bad Request`, read the body before you decide. A modern error means a modern server, and it tells you what to correct. An empty or unknown body means that you should fall back to `initialize`.
+
+<details>
+<summary>Show which pairs work together, and how to find an HTTP+SSE server</summary>
+
+Condensed from the [Versioning page](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning):
 
 | Client | Server | Outcome |
 |---|---|---|
-| modern | modern | Works |
-| modern | legacy | **Fails.** The server may reject, stay silent, or process an ambiguous method under legacy rules |
-| dual-era | modern | Works, staying modern |
-| dual-era | legacy | Works, falling back to `initialize` and possibly to HTTP+SSE |
-| legacy | modern | **Fails.** Legacy clients have no fall-forward mechanism |
-| legacy | dual-era | Works, under the negotiated legacy revision |
+| modern | modern or dual-era | Works |
+| modern | legacy | **Fails.** The server may reject the request, stay silent, or process an ambiguous method under its old rules |
+| dual-era | modern | Works, and stays modern |
+| dual-era | legacy | Works, after falling back to `initialize` and possibly to HTTP+SSE |
+| legacy | modern | **Fails.** A legacy client has no way to move forward |
+| legacy | dual-era | Works, under the legacy revision that they agree on |
 
-That last pair is why the specification asks a modern-only server to name the protocol revisions it supports in whatever error it returns to an `initialize` request, on any transport. A legacy client cannot recover, and that message may be the only diagnostic a user ever sees.
+Because of the fifth row, a server that supports only modern revisions **should** name them in any error that it returns to `initialize`. It may be the only hint that the user of the old client ever sees.
 
-**The SDK used here is dual-era.** The `mcp==2.3.0` server used throughout this post serves both eras. Sent a legacy `initialize` naming 2025-06-18, with no `MCP-Protocol-Version` header, it answered under that revision, on an event stream, and minted a session as a legacy server would:
+To find an HTTP+SSE server, go one step at a time. The modern request fails without a modern error in the body, so the client tries `initialize`. If that POST fails too, with `400`, `404`, or `405`, the client sends a `GET` to the same address. Only an event called `endpoint` confirms the old transport.
+
+</details>
+
+### The SDK is dual-era
+
+The server in this post, built on `mcp==2.3.0`, serves both eras. We sent it an old `initialize`, without the version header, and it opened a session as a legacy server would:
 
 ```text
 --- a legacy initialize naming 2025-06-18
@@ -595,103 +745,7 @@ protocolVersion answered  2025-06-18
 mcp-session-id minted     True
 ```
 
-A probe against it therefore reports "modern" from `server/discover` and "legacy" from `initialize`, which is exactly why era is defined as a property of the server and cached rather than inferred per request. That is a property of this implementation, not a protocol fact: a modern-only server answers the same `initialize` with an error that names the revisions it supports.
-
-## 8. Security that lives at this layer
-
-Most MCP security belongs to later posts. Three items belong here, because they are transport configuration and nothing else can fix them.
-
-**Bind to `127.0.0.1`.** When running locally, servers **should** bind only to loopback rather than to `0.0.0.0`. A local server on all interfaces is reachable by anything that can route to the machine, including everything else on a coffee-shop network, and a typical local server can reach the user's files, credentials, and processes. In this SDK the choice has a second effect: binding to `127.0.0.1`, `localhost`, or `::1` turns on its protection against Domain Name System (DNS) rebinding, which checks the `Host` and `Origin` headers of every request. Bound to any other address with no `transport_security=` argument, the SDK's source switches those checks off entirely.
-
-**Validate `Origin` on every incoming connection.** Servers **must** do this to prevent DNS rebinding attacks, in which a page in the user's browser is made to resolve a hostname to `127.0.0.1` and then talk to the local server from the user's own network position. If `Origin` is present and invalid the server **must** answer `403 Forbidden`; the body **may** be a JSON-RPC error with no `id`. The demonstration server, sent `Origin: http://evil.example`:
-
-```text
---- Origin: http://evil.example
-HTTP 403  (no content-type)
-Invalid Origin header
-```
-
-The body is plain text rather than a JSON-RPC error, which the **may** permits.
-
-**Never put a token in a query string.** Servers **should** implement proper authentication for all connections, and OAuth 2.1 is [post 20](mcp-020). The transport-level rule is simpler than any of that: credentials belong in the `Authorization` header, never in a uniform resource locator (URL). Query strings are written to access logs by the default log formats of common proxies and web servers, survive in browser history, and leak through the `Referer` header. A token in a header is not encrypted either, but it is not routinely written to disk by intermediaries that never meant to keep it. The same reasoning is why section 5 warns against marking secrets with `x-mcp-header`.
-
-One line for the other transport. A stdio server is not sandboxed. It runs as the user who started the host, with that user's environment, filesystem, and credentials, and the only thing between a malicious server and the machine is the host's permission gate. [Post 19](mcp-019) is about what that gate does and does not stop.
-
-## 9. Choosing between them
-
-The rule is deployment shape, not preference, and one question settles the common cases: **who is allowed to run this process?** If the answer is "the person sitting at the machine", the host should spawn it, and that is stdio. If it is "a service account, once, for everybody", it listens, and that is Streamable HTTP.
-
-| Situation | Transport |
-|---|---|
-| A desktop host on the user's own machine | stdio |
-| The server needs local files, local processes, or local credentials | stdio |
-| Distributed as an MCP Bundle (MCPB) or run with `uvx`, the `uv` tool runner | stdio |
-| One deployment serving a team or the public | Streamable HTTP |
-| The host runs in a browser | Streamable HTTP |
-| OAuth 2.1, rate limiting, or an audit trail at the edge | Streamable HTTP |
-| Scaling horizontally, or deploying without restarting hosts | Streamable HTTP |
-| Tests | Neither. Connect in memory, [post 12](mcp-012) |
-
-Two corrections to the reflex that "stdio is local, HTTP is remote".
-
-**Streamable HTTP on `127.0.0.1` is an excellent local choice**, and often the better one during development. Restarting a listening server does not require restarting the host, and it can be driven with `curl` or the no-SDK client of [post 03](mcp-003) while the real host is connected.
-
-**stdio is not automatically safer.** It has no network exposure, which removes one attack class, but it hands the process the user's full local privilege, which adds another. Loopback HTTP with `Origin` validation is a defensible local posture too.
-
-The reason this choice stays cheap is that it is one line. [`stdio_hello.py`](codebox) and [`http_hello.py`](codebox) register the same tool and differ only in the `run()` call behind `--serve`, and the server in [post 05](mcp-005)'s project runs either way from one file: `mcp.run("streamable-http", host=args.host, port=args.port)` when it is given `--http`, and a bare `mcp.run()` otherwise. Tools written against the protocol, with logging kept on standard error, leave the transport a deployment decision that can be revisited later.
-
-## 10. Make it run: four scripts
-
-Every transcript in this post is printed by one of four scripts in `snippets/`. They are [`stdio_hello.py`](codebox), [`stdout_trap.py`](codebox), [`http_hello.py`](codebox) and [`progress_stream.py`](codebox). Each runs with no arguments, needs only the pinned `mcp[cli]==2.3.0` and `httpx`, starts whatever server it needs on standard input and output or on a free loopback port, stops it, and exits.
-
-Each takes between about 3 and 10 seconds, most of it starting Python processes; [`stdout_trap.py`](codebox), which starts five servers, is the slowest. The serving path of each file sits behind `--serve`, which the no-argument run never takes. Run with `--serve`, the two `_hello` files are the post's server for real. `stdio_hello.py --serve` is the command a host's configuration names; post 05 covers that configuration. Started by hand in a terminal it writes nothing to standard output and waits for JSON-RPC lines on standard input, which is correct behavior for a stdio server, not a hang; end of file (Ctrl+D, or Ctrl+Z then Enter on Windows) stops it. `http_hello.py --serve` listens on `http://127.0.0.1:8000/mcp` until Ctrl+C, and the no-SDK client of [post 03](mcp-003), given that URL, can be pointed at it from a second terminal.
-
-| Section | Script | What it prints |
-|---|---|---|
-| 2 | `stdio_hello.py` | three frames by hand, exit code 0, then the SDK client's view |
-| 3 | `stdout_trap.py` | where the stray writes land with buffered output, line-buffered output, and a startup banner, then the cheap check twice |
-| 4 | `progress_stream.py` | the headers and raw event stream of one `tools/call` with progress |
-| 4 to 8, 11 | `http_hello.py` | derived headers, the Base64 table, discovery, and every status this server returns |
-
-## 11. What can go wrong?
-
-Each failure below is printed by [`http_hello.py`](codebox), which sends the faulty request on purpose.
-
-**The headers are written separately from the body, and drift.** A client that builds `Mcp-Name` from a stale variable, or forgets `Mcp-Method`, gets `-32020` either way, and the message names the header:
-
-```text
---- Mcp-Name does not match the body
-HTTP 400  application/json
-{"jsonrpc":"2.0","id":6,"error":{"code":-32020,
- "message":"mcp-name header does not match the request body's 'name' parameter"}}
-
---- Mcp-Method omitted
-HTTP 400  application/json
-{"jsonrpc":"2.0","id":7,"error":{"code":-32020,
- "message":"mcp-method header does not match the request body's method"}}
-```
-
-Deriving every header from the finished body, as `headers_for` does, removes the class of bug.
-
-**`Accept` lists `application/json` only.** The specification requires both types, and this SDK enforces it before reading the body: every such request gets `406 Not Acceptable` with an empty body, not just the first one that would have streamed. A status the specification's table never mentions, with nothing to read, is the symptom.
-
-```text
---- Accept lists application/json only
-HTTP 406  (no content-type)
-(empty body)
-```
-
-**Code ported from stdio sends `notifications/cancelled` over HTTP.** There is no such notification on this transport; closing the response stream is the cancellation. This SDK takes the specification's accepting branch for a notification body, `202 Accepted` with no body, and its source states that the notification is then dropped. The client sees success, and nothing is cancelled:
-
-```text
---- a notification body
-HTTP 202  (no content-type)
-(empty body)
-```
-
-A `202` proves only that the POST arrived. To stop work over HTTP, the client closes the response stream of the request it wants stopped.
-
-**The header names a legacy revision while the body names 2026-07-28.** The specification prescribes `-32020` for a disagreement between `MCP-Protocol-Version` and the body. This SDK, at 2.3.0, still routes requests to its legacy or modern code by the header alone, so the request reached the legacy path, which looked for a session and answered with a different error:
+This SDK decides which era a request belongs to by looking at the `MCP-Protocol-Version` header alone, and a request without that header counts as old. That leads to a confusing error when the header is left over from an old configuration and the body is new:
 
 ```text
 --- header names 2025-06-18, body _meta names 2026-07-28
@@ -700,9 +754,56 @@ HTTP 400  application/json
  "message":"Bad Request: Missing session ID"}}
 ```
 
-A "Missing session ID" from a server that has no sessions means the header and the body disagree about the revision. The divergence from the specification is the SDK's, and a comment in its source describes header-only routing as the arrangement "for now".
+The specification asks for `-32020` here. The SDK took the old path instead, looked for a session, and complained that there was none. A modern request that leaves the header out gets the same error. A comment in its source says that it works this way "for now". The `"id":null` is another habit of the SDK: in this revision an error may leave out its `id`, and the schema does not allow `null` there.
 
-**A reverse proxy forwards a real hostname to a server bound to loopback.** The rebinding protection of section 8 checks `Host` as well as `Origin`, so every request forwarded with the public hostname is refused until `transport_security=TransportSecuritySettings(...)` names that host:
+> **Tip.** When a server of this revision complains about a missing session, do not go looking for a session. Check that the `MCP-Protocol-Version` header is there, and that it names the same revision as the body.
+
+## 8. Security that lives at this layer
+
+Most of MCP's security comes in later posts. Three things belong here, because they are settings of the transport. For a server that listens, the Streamable HTTP page has a short list:
+
+- "Servers **MUST** validate the `Origin` header on all incoming connections to prevent DNS rebinding attacks."
+- "When running locally, servers **SHOULD** bind only to localhost (127.0.0.1) rather than all network interfaces (0.0.0.0)."
+- "Servers **SHOULD** implement proper authentication for all connections."
+
+The second is the easiest to understand. `127.0.0.1` is the **loopback** address: only programs on the same machine can reach it. With `0.0.0.0` the server also listens to everybody who can reach your machine, for example in the café where you are sitting. And a local server often has access to your files and your credentials.
+
+> **Predict first.** Your server listens on `127.0.0.1` only, so nobody else in the café can connect to it. It checks nothing else. You open a stranger's web page in your browser. Can that page send requests to your server?
+>
+> - **A.** No, because the page comes from another machine.
+> - **B.** Yes, because your browser runs on your machine.
+> - **C.** Only if the stranger is in the same network.
+
+<details>
+<summary>Check your prediction</summary>
+
+**B.** The page comes from far away, and its code runs in your browser, which is a program on your machine. Browsers do limit what a page may do with other sites, and there is a trick to get around that.
+
+</details>
+
+The trick is called **DNS rebinding**. The Domain Name System (DNS) turns a name such as `evil.example` into an address. The attacker owns that name. First it leads to the attacker's page, and a moment later it leads to `127.0.0.1`. Your browser believes that the page is still talking to its own site, and it is talking to your server. The specification warns: "Without these protections, attackers could use DNS rebinding to interact with local MCP servers from remote websites."
+
+Two headers give the page away, because both still carry the attacker's name: `Host`, the site that the browser thinks it is talking to, and `Origin`, the site that the page came from. If `Origin` is present and invalid, the server **must** answer `403 Forbidden`. Here only `Origin` was wrong:
+
+```text
+--- Origin: http://evil.example
+HTTP 403  (no content-type)
+Invalid Origin header
+```
+
+The SDK looks at `Host` first, so a rebound page, with both names wrong, gets `421` instead. A request without `Origin` passes, because programs other than browsers usually send none. So this check stops web pages, and it is no login.
+
+**The SDK does both checks for you, as long as you bind to loopback.** That means `127.0.0.1`, `localhost`, or `::1`. With any other address and no `transport_security=` argument, it switches both checks off.
+
+The same check can stop you later. Suppose that your loopback server moves behind a reverse proxy, which forwards the public name in `Host`. The check does not know that name, and every request fails with `421`. The repair is `transport_security=TransportSecuritySettings(...)`, with two lists:
+
+- `allowed_hosts` names the public host.
+- `allowed_origins` names every web origin that may call you, for example the site of a host that runs in a browser. It starts empty.
+
+Your lists replace the loopback ones, and [post 21](mcp-021) shows both.
+
+<details>
+<summary>Show the 421</summary>
 
 ```text
 --- Host: mcp.example.com, as a reverse proxy might forward it
@@ -710,32 +811,126 @@ HTTP 421  (no content-type)
 Invalid Host header
 ```
 
----
+Both refusals are plain text and not JSON-RPC. For the `403` the specification allows that, because a JSON-RPC body is a **may**.
+
+</details>
+
+**Keep credentials out of the address.** They belong in the `Authorization` header. The specification's [page on authorisation](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization) says that access tokens "**MUST NOT** be included in the URI query string". Query strings are often written to access logs and browser history, and can leak through the `Referer` header. A token in a header is not encrypted by that alone, but far fewer machines write it down. [Post 20](mcp-020) covers OAuth 2.1, the framework behind those tokens.
+
+**And stdio?** It has no network to protect, and it is not a sandbox. The server runs as you, with your files, your environment, and your credentials. And its code runs as soon as the host starts it, before you have approved a single call. So the decision that counts is whether you install it. [Post 19](mcp-019) shows what the host's permission check can still stop after that.
+
+## 9. Choosing between them
+
+Neither transport is the grown-up version of the other. One question settles the common cases: **who is allowed to run this process?** If it is the person at the machine, let the host start it, and use stdio. If it is one service that runs for everybody, let it listen, and use Streamable HTTP.
+
+| Situation | Transport |
+|---|---|
+| A desktop host on the user's own machine | stdio |
+| The server needs local files, local processes, or local credentials | stdio |
+| You distribute it as an MCP Bundle (MCPB), or a host starts it with `uvx`, the tool runner of `uv` | stdio |
+| One deployment for a team or the public | Streamable HTTP |
+| The host runs in a browser | Streamable HTTP |
+| You need OAuth 2.1, rate limits, or an audit trail in front of the server | Streamable HTTP |
+| You add replicas, or deploy without restarting hosts | Streamable HTTP |
+| Tests | Neither. Connect in memory ([post 12](mcp-012)) |
+
+Two habits of thought deserve a correction:
+
+- **"HTTP is for remote servers."** On `127.0.0.1` it is an excellent choice during development. You can restart the server without restarting the host, and send it requests by hand while the host is connected.
+- **"stdio is safer."** It removes the network, and with it one class of attacks. It does not limit the process: a server that you start on your machine runs with your rights on either transport. HTTP on loopback, with the checks of Section 8, is a defensible choice too.
+
+And the choice is not for life. The two hello servers differ in one call, `mcp.run()` or `mcp.run("streamable-http", ...)`, and the server of [post 05](mcp-005) holds both in one file and lets a flag, `--http`, decide.
+
+## 10. Make it run: four scripts
+
+The four scripts linked above are in the [code panel](codebox), and they print what this post quotes. Press Run on any of them. Each starts the servers that it needs, on pipes or on a free loopback port, and stops them again. That takes a few seconds, and longer for [`stdout_trap.py`](codebox), which starts five servers.
+
+<details>
+<summary>Using the two hello files as real servers</summary>
+
+On your own machine the scripts need only `mcp[cli]==2.3.0` and `httpx`. With `--serve`, the two hello files are the servers themselves. `stdio_hello.py --serve` is what a host's configuration would name (post 05). `http_hello.py --serve` listens until Ctrl+C, and says so on standard error:
+
+```text
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+```
+
+`raw_discover.py`, the client without an SDK from [post 03](mcp-003), can read this server's discovery result and its tools at `http://127.0.0.1:8000/mcp`.
+
+</details>
+
+## Case file: the dragon in the wrong van
+
+Now decide something. This theatre is invented. Nine people tour the country with a puppet show, in three vans. Their stage manager has written an MCP server that knows where every puppet is, and in which van it travels to the next town. The server runs on the stage manager's laptop, where the desktop host starts it, and it keeps its list in a file beside the program. So the other eight have to telephone whenever they want to know where the dragon is.
+
+> **Case question 1.** All nine should be able to look up and change the list, from their own machines and from three different towns. What do you propose?
+>
+> - **A.** Keep stdio, and copy the server and its file to all nine laptops.
+> - **B.** Keep stdio, and leave the stage manager's laptop switched on.
+> - **C.** Run one server for everybody, over Streamable HTTP.
+
+<details>
+<summary>Check your answer</summary>
+
+**C.** One service that runs for everybody has to listen. A keeps the transport and breaks the list: after the first change there are nine versions of it. B does not help, because a server on stdio can be reached only by the host that started it. The tools need no change. The call of `run()` does, and now the company also has to check who is asking.
+
+</details>
+
+> **Case question 2.** The server moves to a rented machine. It listens on `127.0.0.1` behind a reverse proxy, at `puppets.example.com`. Now everybody gets `421 Invalid Host header`. What do you do?
+>
+> - **A.** Put `puppets.example.com` into `allowed_hosts` in the server's settings.
+> - **B.** Put `https://puppets.example.com` into `allowed_origins` in the server's settings.
+> - **C.** Have all nine clients send `Host: 127.0.0.1` instead.
+
+<details>
+<summary>Check your answer</summary>
+
+**A.** The check is doing its job, and does not know the new name yet. B is a setting that you may need as well, if somebody uses a host in a browser. But the refusal is about `Host`, and that check comes first. With C, the proxy may no longer know which site is meant, and nine clients would be bent to suit one server.
+
+</details>
+
+> **Case question 3.** The tool `swap_vans` exchanges the loads of two vans in the list, puppet by puppet, and that takes a while. A volunteer calls it for vans 2 and 3 from the road. Halfway through a tunnel the connection breaks, and no answer arrives. What should happen next?
+>
+> - **A.** The client sends the request again with the same id, so that the server can go on where it stopped.
+> - **B.** The volunteer looks at the list first. If a swap is still needed, it is a new request with a new id.
+> - **C.** The client sends the request again at once, with a new id, because the first one is lost.
+
+<details>
+<summary>Check your answer</summary>
+
+**B.** Nothing can be resumed, and a request that is sent again needs a new id, so A is out. C follows the protocol and may still go wrong. What was lost for certain is the answer. If the swap had been made, a second one puts everything back, and the dragon is in the wrong van again. If it had stopped halfway, the list needs a careful look anyway. For the next version, build a tool that says where things should be, such as "dragon to van 3". Calling that twice does no harm.
+
+</details>
+
+<details>
+<summary>Close the case</summary>
+
+One server over Streamable HTTP, with the public name in `allowed_hosts` and proper authentication. The transport was one line. The questions that came with it were who may reach the server, and what a repeated call does to the list. And if the company ever runs a second copy, the list has to move out of its file, into a store that both copies share.
+
+</details>
 
 ## Common pitfalls
 
-1. **Calling `print()` anywhere in a stdio server.** Even under an SDK that diverts writes made during the session, a banner flushed before `mcp.run()` or text buffered until exit reaches the pipe, and the parse error names neither the file nor the function; configure `logging` to `sys.stderr` and run the cheap check with the host's exact command, reading to end of file.
-2. **Letting a child process inherit standard output.** `subprocess.run(["git", "log"])` with no `stdout=` argument writes wherever descriptor 1 points, which is the frame stream in any server without this SDK's diversion; pass `stdout=subprocess.PIPE` or `stdout=subprocess.DEVNULL` for every subprocess a stdio server launches.
-3. **Retrying a broken stream with the same request id.** There is no resumability and no `Last-Event-ID`, and the specification requires the re-issued request to carry a new id.
-4. **Expecting a `GET` stream or a session.** A modern server answers the `GET` with `405` and ignores the session header; code that opened a `GET /mcp` stream wants `subscriptions/listen` instead.
-5. **Binding a local server to `0.0.0.0` because an example did.** It exposes the server to the network, and in this SDK it also switches off the `Host` and `Origin` checks that loopback turns on.
+A last look at the traps, each of which you have now met:
 
----
+1. A `print()` in a stdio server, which may surface only at shutdown, in an error that does not say where it came from.
+2. A child process without a `stdout=` argument, which writes wherever its parent's output points.
+3. Headers that are written separately from the body, until one day the two disagree.
+4. Taking a `202 Accepted` for proof that a call was cancelled.
+5. Sending a request again with its old id after the stream broke, or hoping to resume it.
+6. Binding to `0.0.0.0` without settings of your own, which opens the server to others and switches off the checks of `Host` and `Origin`.
 
 ## Further reading
 
-- Specification, [*Transports*](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports), revision 2026-07-28: the Streamable HTTP page (the endpoint rule, the send and receive rules, the header set, the status-code table, cancellation by stream close, what earlier revisions had, and the HTTP probe) and the stdio page (the framing rules of section 2, the stdout requirement, shutdown, and the stdio probe).
-- Specification, *Versioning and compatibility*, revision 2026-07-28. The modern, legacy, and dual-era model, and the compatibility matrix of section 7.
-- Specification, [*Deprecated features registry*](https://modelcontextprotocol.io/specification/2026-07-28/deprecated), revision 2026-07-28. Where HTTP+SSE now lives.
-- SEP-2243, the `Mcp-Method` and `Mcp-Name` routing headers. `Mcp-Method`, `Mcp-Name`, the `x-mcp-header` annotation, `Mcp-Param-{Name}`, the Base64 sentinel, and the reasoning behind mandatory server-side validation.
-- SEP-2575, *Stateless MCP*, and SEP-2567, *Sessionless MCP*. Why the session and the handshake were removed, and the load-balancing argument of section 6.
-- Model Context Protocol, [*"The 2026-07-28 MCP Specification Release Candidate"*](https://blog.modelcontextprotocol.io/posts/2026-07-28-release-candidate/) (2026). The round-robin sentence quoted in section 6.
-- [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110) section 5.1, [*HTTP Semantics*](https://datatracker.ietf.org/doc/html/rfc9110#section-5.1). The field-name token syntax an `x-mcp-header` value must satisfy.
-- [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk), release 2.3.0. The server and clients of every snippet, the stdio transport's diversion of standard output in section 3, and the HTTP behavior quoted in sections 4 to 11.
-
----
+- Specification, [*"Transports"*](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports), revision 2026-07-28, with a page for [*"stdio"*](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio) (framing, shutdown, and the probe) and one for [*"Streamable HTTP"*](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http) (sending, receiving, headers, validation, and what older revisions had).
+- Specification, [*"Versioning and Compatibility"*](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning), revision 2026-07-28: the three eras, and the full table of pairs from Section 7.
+- Specification, [*"Deprecated Features"*](https://modelcontextprotocol.io/specification/2026-07-28/deprecated), revision 2026-07-28: where HTTP+SSE stands now.
+- SEP-2243, [*"HTTP Header Standardization for Streamable HTTP Transport"*](https://modelcontextprotocol.io/seps/2243-http-standardization): the reasons behind Section 5, and why a server must compare header and body.
+- SEP-2575, [*"Make MCP Stateless"*](https://modelcontextprotocol.io/seps/2575-stateless-mcp), and SEP-2567, [*"Sessionless MCP via Explicit State Handles"*](https://modelcontextprotocol.io/seps/2567-sessionless-mcp): why the handshake and the session went, and the load balancer of Section 6.
+- Model Context Protocol, [*"The 2026-07-28 MCP Specification Release Candidate"*](https://blog.modelcontextprotocol.io/posts/2026-07-28-release-candidate/) (2026): the source of the words about round robin in Section 6.
+- [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk), release 2.3.0: the redirected standard output of Section 3, and the HTTP answers of Sections 4 to 8.
 
 ## What to read next
 
-- **[Post 05 - Your first MCP server](mcp-005):** the same two `run()` calls on a server that does something worth calling, connected to a real host.
-- **[Post 21 - Deploying to production: containers, scaling, and observability](mcp-021):** the round-robin deployment that section 6 argues for, with containers and health checks.
+- **[Post 05 - Your first MCP server](mcp-005):** both calls of `run()` on a server that does something useful, connected to a real host.
+- **[Post 21 - Deploying to production: containers, scaling, and observability](mcp-021):** the load balancer of Section 6 for real, with containers and health checks.

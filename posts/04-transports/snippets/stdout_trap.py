@@ -1,24 +1,20 @@
-"""The stdout rule, broken on purpose, and where each stray write ends up.
+"""The stdout rule, broken on purpose, and where each stray line ends up.
 
-Arguments:
-    (none)            the demonstration
-    --serve           the broken server
-    --serve --flush   the same, stdout line-buffered
-    --serve --banner  a flushed banner before run()
+The server is stdio_hello.py with two bugs: one tool calls print(), and the other
+starts a child process that inherits standard output. While mcp.run() serves, the SDK
+points standard output at standard error and sends its frames through a private copy
+of the pipe. When it stops, it points standard output back at the pipe.
 
-The server below is stdio_hello.py with two bugs: a print() in one tool, and a
-child process that inherits stdout in the other. While mcp.run() serves, the
-SDK points file descriptor 1 at stderr and writes its frames through a private
-duplicate of the pipe, so writes made during the session miss the wire; it
-points descriptor 1 back at the pipe when the transport stops.
+The script starts this server three times under the SDK's client: with Python's usual
+buffering, with the buffer emptied after every line, and with a greeting printed
+before mcp.run(), as a talkative library might do. Then it runs the cheap check
+twice: send one request, close standard input, and parse every line until end of file.
 
-With no arguments the file spawns itself under the SDK's stdio client three
-times: with Python's default buffering, with stdout line-buffered (what
-print(..., flush=True) does), and with a banner printed and flushed before
-mcp.run(), as a dependency that announces itself at import would. Each run
-prints what the client logged and what reached the server's stderr. Then it
-runs the cheap check twice: feed the server one request, close stdin, and
-parse every line the server wrote to stdout until end of file.
+What to look for: the same print() is harmless in one run and reaches the client in
+another. The moment at which the text is written decides. And the check misses the
+bug when the server is started with other flags than the host uses.
+
+With --serve the file is the broken server. --flush and --banner choose its variants.
 """
 
 from __future__ import annotations

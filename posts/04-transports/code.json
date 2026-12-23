@@ -1,0 +1,37 @@
+{
+  "standard": "2.1.0",
+  "post": "mcp-004",
+  "questions": [
+    {
+      "id": "mcp-004-q14",
+      "type": "code",
+      "track": "run",
+      "difficulty": 3,
+      "outcomes": [
+        "o2"
+      ],
+      "section": "5",
+      "est_minutes": 15,
+      "tags": [
+        "headers",
+        "base64-sentinel",
+        "streamable-http"
+      ],
+      "status": "reviewed",
+      "updated": "2026-12-23",
+      "prompt": "Complete `headers_for(body)`. It gets a JSON-RPC request and returns every header that a Streamable HTTP POST of revision 2026-07-28 needs for it: `Content-Type`, an `Accept` that lists both kinds of answer, `MCP-Protocol-Version` taken from the `_meta` of the body, `Mcp-Method`, and `Mcp-Name`. Add `Mcp-Name` only for the methods that carry a name, and pass its value through the given `encode`. The tests ignore upper and lower case in the names of headers.",
+      "kind": "implement",
+      "language": "python",
+      "starter": "import base64\nimport re\n\n\ndef encode(value: str) -> str:\n    \"\"\"Return value unchanged if it is safe as plain ASCII, else the Base64 sentinel form.\"\"\"\n    safe = all(0x21 <= ord(c) <= 0x7E or c == \" \" for c in value) and value == value.strip()\n    if safe and not re.fullmatch(r\"=\\?base64\\?.*\\?=\", value):\n        return value\n    return \"=?base64?\" + base64.b64encode(value.encode(\"utf-8\")).decode(\"ascii\") + \"?=\"\n\n\ndef headers_for(body: dict) -> dict:\n    \"\"\"Return every header a revision 2026-07-28 POST of this JSON-RPC request body needs.\"\"\"\n    raise NotImplementedError\n",
+      "solution": "import base64\nimport re\n\n\ndef encode(value: str) -> str:\n    \"\"\"Return value unchanged if it is safe as plain ASCII, else the Base64 sentinel form.\"\"\"\n    safe = all(0x21 <= ord(c) <= 0x7E or c == \" \" for c in value) and value == value.strip()\n    if safe and not re.fullmatch(r\"=\\?base64\\?.*\\?=\", value):\n        return value\n    return \"=?base64?\" + base64.b64encode(value.encode(\"utf-8\")).decode(\"ascii\") + \"?=\"\n\n\nNAME_FIELD = {\"tools/call\": \"name\", \"prompts/get\": \"name\", \"resources/read\": \"uri\"}\n\n\ndef headers_for(body: dict) -> dict:\n    \"\"\"Return every header a revision 2026-07-28 POST of this JSON-RPC request body needs.\"\"\"\n    headers = {\n        \"Content-Type\": \"application/json\",\n        \"Accept\": \"application/json, text/event-stream\",\n        \"MCP-Protocol-Version\": body[\"params\"][\"_meta\"][\"io.modelcontextprotocol/protocolVersion\"],\n        \"Mcp-Method\": body[\"method\"],\n    }\n    field = NAME_FIELD.get(body[\"method\"])\n    if field is not None:\n        headers[\"Mcp-Name\"] = encode(body[\"params\"][field])\n    return headers\n",
+      "tests": "def _body(method, params, revision=\"2026-07-28\"):\n    params = dict(params)\n    params[\"_meta\"] = {\n        \"io.modelcontextprotocol/protocolVersion\": revision,\n        \"io.modelcontextprotocol/clientInfo\": {\"name\": \"test\", \"version\": \"1.0.0\"},\n        \"io.modelcontextprotocol/clientCapabilities\": {},\n    }\n    return {\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": method, \"params\": params}\n\n\ndef _lower(headers):\n    return {key.lower(): value for key, value in headers.items()}\n\n\nh = _lower(headers_for(_body(\"tools/call\", {\"name\": \"whoami\", \"arguments\": {}})))\nassert h[\"mcp-method\"] == \"tools/call\", h\nassert h[\"content-type\"] == \"application/json\", h\nassert h[\"mcp-name\"] == \"whoami\", h\nassert h[\"mcp-protocol-version\"] == \"2026-07-28\", h\naccepted = [part.strip() for part in h[\"accept\"].split(\",\")]\nassert \"application/json\" in accepted and \"text/event-stream\" in accepted, h\n\nh = _lower(headers_for(_body(\"resources/read\", {\"uri\": \"file:///projects/myapp/config.json\"})))\nassert h[\"mcp-name\"] == \"file:///projects/myapp/config.json\", h\n\nh = _lower(headers_for(_body(\"prompts/get\", {\"name\": \"résumé\"})))\nassert h[\"mcp-name\"] == \"=?base64?csOpc3Vtw6k=?=\", h\n\nh = _lower(headers_for(_body(\"tools/list\", {})))\nassert \"mcp-name\" not in h, h\nassert h[\"mcp-method\"] == \"tools/list\", h\n\nh = _lower(headers_for(_body(\"server/discover\", {}, revision=\"2025-11-25\")))\nassert h[\"mcp-protocol-version\"] == \"2025-11-25\", h\nprint(\"all header tests passed\")\n",
+      "expected_output": "all header tests passed",
+      "explanation": "Every header comes from the finished body (Section 5). `MCP-Protocol-Version` comes from `_meta`, and `Mcp-Method` from `method`. `Mcp-Name` comes from `params.name` for `tools/call` and `prompts/get`, and from `params.uri` for `resources/read`. A value that is not safe ASCII goes into the Base64 form. All other methods get no `Mcp-Name`.",
+      "hints": [
+        "Three methods carry a name, and one of them keeps it under another key.",
+        "Read the revision from the body and do not write it into the code. Then the header always agrees with `_meta`.",
+        "A name outside ASCII has to go through `encode`. A method without a name gets no `Mcp-Name` at all."
+      ]
+    }
+  ]
+}

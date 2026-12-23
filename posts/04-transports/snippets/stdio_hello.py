@@ -1,18 +1,15 @@
-"""The same tiny server, served over stdio, and a demonstration of it.
+"""The same small server over stdio, and a demonstration of it.
 
-Arguments:
-    (none)   the demonstration
-    --serve  the server a host spawns
+The file starts itself twice as a child process, as a host would. The first time the
+script plays the client with nothing but subprocess and json: one line out, one line
+back. The second time the SDK's own client does it.
 
-With no arguments the file spawns itself with --serve as a child process, twice:
-once driven by nothing but subprocess and json, one newline-delimited frame at
-a time, and once by the SDK's own stdio client. It prints both exchanges and
-exits. With --serve it is the server, reading JSON-RPC lines from stdin until
-stdin closes; that is the command a host's configuration names.
+What to look for: every line on standard output is one JSON object. The log line of
+the tool travels on standard error and disturbs nothing. When standard input is
+closed, the server exits by itself, with code 0.
 
-stdout carries JSON-RPC frames and nothing else, so every diagnostic in the
-server goes to stderr. Compare with http_hello.py, which is the identical
-server on the other transport.
+With --serve the file is the server itself, the command that a host's configuration
+names. Compare it with http_hello.py, the same server on the other transport.
 """
 
 from __future__ import annotations
@@ -38,7 +35,7 @@ def whoami() -> str:
 
 
 # ---------------------------------------------------------------------------
-# The demonstration. Nothing below runs when a host spawns this file.
+# The demonstration. A host that starts this file with --serve runs none of it.
 # ---------------------------------------------------------------------------
 
 META = {
@@ -53,7 +50,7 @@ def shorten(line: str, width: int = 92) -> str:
 
 
 def wrap(line: str, width: int = 88, indent: str = "    ") -> str:
-    """Break a long JSON line after commas, for width; the frame itself is one line."""
+    """Break a long JSON line after commas, for width only. The frame itself is one line."""
     rows = [""]
     for piece in line.split(","):
         if rows[-1] and len(rows[-1]) + len(piece) + 1 > width:
@@ -105,7 +102,7 @@ def by_hand() -> None:
 
 
 async def with_the_sdk() -> None:
-    """The same server, spawned and driven by the SDK's stdio client."""
+    """The same server, started and used by the SDK's stdio client."""
     import tempfile
 
     from mcp import Client, StdioServerParameters, stdio_client

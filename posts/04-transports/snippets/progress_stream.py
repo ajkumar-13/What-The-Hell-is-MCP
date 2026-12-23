@@ -1,13 +1,14 @@
 """One request, one event stream: what a tool that reports progress sends back over HTTP.
 
-Arguments:
-    (none)   the demonstration
-    --serve  the server on 127.0.0.1:8000/mcp
+The file starts itself as a server on a free loopback port and calls a tool that
+counts to three. The request carries a progressToken, which asks for progress
+messages. The script prints the headers of the answer and then the stream, with long
+lines broken for width.
 
-With no arguments the file starts itself as a Streamable HTTP server on a free
-loopback port, sends one hand-composed tools/call that carries a progressToken,
-prints the response headers and the raw event stream exactly as they arrived,
-and stops the server.
+What to look for: the progress messages have no id, and they name the token of the
+request. The last event has the id of the request and ends the stream.
+
+With --serve the file is the server itself, at 127.0.0.1:8000/mcp, until interrupted.
 """
 
 from __future__ import annotations
@@ -39,7 +40,7 @@ def demo() -> None:
 
     import httpx
 
-    logging.getLogger("httpx").setLevel(logging.WARNING)  # keep the client's request log off stderr
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # no log line for each request
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
@@ -96,7 +97,7 @@ def demo() -> None:
     for block in events:
         for line in block.split("\r\n"):
             if line.startswith("data: ") and len(line) > 92:
-                # Wrap long data lines after commas, for width only.
+                # Break long data lines after commas, for width only.
                 rows = [""]
                 for piece in line.split(","):
                     if rows[-1] and len(rows[-1]) + len(piece) + 1 > 92:

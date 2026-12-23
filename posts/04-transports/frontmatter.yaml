@@ -3,11 +3,11 @@ slug: 04-transports
 title: "04 - Transports: stdio and Streamable HTTP"
 summary: "How identical MCP messages travel over stdio pipes and over Streamable HTTP, the stdout rule that breaks stdio servers, every header an HTTP request needs, and how to choose a transport and probe a server's era."
 date: 2026-07-22
-updated: 2026-10-09
+updated: 2026-12-23
 status: complete
 part: "Part I - Foundations"
 level: beginner
-reading_time: 43
+reading_time: 24
 tags: [mcp, transports, stdio, streamable-http, http-headers, load-balancing]
 hero: diagrams/01-two-transports.svg
 prerequisites: [mcp-003]

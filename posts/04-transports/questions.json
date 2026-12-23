@@ -13,17 +13,17 @@
       "est_minutes": 2,
       "tags": ["transports", "stdio", "streamable-http"],
       "status": "reviewed",
-      "updated": "2026-10-08",
-      "prompt": "The same `tools/call` request is sent once over stdio and once over Streamable HTTP. Which statement about the two deliveries is correct?",
+      "updated": "2026-12-23",
+      "prompt": "You send the same `tools/call` request once over stdio and once over Streamable HTTP. Which statement about the two is correct?",
       "select": "single",
       "options": [
-        {"key": "a", "text": "The JSON-RPC message is the same; what differs is the framing and where part of the metadata is mirrored.", "correct": true, "feedback": "Neither transport adds protocol semantics. stdio sends one message per line with all metadata in the body; HTTP sends one POST and mirrors part of the metadata into headers."},
-        {"key": "b", "text": "Streamable HTTP supports more of the protocol, so a tool that reports progress only works over HTTP.", "correct": false, "feedback": "Both transports carry request-scoped notifications such as `notifications/progress`: stdio on the shared pipe, HTTP on the event stream of the request they belong to."},
-        {"key": "c", "text": "Over stdio the request leaves out `_meta`, because the process already knows which host spawned it.", "correct": false, "feedback": "All request metadata for the stdio transport is carried inline in the message body, so the `_meta` keys are present on stdio exactly as on HTTP."},
-        {"key": "d", "text": "Over HTTP the headers replace the body's `_meta`, so the server reads the revision from the header alone.", "correct": false, "feedback": "The headers mirror the body and must agree with it. The body stays the source of truth, and a server must reject a disagreement with `-32020`."}
+        {"key": "a", "text": "The message is the same. What differs is how it is framed, and that HTTP repeats part of it in headers.", "correct": true, "feedback": "Right. stdio sends one message per line with all metadata in the body. HTTP sends one POST per message and copies part of the metadata into headers."},
+        {"key": "b", "text": "Streamable HTTP supports more of the protocol, so a tool can report its progress over HTTP only.", "correct": false, "feedback": "Both transports carry `notifications/progress`. On stdio it travels on the shared pipe, and on HTTP on the stream of the request that it belongs to."},
+        {"key": "c", "text": "On stdio the request leaves out `_meta`, because the server already knows which host started it.", "correct": false, "feedback": "On stdio all metadata travels in the body, so the `_meta` keys are there just as they are on HTTP."},
+        {"key": "d", "text": "On HTTP the headers replace `_meta`, so the server reads the revision from the header alone.", "correct": false, "feedback": "The headers are a copy and have to agree with the body, which stays the source of truth. A server must refuse a mismatch with `-32020`."}
       ],
-      "explanation": "Section 1 states that neither transport adds protocol semantics: SEP-2575 requires the stateless rules to apply identically on both. The bytes differ only in framing (one JSON object per line against one POST per message) and in HTTP's header mirror of the revision, method and name, which must equal the body.",
-      "hints": ["Ask what the transport layer is responsible for, and what it is not."]
+      "explanation": "Section 1 quotes the specification: \"Protocol semantics are identical on every transport.\" Two things differ. stdio puts one JSON object on each line, while HTTP uses one POST per message. And HTTP repeats the revision, the method, and sometimes a name in headers, which must equal the body.",
+      "hints": ["Ask what a transport is responsible for, and what it is not."]
     },
     {
       "id": "mcp-004-q02",
@@ -35,17 +35,17 @@
       "est_minutes": 3,
       "tags": ["stdout-rule", "buffering"],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "A tool in a stdio server built on `mcp==2.3.0` calls `print(\"tool called\")`, and standard output is left as Python leaves it for a pipe. Through the SDK's stdio client every call returns the right result and the client logs nothing during the session, but one parse failure appears when the server shuts down. What explains the timing?",
+      "updated": "2026-12-23",
+      "prompt": "A tool in a stdio server on `mcp==2.3.0` contains `print(\"saved\")`, and the SDK's client logs a parse failure each time the server shuts down. A developer changes the line to `print(\"saved\", flush=True)`, which writes the text out at once. The failure is gone, and every tool still works. Why?",
       "select": "single",
       "options": [
-        {"key": "a", "text": "Python buffered the text and flushed it at exit, after the SDK had pointed standard output back at the pipe.", "correct": true, "feedback": "This is the block-buffered run of `stdout_trap.py`: while the transport serves, descriptor 1 points at standard error, but the text never left Python's buffer then; the exit flush came after the transport restored descriptor 1 to the pipe."},
-        {"key": "b", "text": "The SDK client queues every parse failure during a session and reports the whole batch when the connection closes.", "correct": false, "feedback": "The client logs a parse failure when it reads the line: the banner run of `stdout_trap.py` shows one logged at connect. Here the line simply arrived last."},
-        {"key": "c", "text": "When standard output is not a terminal, `print()` writes to standard error, and only the final flush at exit goes to standard output.", "correct": false, "feedback": "`print()` always writes to `sys.stdout`; where the bytes land depends on what descriptor 1 points at when the buffer is flushed, and only the buffering changes for a pipe."},
-        {"key": "d", "text": "The specification lets a server write plain text to standard output once its last response has been sent.", "correct": false, "feedback": "The rule has no exceptions and no time window: the server must not write anything to standard output that is not a valid MCP message."}
+        {"key": "a", "text": "The text now leaves Python's buffer while the SDK has standard output pointed at standard error.", "correct": true, "feedback": "Right. Written at once, the text goes to the log. Before the change it waited in the buffer until exit, and by then standard output was the real pipe again."},
+        {"key": "b", "text": "The SDK now sees the finished line and wraps it in a valid JSON-RPC notification for the client.", "correct": false, "feedback": "The SDK does not turn printed text into messages. The text ends up on standard error, outside the protocol."},
+        {"key": "c", "text": "With `flush=True`, `print()` goes to standard error by itself, whatever the server is doing.", "correct": false, "feedback": "`flush=True` changes when the text is written, and not where. Before `mcp.run()`, the same call would reach the client's pipe."},
+        {"key": "d", "text": "The client skips stray lines while a session is open, and logs only those that come at the end.", "correct": false, "feedback": "The client logs a stray line whenever it reads one. In the run with the early greeting it logged one right at the start."}
       ],
-      "explanation": "Section 3 shows that while `mcp.run()` serves, the SDK points descriptor 1 at standard error and writes frames through a private duplicate of the pipe. A block-buffered `print()` writes nothing to descriptor 1 at the time; Python flushes the text at exit, after the transport has pointed descriptor 1 back at the pipe, so the client reads it after the last response.",
-      "hints": ["Ask when the text actually left Python's buffer.", "Compare where descriptor 1 points while the transport serves and after it stops."]
+      "explanation": "While `mcp.run()` serves, the SDK points standard output at standard error. A flushed `print()` is written during that time and lands in the log. Without the flush, the text waits in Python's buffer until exit, when standard output is the real pipe again (Section 3). The change hides the fault in this SDK only, and `log.info(...)` repairs it everywhere.",
+      "hints": ["Ask when the text leaves Python's buffer, before and after the change.", "Compare where standard output points while the server is working and after it has stopped."]
     },
     {
       "id": "mcp-004-q03",
@@ -57,18 +57,18 @@
       "est_minutes": 4,
       "tags": ["stdout-rule", "buffering", "subprocess"],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "A stdio server calls `mcp.run()` on `mcp==2.3.0`, leaves standard output block-buffered, and configures logging to `sys.stderr`. Which of these put text on the pipe the client reads frames from? Select all that apply.",
+      "updated": "2026-12-23",
+      "prompt": "A stdio server runs on `mcp==2.3.0`. Python buffers its standard output as usual for a pipe, and logging is set to `sys.stderr`. Which of these lines put text on the pipe from which the client reads its frames? Select all that apply.",
       "select": "multiple",
       "options": [
-        {"key": "a", "text": "`print(\"somelib 1.0 ready\", flush=True)` run when a module is imported, before `mcp.run()`", "correct": true, "feedback": "Before the transport starts, descriptor 1 is still the pipe, so the flushed banner is the first line the client reads, as the banner run of `stdout_trap.py` shows."},
-        {"key": "b", "text": "`log.warning(\"disk almost full\")` inside a tool, on a logger configured as above", "correct": false, "feedback": "The logging configuration sends every record to standard error, which the specification permits for any logging purpose."},
-        {"key": "c", "text": "`print(\"tool called\")` inside a tool", "correct": true, "feedback": "Block-buffered, the text waits in Python's buffer until exit and is flushed after the SDK has pointed descriptor 1 back at the pipe, so the client reads it after the last response."},
-        {"key": "d", "text": "`subprocess.run([sys.executable, \"--version\"])` inside a tool, with no `stdout=` argument", "correct": false, "feedback": "While the transport serves, descriptor 1 points at standard error and the child inherits that, so its output reached the server's log in every run. In a server without this diversion it would land in the frame stream, which is why `stdout=` belongs on it anyway."},
-        {"key": "e", "text": "`print(\"tool called\", flush=True)` inside a tool", "correct": false, "feedback": "The flush happens while descriptor 1 points at standard error, so the text reaches the server's log, as the line-buffered run shows."}
+        {"key": "a", "text": "`print(\"loading settings\", flush=True)` at the top of the file, before `mcp.run()`", "correct": true, "feedback": "Before the server starts to serve, standard output is still the pipe. So this text is the first line that the client reads."},
+        {"key": "b", "text": "`log.warning(\"disk almost full\")` inside a tool, on a logger configured as above", "correct": false, "feedback": "The logger sends every record to standard error, which the specification allows for any logging."},
+        {"key": "c", "text": "`atexit.register(print, \"goodbye\")` at the top of the file, which prints when the program ends", "correct": true, "feedback": "At the end of the program the SDK has already restored the pipe. So the client reads this text after the last response."},
+        {"key": "d", "text": "`os.write(1, b\"tool called\\n\")` inside a tool, which writes to standard output without a buffer", "correct": false, "feedback": "It is written at once, while standard output points at standard error, so it lands in the log. In a server without this redirection it would land among the frames."},
+        {"key": "e", "text": "`subprocess.run([\"git\", \"gc\"], stdout=subprocess.DEVNULL)` inside a tool", "correct": false, "feedback": "The child process gets a standard output of its own that leads nowhere, so nothing from it can reach the pipe."}
       ],
-      "explanation": "Section 3's runs show the timing rule of this SDK: a write made while the transport serves lands on standard error, and text written before `mcp.run()` or held in Python's buffer until exit lands on the pipe. The banner and the buffered `print()` reach the client; the logger, the flushed `print()` and the inheriting child do not, though the child would in a server without the diversion.",
-      "hints": ["For each line, ask when its bytes actually reach file descriptor 1.", "Recall where descriptor 1 points before, during and after the transport serves."]
+      "explanation": "With this SDK the moment decides (Section 3). What is written while the server is working lands on standard error, and `os.write` inside a tool is written at once. What is written before `mcp.run()`, or after the server has stopped serving, lands on the pipe. That is the early `print()` and the one at the end of the program. The logger always uses standard error, and the child process has its output sent away.",
+      "hints": ["For each line, ask when its text is really written.", "Recall where standard output points before, during, and after the time in which the server is working."]
     },
     {
       "id": "mcp-004-q04",
@@ -80,17 +80,17 @@
       "est_minutes": 2,
       "tags": ["x-mcp-header", "headers"],
       "status": "reviewed",
-      "updated": "2026-10-08",
-      "prompt": "A tool's `inputSchema` gives its `region` property the entry `\"x-mcp-header\": \"Region\"`. What is `x-mcp-header`?",
+      "updated": "2026-12-23",
+      "prompt": "In a tool's `inputSchema`, the property `region` has the entry `\"x-mcp-header\": \"Region\"`. What is `x-mcp-header`?",
       "select": "single",
       "options": [
-        {"key": "a", "text": "An HTTP request header, sent on every POST to the MCP endpoint, that tells the server which region it should route to.", "correct": false, "feedback": "`x-mcp-header` never appears on the wire as a header. It sits inside the tool definition and only names the header a client derives from it."},
-        {"key": "b", "text": "A JSON Schema annotation whose value names the header `Mcp-Param-Region` that a client sends when `region` has a value.", "correct": true, "feedback": "The annotation's value supplies the name portion of `Mcp-Param-{Name}`, and the client sends that header only when the argument has a value."},
-        {"key": "c", "text": "A response header the server sets on each reply to tell the client which regional replica produced the result.", "correct": false, "feedback": "Nothing in the mechanism flows from server to client; the header is a request header that mirrors an argument."},
-        {"key": "d", "text": "A reserved `_meta` key that moves the `region` argument out of `arguments` and into a request header instead.", "correct": false, "feedback": "It is not a `_meta` key, and nothing moves: the argument stays in `arguments` and the header is a mirror of it."}
+        {"key": "a", "text": "An HTTP header that goes with every POST and tells the server which region should answer.", "correct": false, "feedback": "`x-mcp-header` is never sent as a header. It stands in the tool's definition and only names the header that the client builds."},
+        {"key": "b", "text": "A note in the schema. Its value names the header `Mcp-Param-Region`, sent when `region` has a value.", "correct": true, "feedback": "Right. The value is the last part of `Mcp-Param-{Name}`, and the client sends that header only when the argument has a value."},
+        {"key": "c", "text": "A header in each response that tells the client which regional copy of the server has answered.", "correct": false, "feedback": "Nothing here flows from the server to the client. The header that results is part of the request and repeats an argument."},
+        {"key": "d", "text": "A reserved key in `_meta` that moves `region` out of `arguments` and into a header of the request.", "correct": false, "feedback": "It is not a `_meta` key, and nothing moves. The argument stays in `arguments`, and the header is a copy of it."}
       ],
-      "explanation": "Section 5 states it precisely: `x-mcp-header` is not an HTTP header but a JSON Schema annotation on a property of `inputSchema`. Its value names the header `Mcp-Param-{Name}`, which mirrors the argument and must agree with the body.",
-      "hints": ["Look at where the string appears: in a header block, or inside a tool definition?"]
+      "explanation": "`x-mcp-header` looks like the name of a header and is a note on a property of the `inputSchema`. Its value names the real header, `Mcp-Param-{Name}`, which repeats the argument and must agree with the body (Section 5).",
+      "hints": ["Look at where the entry stands: in a list of headers, or in the definition of a tool?"]
     },
     {
       "id": "mcp-004-q05",
@@ -102,17 +102,17 @@
       "est_minutes": 3,
       "tags": ["era-probe", "versioning"],
       "status": "reviewed",
-      "updated": "2026-10-08",
-      "prompt": "A client probes an unfamiliar stdio server by sending `server/discover` first, naming a revision the server does not implement. It receives a JSON-RPC error with code `-32022` and `data.supported` equal to `[\"2026-07-28\"]`. What should the client do next?",
+      "updated": "2026-12-23",
+      "prompt": "A client wants to know what an unfamiliar stdio server speaks. It sends `server/discover` first and names a revision that the server does not have. The answer is a JSON-RPC error with the code `-32022`, and `data.supported` is `[\"2026-07-28\"]`. What should the client do next?",
       "select": "single",
       "options": [
-        {"key": "a", "text": "Treat the server as legacy and fall back to `initialize`, because the reply was an error rather than a `DiscoverResult`.", "correct": false, "feedback": "A recognizable modern error proves the server is modern, and the probe forbids falling back in that case. Only a reply that is not a recognizable modern error, a timeout included, sends the client to `initialize`."},
-        {"key": "b", "text": "Retry with revision 2026-07-28, taken from `data.supported`, and keep treating the server as modern.", "correct": true, "feedback": "This is the second outcome of the stdio probe: a modern error means a modern server, so the client picks a revision from `data.supported` and does not fall back."},
-        {"key": "c", "text": "Close the pipe, because a server that rejects the requested revision cannot be used by this client at all.", "correct": false, "feedback": "The error lists exactly what the server supports so that the client can choose a mutually supported revision and retry."},
-        {"key": "d", "text": "Send the identical request again until it succeeds, since `-32022` signals a transient condition on the server.", "correct": false, "feedback": "Nothing about `-32022` is transient: the server does not implement the requested revision, and the same request will fail the same way."}
+        {"key": "a", "text": "Treat the server as legacy and send `initialize`, because the answer was an error and not a `DiscoverResult`.", "correct": false, "feedback": "Only a modern server sends this error, and then the client must not fall back. It sends `initialize` after an answer that is not a recognised modern error, or after no answer at all."},
+        {"key": "b", "text": "Try again with revision 2026-07-28 from `data.supported`, and go on treating the server as modern.", "correct": true, "feedback": "Right. This is the second of the three outcomes. A modern error means a modern server, so the client picks a revision from the list."},
+        {"key": "c", "text": "Close the pipe, because a server that refuses the client's revision is of no use to this client.", "correct": false, "feedback": "The error lists what the server supports, so that the client can choose a revision that both know and try again."},
+        {"key": "d", "text": "Send the same request again until it succeeds, because `-32022` stands for a passing problem.", "correct": false, "feedback": "Nothing will pass. The server does not have this revision, and the same request will fail in the same way."}
       ],
-      "explanation": "Section 7's stdio probe has three outcomes: a `DiscoverResult` (modern), a recognizable modern JSON-RPC error (modern: retry with a revision from `data.supported` and do not fall back), and anything else including a timeout (legacy: fall back to `initialize`). `-32022` with `data.supported` is the second case.",
-      "hints": ["Ask what a structured `-32022` error proves about the server that sent it.", "The probe distinguishes a recognizable modern error from anything else."]
+      "explanation": "The probe on stdio has three outcomes (Section 7). A `DiscoverResult` means modern. A recognised modern error means modern too: try again with a revision from `data.supported`, and do not fall back. Anything else, or no answer in time, means legacy. A `-32022` with a list is the second case.",
+      "hints": ["What does a `-32022` tell you about the server that sent it?", "The probe separates the errors of modern servers from everything else."]
     },
     {
       "id": "mcp-004-q06",
@@ -124,17 +124,17 @@
       "est_minutes": 4,
       "tags": ["headers", "x-mcp-header"],
       "status": "reviewed",
-      "updated": "2026-10-08",
-      "prompt": "A client on Streamable HTTP calls the specification's `execute_sql` tool, whose `region` property carries `\"x-mcp-header\": \"Region\"`. Not counting `Content-Type`, how many request headers does the transport require on the POST (a) when `region` is `\"us-west1\"`, and (b) for a variant of the tool in which `region` is optional and the call leaves it out of `arguments`?",
+      "updated": "2026-12-23",
+      "prompt": "A client on Streamable HTTP calls a tool named `run_report`. In its schema, the optional property `office` has the entry `\"x-mcp-header\": \"Office\"`. Not counting `Host` and `Content-Type`, how many of the headers that Section 5 describes must the POST carry (a) when `office` is `\"oslo\"`, and (b) when the call leaves `office` out of `arguments`?",
       "answer": {
         "parts": [
-          {"label": "(a) region is us-west1", "value": 5, "tolerance": 0, "unit": "headers"},
-          {"label": "(b) region left out", "value": 4, "tolerance": 0, "unit": "headers"}
+          {"label": "(a) office is oslo", "value": 5, "tolerance": 0, "unit": "headers"},
+          {"label": "(b) office left out", "value": 4, "tolerance": 0, "unit": "headers"}
         ]
       },
-      "precision_note": "Accept, MCP-Protocol-Version, Mcp-Method and Mcp-Name are required on every tools/call; Mcp-Param-Region is added only when the argument has a value (the presence rule of section 5).",
-      "explanation": "Section 5 requires `Accept`, `MCP-Protocol-Version` and `Mcp-Method` on every POST and `Mcp-Name` on a `tools/call`. The annotation adds `Mcp-Param-Region` when `region` has a value, giving 5, and the client must omit it when the parameter is absent from `arguments`, giving 4.",
-      "hints": ["List the headers every POST needs, then the one a `tools/call` adds.", "The `Mcp-Param-{Name}` header exists only while its argument has a value."]
+      "precision_note": "Accept, MCP-Protocol-Version, Mcp-Method and Mcp-Name are required on every tools/call. Mcp-Param-Office is added only when the argument has a value (Section 5).",
+      "explanation": "Every POST needs `Accept` and `MCP-Protocol-Version`, every request needs `Mcp-Method`, and a `tools/call` also needs `Mcp-Name`. That makes 4. When `office` has a value, the client adds `Mcp-Param-Office`, which makes 5. When the argument is missing, the client must leave that header out (Section 5).",
+      "hints": ["List the headers that every request needs, and then the one that a `tools/call` adds.", "An `Mcp-Param-{Name}` header exists only while its argument has a value."]
     },
     {
       "id": "mcp-004-q07",
@@ -146,12 +146,12 @@
       "est_minutes": 5,
       "tags": ["base64-sentinel", "headers"],
       "status": "reviewed",
-      "updated": "2026-10-08",
-      "prompt": "A string argument mirrored into an `Mcp-Param-{Name}` header has the value `crème brûlée` (twelve characters). How many characters long is the header value the client must send?",
+      "updated": "2026-12-23",
+      "prompt": "A string argument is copied into an `Mcp-Param-{Name}` header. Its value is `crème brûlée`, which has twelve characters. How many characters long is the header value that the client must send?",
       "answer": {"value": 31, "tolerance": 0, "unit": "characters"},
       "precision_note": "The value is non-ASCII, so it is sent as =?base64?...?=: 9 + 4 * ceil(15 / 3) + 2 = 31 for its 15 UTF-8 bytes, giving =?base64?Y3LDqG1lIGJyw7tsw6ll?=; the SDK's encoder returns the same string. Counting 12 characters instead of 15 bytes gives 27.",
-      "explanation": "Section 5's sentinel rule applies because the value contains non-ASCII characters. Base64 encodes the UTF-8 bytes, not the characters: the three accented letters take two bytes each, so 15 bytes become 20 Base64 characters, and the markers `=?base64?` and `?=` add 11, for 31.",
-      "hints": ["Decide first whether the value may be sent as plain ASCII.", "Base64 works on the UTF-8 bytes: each of the three accented letters is two bytes, and every 3 bytes become 4 characters.", "Add the 9 characters of the opening marker and the 2 of the closing one."]
+      "explanation": "The value has characters outside ASCII, so it must be sent in the Base64 form of Section 5. Base64 works on the UTF-8 bytes and not on the characters. The three accented letters take two bytes each, so there are 15 bytes, which become 20 Base64 characters. The markers `=?base64?` and `?=` add 11, which makes 31.",
+      "hints": ["Decide first whether the value may be sent as it is.", "Base64 works on the UTF-8 bytes. Each of the three accented letters takes two bytes, and every 3 bytes become 4 characters.", "Add the 9 characters of the first marker and the 2 of the last one."]
     },
     {
       "id": "mcp-004-q08",
@@ -163,13 +163,13 @@
       "est_minutes": 4,
       "tags": ["sse", "progress"],
       "status": "reviewed",
-      "updated": "2026-10-08",
-      "prompt": "`progress_stream.py` calls `slow_count` with `{\"n\": 3}` and the reply is an event stream of 4 events. If the demonstration's `arguments` are changed to `{\"n\": 5}` and the script is run again, how many events will the stream carry?",
+      "updated": "2026-12-23",
+      "prompt": "In `progress_stream.py`, the tool `slow_count` is called with `{\"n\": 3}`, and the answer is a stream of 4 events. How many events would the stream have if the call asked for `{\"n\": 5}`?",
       "stimulus": {"kind": "code", "language": "python", "path": "snippets/progress_stream.py", "caption": "The tool reports progress once per step, then returns."},
       "answer": {"value": 6, "tolerance": 0, "unit": "events"},
       "precision_note": "One notifications/progress event per step plus the final response; a copy of progress_stream.py with n = 5 printed '6 events; SSE id: fields 0'.",
-      "explanation": "Section 4's capture shows one `notifications/progress` event for each step, each naming the request's `progressToken`, followed by one event carrying the final response with the request's `id`, which ends the stream. Five steps give five notifications and one response.",
-      "hints": ["Count the progress events in the captured stream separately from the last event.", "The final response is its own event and ends the stream."]
+      "explanation": "The tool sends one `notifications/progress` for each step, and each of them is an event. One more event carries the final response, which ends the stream. Five steps give five notifications and one response, so 6 events (Section 4).",
+      "hints": ["In the stream of Section 4, count the progress events and the last event separately.", "The final response is an event of its own."]
     },
     {
       "id": "mcp-004-q09",
@@ -181,14 +181,14 @@
       "est_minutes": 1,
       "tags": ["stdio", "logging"],
       "status": "reviewed",
-      "updated": "2026-10-08",
-      "prompt": "Under the stdio transport, a server wants to write diagnostic log lines. Name the one standard stream it may use for them.",
+      "updated": "2026-12-23",
+      "prompt": "A server on the stdio transport wants to write log lines for its developer. Name the one standard stream that it may use for them.",
       "answer": {
         "model": "Standard error (stderr).",
         "accept": ["^(?!.*\\b(maybe|perhaps|probably|possibly)\\b)(?!.*\\b(not|never|no)\\s+(to\\s+|on\\s+|the\\s+)?(stderr|std\\s*err|standard\\s+error)\\b)(?!.*\\b(stdout|std\\s*out|stdin|std\\s*in|standard\\s+(output|input))\\s*(,|/|\\band\\b|\\bor\\b|&)\\s*(the\\s+)?(stderr|std\\s*err|standard\\s+error)\\b)(?!.*\\b(stderr|std\\s*err|standard\\s+error)\\s*(/|\\band\\b|\\bor\\b|&)\\s*(the\\s+)?(stdout|std\\s*out|stdin|std\\s*in|standard\\s+(output|input))\\b).*\\b(stderr|std\\s*err|standard\\s+error)\\b"]
       },
-      "explanation": "The stdio rules of section 2 let the server write UTF-8 strings to standard error for any logging purpose, while standard output must carry nothing but valid MCP messages. A client may capture, forward or ignore standard error and should not read output there as a failure.",
-      "hints": ["Standard output is the protocol channel, and standard input carries requests in."]
+      "explanation": "The server may write text to standard error for any logging purpose, while standard output may carry nothing but valid MCP messages (Section 2). The client may capture, forward, or ignore standard error, and it should not take text there for a failure.",
+      "hints": ["Standard output carries the protocol, and standard input brings the requests in."]
     },
     {
       "id": "mcp-004-q10",
@@ -200,14 +200,14 @@
       "est_minutes": 2,
       "tags": ["mcp-name", "headers"],
       "status": "reviewed",
-      "updated": "2026-10-08",
-      "prompt": "A client sends `resources/read` for the resource `file:///projects/myapp/config.json` over Streamable HTTP. What exact value must its `Mcp-Name` header carry?",
+      "updated": "2026-12-23",
+      "prompt": "A client sends `resources/read` for the resource `file:///projects/myapp/config.json` over Streamable HTTP. Which exact value must its `Mcp-Name` header have?",
       "answer": {
         "model": "file:///projects/myapp/config.json, the value of params.uri, sent as is because it is plain ASCII.",
         "accept": ["^(?![\\s\\S]*\\b(maybe|perhaps|probably|possibly)\\b)(?![\\s\\S]*=\\?base64\\?)(?![\\s\\S]*\\bnot\\s+(the\\s+)?file:)(?!(?![\\s\\S]*(\\b(no|without)\\s+(any\\s+)?(base64|encoding|sentinel)|\\bnot\\s+(be\\s+)?(base64[\\s-]*)?encoded|\\bneeds?\\s+no\\b|\\b(does\\s+not|doesn't|do\\s+not|don't)\\s+need\\s+(to\\s+be\\s+)?(any\\s+)?(base64|encoding|encoded|the\\s+sentinel)|\\bunencoded\\b|\\bno\\s+need\\s+to\\s+encode))[\\s\\S]*\\b(base64|encod\\w*|sentinel|wrap\\w*)\\b)[\\s\\S]*file:///projects/myapp/config\\.json"]
       },
-      "explanation": "Section 5's table maps `Mcp-Name` to `params.name` for `tools/call` and `prompts/get` and to `params.uri` for `resources/read`. The URI is printable ASCII with no surrounding whitespace and does not look like the sentinel, so it is sent unencoded.",
-      "hints": ["`resources/read` carries no `name`; ask which parameter identifies the resource.", "Check whether the value needs the Base64 sentinel."]
+      "explanation": "For `resources/read`, `Mcp-Name` is copied from `params.uri`. For `tools/call` and `prompts/get` it is `params.name`. This address is plain ASCII, has no spaces at the ends, and does not look like the Base64 markers, so it is sent as it is (Section 5).",
+      "hints": ["`resources/read` has no `name`. Which parameter says which resource is meant?", "Check whether the value needs the Base64 form."]
     },
     {
       "id": "mcp-004-q11",
@@ -219,14 +219,14 @@
       "est_minutes": 2,
       "tags": ["era-probe", "versioning"],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "A server answers `server/discover` with a `DiscoverResult`, and it also answers a legacy `initialize` request naming revision 2025-06-18 under that revision. Which of the specification's era terms describes this server?",
+      "updated": "2026-12-23",
+      "prompt": "A server answers `server/discover` with a `DiscoverResult`. It also answers an old `initialize` request for revision 2025-11-25, and opens a session for it. Which of the specification's terms for eras describes this server?",
       "answer": {
         "model": "Dual-era.",
         "accept": ["^(?!.*\\b(maybe|perhaps|probably|possibly)\\b)(?!.*\\b(not|never|isn't)\\s+(a\\s+|an\\s+)?dual)(?!.*\\b(modern|legacy)\\s*(,|/|\\bor\\b)\\s*(a\\s+)?dual)(?!.*\\bdual[\\s-]*era\\s*(/|\\bor\\b)\\s*(modern|legacy)).*\\bdual[\\s-]*era\\b"]
       },
-      "explanation": "Section 7 defines modern implementations (per-request metadata, 2026-07-28 and later), legacy ones (a session set up by `initialize`, 2025-11-25 and earlier), and dual-era ones that support both. The `mcp==2.3.0` server of the post behaves exactly this way, which is why era is cached per server rather than inferred from one reply.",
-      "hints": ["The server passes the modern probe and also accepts the legacy handshake."]
+      "explanation": "A modern implementation sends its metadata with every request (2026-07-28 and later). A legacy one opens a session with `initialize` (2025-11-25 and earlier). A dual-era one supports both, and so does the server of this post on `mcp==2.3.0` (Section 7).",
+      "hints": ["The server passes the modern probe, and it accepts the old handshake as well."]
     },
     {
       "id": "mcp-004-q12",
@@ -238,20 +238,20 @@
       "est_minutes": 15,
       "tags": ["choosing-a-transport", "deployment", "load-balancing"],
       "status": "reviewed",
-      "updated": "2026-10-08",
-      "prompt": "The server of post 05 runs on each developer's laptop under a desktop host. The team now also wants one shared instance, served by three replicas behind a round-robin load balancer as post 21 deploys it. Decide which transport each deployment should use and why, explain why the shared deployment needs no sticky sessions, and name two transport-level settings the shared deployment must get right that the laptop deployment never needed.",
+      "updated": "2026-12-23",
+      "prompt": "Every developer runs the server of post 05 on their own laptop, under a desktop host. Now the team also wants one shared instance: three replicas behind a round-robin load balancer, as in post 21. Decide which transport each of the two deployments should use, and say why. Explain why the shared one needs no sticky sessions. Then name two settings of the transport that the shared deployment has to get right and that the laptops never needed.",
       "connects": ["mcp-005", "mcp-021"],
       "kind": "design",
-      "solution": "**Laptops: stdio.** The person at the machine is the one allowed to run the process, the desktop host spawns it, and it needs local privileges and no network exposure. **Shared instance: Streamable HTTP.** A service account runs it once for everybody, many clients reach it, and it must scale horizontally, which a spawned process cannot. The tools do not change: the same file runs either way, and `code/05-first-server/` switches with `--http` between `mcp.run(\"streamable-http\", ...)` and a bare `mcp.run()`.\n\n**No sticky sessions.** There is no `Mcp-Session-Id` to pin on (removed by SEP-2567), no `initialize` whose outcome a later request depends on (SEP-2575), and no in-flight state between the rounds of an MRTR exchange, because every retry re-sends everything (SEP-2322). Every POST carries its own revision and capabilities, and `Mcp-Method` and `Mcp-Name` (SEP-2243) let the balancer route without parsing the body. Any replica can answer any request.\n\n**Settings the shared deployment must get right** (any two): the bind address and the `Host` check, since behind a proxy that forwards a public hostname this SDK answers `421` until `transport_security=` names the host, and bound to anything other than loopback it switches the checks off; `Origin` validation, a must on HTTP that stdio never needed; authentication with credentials in the `Authorization` header, never in a query string; proxy buffering of event streams, which `X-Accel-Buffering: no` and the SSE keep-alive comments address; and a client `Accept` header that lists both reply types.",
+      "solution": "**Laptops: stdio.** The person at the machine is the one who may run the process. The desktop host starts it, and it needs local rights and no network.\n\n**Shared instance: Streamable HTTP.** One service runs for everybody, many clients reach it, and it has to run as several replicas. A process that a host starts for itself cannot do that. The tools do not change. The project of post 05 switches with `--http` between `mcp.run(\"streamable-http\", ...)` and a bare `mcp.run()`.\n\n**No sticky sessions.** There is no `Mcp-Session-Id` that could tie a client to a replica (removed by SEP-2567). There is no `initialize` on which a later request depends (removed by SEP-2575). No call waits half-finished for an answer from the user, because the retry sends everything again (SEP-2322). Every POST brings its own revision and capabilities, and the balancer can sort by `Mcp-Method` and `Mcp-Name` without reading the body (SEP-2243). So any replica can answer any request. If the server asks the user questions, the replicas need one shared key for the sealed state.\n\n**Settings for the shared deployment** (any two):\n\n- the address to bind to and the check of `Host`. Behind a proxy that forwards a public name, this SDK answers `421` until `transport_security=` names the host. Bound to anything but loopback without that setting, it switches the checks off;\n- the check of `Origin`, which is a must on HTTP;\n- authentication, with credentials in the `Authorization` header and never in the address;\n- a proxy that does not hold back event streams, which is what `X-Accel-Buffering: no` and the comment lines are for.",
       "rubric": [
-        {"criterion": "Chooses stdio for the laptops and Streamable HTTP for the shared instance, justified by who runs the process and how it scales.", "points": 3},
-        {"criterion": "Explains the absence of sticky sessions through the removed session id, the removed handshake, and MRTR, with the routing headers as the fourth piece.", "points": 3},
-        {"criterion": "Names two correct transport-level settings specific to the HTTP deployment, such as the Host or Origin checks, authentication, or proxy buffering.", "points": 2},
-        {"criterion": "States that the tools themselves do not change between the two deployments; only the run() call does.", "points": 2}
+        {"criterion": "Chooses stdio for the laptops and Streamable HTTP for the shared instance, and gives as the reason who runs the process and how many must reach it.", "points": 3},
+        {"criterion": "Explains why no sticky sessions are needed: no session id, no handshake, and no half-finished calls, with the routing headers as the fourth piece.", "points": 3},
+        {"criterion": "Names two correct settings that only the HTTP deployment needs, such as the check of Host or Origin, authentication, or a proxy that does not hold streams back.", "points": 2},
+        {"criterion": "Says that the tools stay the same in both deployments and only the call of run() differs.", "points": 2}
       ],
       "answer_length": "half a page",
-      "explanation": "Section 9 settles the choice by asking who is allowed to run the process, section 6 explains why any replica can answer any request, and sections 8 and 11 name the settings that exist only on HTTP. Post 05's project and post 21's deployment are the two ends this question connects.",
-      "hints": ["Start from the question of section 9: who is allowed to run this process?", "For the load balancer, list what a replica would need to remember about a client, and check whether any of it still exists.", "Sections 8 and 11 show what goes wrong on HTTP that cannot go wrong on a pipe."]
+      "explanation": "Section 9 settles the choice with the question who is allowed to run the process. Section 6 explains why any replica can answer any request. Section 8 names the settings that exist only on HTTP.",
+      "hints": ["Start with the question of Section 9: who is allowed to run this process?", "For the load balancer, list what a replica would have to remember about a client. Does any of it still exist?", "Section 8 shows what can go wrong on HTTP and not on a pipe."]
     },
     {
       "id": "mcp-004-q13",
@@ -259,44 +259,23 @@
       "track": "edge",
       "difficulty": 4,
       "outcomes": ["o4", "o2"],
-      "section": "11",
+      "section": "7",
       "est_minutes": 12,
       "tags": ["era-probe", "header-mismatch", "sdk-divergence"],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "A hand-written client sends a `tools/list` POST whose body `_meta` names revision 2026-07-28, while its `MCP-Protocol-Version` header still says 2025-06-18 from an older configuration. The `mcp==2.3.0` server answers `400` with JSON-RPC `-32600` and the message \"Bad Request: Missing session ID\". Explain what happened inside the server, what a server following the specification would have answered instead, why the client should not conclude from this reply that the server is legacy, and how the client should be fixed.",
+      "updated": "2026-12-23",
+      "prompt": "A hand-written client sends a `tools/call`. The `_meta` in its body names revision 2026-07-28, but its `MCP-Protocol-Version` header still says 2025-11-25, from an old configuration. The server, on `mcp==2.3.0`, answers `400` with the JSON-RPC code `-32600` and the message \"Bad Request: Missing session ID\". Explain what happened inside the server, what a server that follows the specification would have answered, why the client should not conclude that this server is legacy, and how to repair the client.",
       "kind": "explain",
-      "solution": "**What happened.** This SDK decides which era's code handles a request from the `MCP-Protocol-Version` header alone. The header named 2025-06-18, a legacy revision, so the request went to the legacy path, which expects a session established by `initialize` and refused a request without one.\n\n**What the specification prescribes.** The header must equal `io.modelcontextprotocol/protocolVersion` in the body's `_meta`; when they disagree the server must reject the request with `400 Bad Request` and `HeaderMismatch`, code `-32020`. The SDK's answer is a divergence from that rule, and a comment in its source describes header-only routing as the arrangement for now.\n\n**Why it says nothing about era.** The request contradicted itself, so it was not a valid probe. Era is a property of the server, determined by a consistent modern request: on stdio by `server/discover` first, on HTTP by a modern request whose body is read on `400`. Sent consistently, this server answers `server/discover` with a `DiscoverResult`, and it also accepts a legacy `initialize`, so it is dual-era, not legacy. A client that cached \"legacy\" here would downgrade a modern server.\n\n**The fix.** Derive every header from the finished body, as `headers_for` does, so the header and `_meta` cannot drift.",
+      "solution": "**What happened.** This SDK looks at the `MCP-Protocol-Version` header alone to decide which era a request belongs to. The header named a legacy revision, so the request took the legacy path. That path expects a session opened by `initialize`, and it refused a request without one.\n\n**What the specification asks for.** The header must equal `io.modelcontextprotocol/protocolVersion` in the body's `_meta`. If they differ, the server must refuse the request with `400 Bad Request` and `HeaderMismatch`, code `-32020`. The SDK departs from that rule here, and a comment in its source says that it works this way for now.\n\n**Why it says nothing about the era.** The request contradicted itself, so it was not a valid probe. The era belongs to the server, and you find it with a request whose header and body agree. Asked that way, this server answers `server/discover` with a `DiscoverResult`. It also accepts an old `initialize`, so it is dual-era. A client that remembered \"legacy\" here would use the old protocol with a server that speaks the new one.\n\n**The repair.** Derive every header from the finished body, as `headers_for` does, so that the two cannot drift apart.",
       "rubric": [
-        {"criterion": "Identifies header-only era routing as the reason the request reached the legacy, session-expecting path.", "points": 3},
-        {"criterion": "States the specification's answer: 400 with HeaderMismatch, -32020, because the header must match the body's _meta.", "points": 3},
-        {"criterion": "Explains that a self-contradictory request is not a valid era probe, and that this server is modern or dual-era when probed consistently.", "points": 2},
-        {"criterion": "Proposes deriving the headers from the body as the fix.", "points": 2}
+        {"criterion": "Explains that the SDK chooses the era by the header alone, so that the request reached the legacy path, which expects a session.", "points": 3},
+        {"criterion": "Gives the specification's answer: 400 with HeaderMismatch, -32020, because the header must match the body's _meta.", "points": 3},
+        {"criterion": "Explains that a request that contradicts itself is not a valid probe, and that this server turns out to be modern or dual-era when it is asked consistently.", "points": 2},
+        {"criterion": "Proposes to derive the headers from the body.", "points": 2}
       ],
       "answer_length": "one or two paragraphs",
-      "explanation": "Section 11 shows this exact reply and attributes it to the SDK's header-only routing; section 5 states that a disagreement between `MCP-Protocol-Version` and `_meta` must be rejected with `-32020`; section 7 defines era as a property of the server, found by a consistent probe.",
-      "hints": ["Ask which of the two revision values this server looked at first.", "Compare the reply with the status-code table's row for a header that disagrees with the body.", "Would a correctly formed `server/discover` to the same server reveal a different era?"]
-    },
-    {
-      "id": "mcp-004-q14",
-      "type": "code",
-      "track": "run",
-      "difficulty": 3,
-      "outcomes": ["o2"],
-      "section": "5",
-      "est_minutes": 15,
-      "tags": ["headers", "base64-sentinel", "streamable-http"],
-      "status": "reviewed",
-      "updated": "2026-10-08",
-      "prompt": "Complete `headers_for(body)` so that it returns every header a revision 2026-07-28 Streamable HTTP POST of the given JSON-RPC request needs: `Content-Type`, an `Accept` that lists both reply types, `MCP-Protocol-Version` taken from the body's `_meta`, `Mcp-Method`, and, only for the methods that carry a name, an `Mcp-Name` passed through the provided `encode`. The tests compare header names case-insensitively.",
-      "kind": "implement",
-      "language": "python",
-      "starter": "import base64\nimport re\n\n\ndef encode(value: str) -> str:\n    \"\"\"Return value unchanged if it is safe as plain ASCII, else the Base64 sentinel form.\"\"\"\n    safe = all(0x21 <= ord(c) <= 0x7E or c == \" \" for c in value) and value == value.strip()\n    if safe and not re.fullmatch(r\"=\\?base64\\?.*\\?=\", value):\n        return value\n    return \"=?base64?\" + base64.b64encode(value.encode(\"utf-8\")).decode(\"ascii\") + \"?=\"\n\n\ndef headers_for(body: dict) -> dict:\n    \"\"\"Return every header a revision 2026-07-28 POST of this JSON-RPC request body needs.\"\"\"\n    raise NotImplementedError\n",
-      "solution": "import base64\nimport re\n\n\ndef encode(value: str) -> str:\n    \"\"\"Return value unchanged if it is safe as plain ASCII, else the Base64 sentinel form.\"\"\"\n    safe = all(0x21 <= ord(c) <= 0x7E or c == \" \" for c in value) and value == value.strip()\n    if safe and not re.fullmatch(r\"=\\?base64\\?.*\\?=\", value):\n        return value\n    return \"=?base64?\" + base64.b64encode(value.encode(\"utf-8\")).decode(\"ascii\") + \"?=\"\n\n\nNAME_FIELD = {\"tools/call\": \"name\", \"prompts/get\": \"name\", \"resources/read\": \"uri\"}\n\n\ndef headers_for(body: dict) -> dict:\n    \"\"\"Return every header a revision 2026-07-28 POST of this JSON-RPC request body needs.\"\"\"\n    headers = {\n        \"Content-Type\": \"application/json\",\n        \"Accept\": \"application/json, text/event-stream\",\n        \"MCP-Protocol-Version\": body[\"params\"][\"_meta\"][\"io.modelcontextprotocol/protocolVersion\"],\n        \"Mcp-Method\": body[\"method\"],\n    }\n    field = NAME_FIELD.get(body[\"method\"])\n    if field is not None:\n        headers[\"Mcp-Name\"] = encode(body[\"params\"][field])\n    return headers\n",
-      "tests": "def _body(method, params, revision=\"2026-07-28\"):\n    params = dict(params)\n    params[\"_meta\"] = {\n        \"io.modelcontextprotocol/protocolVersion\": revision,\n        \"io.modelcontextprotocol/clientInfo\": {\"name\": \"test\", \"version\": \"1.0.0\"},\n        \"io.modelcontextprotocol/clientCapabilities\": {},\n    }\n    return {\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": method, \"params\": params}\n\n\ndef _lower(headers):\n    return {key.lower(): value for key, value in headers.items()}\n\n\nh = _lower(headers_for(_body(\"tools/call\", {\"name\": \"whoami\", \"arguments\": {}})))\nassert h[\"mcp-method\"] == \"tools/call\", h\nassert h[\"content-type\"] == \"application/json\", h\nassert h[\"mcp-name\"] == \"whoami\", h\nassert h[\"mcp-protocol-version\"] == \"2026-07-28\", h\naccepted = [part.strip() for part in h[\"accept\"].split(\",\")]\nassert \"application/json\" in accepted and \"text/event-stream\" in accepted, h\n\nh = _lower(headers_for(_body(\"resources/read\", {\"uri\": \"file:///projects/myapp/config.json\"})))\nassert h[\"mcp-name\"] == \"file:///projects/myapp/config.json\", h\n\nh = _lower(headers_for(_body(\"prompts/get\", {\"name\": \"résumé\"})))\nassert h[\"mcp-name\"] == \"=?base64?csOpc3Vtw6k=?=\", h\n\nh = _lower(headers_for(_body(\"tools/list\", {})))\nassert \"mcp-name\" not in h, h\nassert h[\"mcp-method\"] == \"tools/list\", h\n\nh = _lower(headers_for(_body(\"server/discover\", {}, revision=\"2025-11-25\")))\nassert h[\"mcp-protocol-version\"] == \"2025-11-25\", h\nprint(\"all header tests passed\")\n",
-      "expected_output": "all header tests passed",
-      "explanation": "Section 5 derives every header from the finished body: `MCP-Protocol-Version` from `_meta`, `Mcp-Method` from `method`, and `Mcp-Name` from `params.name` for `tools/call` and `prompts/get` or `params.uri` for `resources/read`, Base64-wrapped when the value is not safe ASCII. Methods without a name get no `Mcp-Name` at all.",
-      "hints": ["Three methods carry a name, and one of them keeps it under a different key.", "Read the revision from the body rather than writing the string in, so the header can never disagree with `_meta`.", "A non-ASCII name must go through `encode`, and a method with no name gets no `Mcp-Name` key at all."]
+      "explanation": "Section 7 shows this kind of answer and explains that the SDK chooses the era by the header alone. Section 5 says that a mismatch between `MCP-Protocol-Version` and `_meta` must be refused with `-32020`. Section 7 also says that the era belongs to the server and not to one request.",
+      "hints": ["Which of the two revisions did this server look at first?", "Compare the answer with the row for a header that disagrees with the body, in the table of Section 4.", "What would the same server answer to a correct `server/discover`?"]
     },
     {
       "id": "mcp-004-q15",
@@ -308,18 +287,18 @@
       "est_minutes": 3,
       "tags": ["stdout-rule", "cheap-check"],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "Put the steps of the cheap stdout check in order so that the check also catches stray text that output buffering holds until the server exits.",
+      "updated": "2026-12-23",
+      "prompt": "Put the steps of the cheap stdout check into order, so that it also catches text that Python holds back in its buffer until the server exits.",
       "items": [
-        {"key": "a", "text": "Start the server with the exact command the host's configuration names, adding no interpreter flags."},
-        {"key": "b", "text": "Write one JSON-RPC request line to the server's standard input."},
-        {"key": "c", "text": "Read standard output until the response to that request arrives."},
-        {"key": "d", "text": "Close the server's standard input, so that it exits."},
-        {"key": "e", "text": "Read the rest of standard output until end of file and try to parse every line as JSON."}
+        {"key": "a", "text": "Start the server with the exact command from the host's configuration, without extra interpreter flags."},
+        {"key": "b", "text": "Call each tool once, with one JSON-RPC request per line on the server's standard input."},
+        {"key": "c", "text": "Read standard output until the responses to all the calls have arrived."},
+        {"key": "d", "text": "Close the server's standard input, so that the server exits."},
+        {"key": "e", "text": "Read the rest of standard output until end of file, and try to parse every line as JSON."}
       ],
       "answer": ["a", "b", "c", "d", "e"],
-      "explanation": "Section 3 runs this check twice. The server must start the way the host starts it: under `python -u` the buffered `print()` of `stdout_trap.py` is written while the SDK diverts standard output, and the check passes a broken server. The request must be written before its response can be read, and standard input must stay open until the response arrives, because a server that sees end of file exits without finishing work in flight. The buffered stray line arrives only as the server exits, so the last step reads to end of file.",
-      "hints": ["Some steps are only possible once another has happened.", "Ask when the buffered stray line actually reaches the pipe."]
+      "explanation": "The server has to start as the host starts it. Under `python -u` the `print()` is written while the SDK redirects standard output, and the check passes a broken server. The calls come before their responses, and standard input stays open until all of them have arrived, because a server that sees end of file may exit before it has finished. The text from the buffer arrives only as the server exits, so the last step reads to end of file (Section 3).",
+      "hints": ["Some steps are possible only after another one.", "When does the text from the buffer really reach the pipe?"]
     },
     {
       "id": "mcp-004-q16",
@@ -331,13 +310,13 @@
       "est_minutes": 4,
       "tags": ["status-codes", "streamable-http"],
       "status": "reviewed",
-      "updated": "2026-10-08",
-      "prompt": "Match each situation on the Streamable HTTP transport to the response the specification's status table prescribes for it. Two responses are left over.",
+      "updated": "2026-12-23",
+      "prompt": "Match each situation on Streamable HTTP with the answer that the specification gives for it. Two answers are left over.",
       "left": [
-        {"key": "a", "text": "A request names a method the server does not implement."},
+        {"key": "a", "text": "A request names a method that the server does not have."},
         {"key": "b", "text": "A `GET` reaches the MCP endpoint."},
-        {"key": "c", "text": "A request arrives carrying an invalid `Origin` header."},
-        {"key": "d", "text": "Header and body both name revision 1900-01-01, which the server does not implement."},
+        {"key": "c", "text": "A request arrives with an invalid `Origin` header."},
+        {"key": "d", "text": "Header and body both name revision 1900-01-01, which the server does not have."},
         {"key": "e", "text": "The `Mcp-Name` header disagrees with `params.name` in the body."},
         {"key": "f", "text": "The server accepts a notification."}
       ],
@@ -348,12 +327,12 @@
         {"key": "d", "text": "`403 Forbidden`"},
         {"key": "e", "text": "`421 Misdirected Request`"},
         {"key": "f", "text": "`400 Bad Request` with JSON-RPC `-32022`"},
-        {"key": "g", "text": "`405 Method Not Allowed`, no body"},
+        {"key": "g", "text": "`405 Method Not Allowed`"},
         {"key": "h", "text": "`400 Bad Request` with JSON-RPC `-32602`"}
       ],
       "answer": {"a": "c", "b": "g", "c": "d", "d": "f", "e": "b", "f": "a"},
-      "explanation": "Section 4's table: an unknown method is `404` with `-32601`, `GET` or `DELETE` is `405`, an invalid `Origin` is `403`, an unimplemented revision is `400` with `-32022`, a header that disagrees with the body is `400` with `-32020`, and an accepted notification is `202`. The `421` is this SDK's answer to a foreign `Host`, and `-32602` is for a missing required `_meta` field.",
-      "hints": ["Separate the cases the server rejects before reading the body from those it rejects with a JSON-RPC error.", "Only one row of the table answers with `404`, and it says which method was unknown."]
+      "explanation": "From the table in Section 4: an unknown method is `404` with `-32601`, a `GET` or `DELETE` is `405`, and an invalid `Origin` is `403`. A revision that the server does not have is `400` with `-32022`, and a header that disagrees with the body is `400` with `-32020`. An accepted notification is `202`. Left over are `421`, which this SDK sends for a `Host` that it does not know, and `-32602`, which stands for a missing `_meta` field.",
+      "hints": ["Which of these answers carry a JSON-RPC error that says what is wrong with the request?", "Only one row of the table answers with `404`, and its body says that the method was not found."]
     },
     {
       "id": "mcp-004-q17",
@@ -365,17 +344,17 @@
       "est_minutes": 4,
       "tags": ["security", "dns-rebinding", "bind-address"],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "To reach a laptop's server from a virtual machine, a developer changes `host=\"127.0.0.1\"` to `host=\"0.0.0.0\"` in the `run()` call and passes no `transport_security`. With `mcp==2.3.0`, what changes besides the server becoming reachable from other machines?",
+      "updated": "2026-12-23",
+      "prompt": "A developer wants to reach the server on a laptop from a virtual machine. They change `host=\"127.0.0.1\"` to `host=\"0.0.0.0\"` in the call of `run()`, and pass no `transport_security`. With `mcp==2.3.0`, what changes besides the fact that other machines can now reach the server?",
       "select": "single",
       "options": [
-        {"key": "a", "text": "Nothing else changes, since the SDK goes on validating `Origin` on every request regardless of the address it is bound to.", "correct": false, "feedback": "The SDK arms its rebinding protection only for `127.0.0.1`, `localhost` and `::1`; bound to any other address with no `transport_security`, it checks neither `Host` nor `Origin`."},
-        {"key": "b", "text": "Every request is refused with `421 Misdirected Request` until `transport_security` names the new host.", "correct": false, "feedback": "A `421` is what the armed check returns to a loopback-bound server for a foreign `Host`. Binding to `0.0.0.0` with no settings disables the check instead of arming it."},
-        {"key": "c", "text": "The SDK stops checking `Host` and `Origin`, so the specification's `Origin` requirement falls to the developer.", "correct": true, "feedback": "Exposure grows and the protection that loopback switched on is gone, so validating `Origin`, which the specification requires, is now the developer's job."},
-        {"key": "d", "text": "The server refuses to start, because the specification forbids a local server from binding to every interface.", "correct": false, "feedback": "Binding to loopback is a should in the specification, not a must, and nothing in the SDK refuses to start on `0.0.0.0`."}
+        {"key": "a", "text": "Nothing else, because the SDK checks the `Origin` of every request whatever address it is bound to.", "correct": false, "feedback": "The SDK switches its protection on by itself only for `127.0.0.1`, `localhost`, and `::1`. With any other address and no `transport_security`, it checks neither `Host` nor `Origin`."},
+        {"key": "b", "text": "Every request is refused with `421 Misdirected Request` until `transport_security` names the new host.", "correct": false, "feedback": "A `421` comes from the active check, when a server on loopback meets a `Host` that it does not know. Binding to `0.0.0.0` without settings switches that check off."},
+        {"key": "c", "text": "The SDK stops checking `Host` and `Origin`, so the check that the specification requires is up to the developer.", "correct": true, "feedback": "Right. More machines can reach the server, and the protection that came with loopback is gone. The specification still requires a check of `Origin`, and now the developer has to provide it."},
+        {"key": "d", "text": "The server refuses to start, because the specification forbids a local server to listen on every interface.", "correct": false, "feedback": "To bind only to localhost is a should in the specification and not a must, and the SDK starts on `0.0.0.0` without complaint."}
       ],
-      "explanation": "Section 8 explains that this SDK turns on its DNS rebinding protection, which checks `Host` and `Origin`, only when bound to a loopback address, and that bound to anything else with no `transport_security=` the source switches those checks off entirely. The specification's `Origin` must then rests on the developer.",
-      "hints": ["Recall which bind addresses make the SDK turn its protection on.", "Compare this case with the `421` of section 11, where the server stayed on loopback."]
+      "explanation": "This SDK switches on its protection against DNS rebinding, the check of `Host` and `Origin`, only when it is bound to a loopback address. With any other address and no `transport_security=`, both checks are off (Section 8). The specification's must for `Origin` still holds, so the developer has to meet it.",
+      "hints": ["For which addresses does the SDK switch its protection on?", "Compare this with the `421` in Section 8, where the server was still on loopback."]
     },
     {
       "id": "mcp-004-q18",
@@ -387,17 +366,17 @@
       "est_minutes": 1,
       "tags": ["choosing-a-transport"],
       "status": "reviewed",
-      "updated": "2026-10-08",
+      "updated": "2026-12-23",
       "prompt": "Which of these deployments calls for the stdio transport?",
       "select": "single",
       "options": [
-        {"key": "a", "text": "A server that reads files in the user's home directory for a desktop host on that machine.", "correct": true, "feedback": "The person at the machine runs it, it needs local files, and the desktop host spawns it: every row of section 9 that points to stdio."},
-        {"key": "b", "text": "One shared server that a whole team reaches from a host running in a web browser.", "correct": false, "feedback": "A browser-based host cannot spawn a process, and one deployment serving a team listens: that is Streamable HTTP."},
-        {"key": "c", "text": "A server that has to scale horizontally behind a load balancer as demand grows.", "correct": false, "feedback": "Horizontal scaling means several listening replicas behind a balancer, which is the Streamable HTTP row of the table."},
-        {"key": "d", "text": "A server that needs OAuth 2.1, rate limiting and an audit trail enforced at the network edge.", "correct": false, "feedback": "An edge with authorization and rate limiting exists only for a listening server, so this is Streamable HTTP."}
+        {"key": "a", "text": "A server that reads files in the user's home directory, for a desktop host on the same machine.", "correct": true, "feedback": "Right. The person at the machine runs it, it needs local files, and the desktop host starts it."},
+        {"key": "b", "text": "One shared server that a whole team uses from a host that runs in a web browser.", "correct": false, "feedback": "A host in a browser cannot start a process on your machine, and a server for a team has to listen. That is Streamable HTTP."},
+        {"key": "c", "text": "A server that has to run as several replicas behind a load balancer as demand grows.", "correct": false, "feedback": "Replicas behind a balancer have to listen for requests, so this is Streamable HTTP."},
+        {"key": "d", "text": "A server that needs OAuth 2.1, rate limits, and an audit trail in front of it.", "correct": false, "feedback": "Such controls stand in front of a server that listens, so this is Streamable HTTP."}
       ],
-      "explanation": "Section 9 settles the choice with one question: who is allowed to run this process? A server the person at the machine runs, needing local files, spawned by a desktop host, is stdio; a deployment that serves many clients, scales, or sits behind an edge listens over Streamable HTTP.",
-      "hints": ["Ask who is allowed to run the process in each case."]
+      "explanation": "One question settles it (Section 9): who is allowed to run this process? Here the person at the machine runs the server, it needs local files, and a desktop host starts it. That is stdio. The other three serve many clients and have to listen.",
+      "hints": ["For each one, ask who is allowed to run the process."]
     }
   ]
 }

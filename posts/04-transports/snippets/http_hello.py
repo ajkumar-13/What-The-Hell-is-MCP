@@ -1,15 +1,15 @@
-"""The same tiny server, served over Streamable HTTP, and a demonstration of it.
+"""The same small server over Streamable HTTP, and a demonstration of it.
 
-Arguments:
-    (none)   the demonstration
-    --serve  a real server on 127.0.0.1:8000/mcp
+The file starts itself as a server on a free loopback port. Then it sends requests
+written by hand, with the plain HTTP client httpx and no MCP client, and prints
+every answer.
 
-With no arguments the file starts itself as a server on a free loopback port,
-sends it hand-composed POSTs with nothing but httpx (no MCP client), prints
-what came back, and stops the server. With --serve it is the server and runs
-until interrupted.
+What to look for: the headers are derived from the body, so they always agree. Then
+the script breaks one rule at a time, and each answer shows how the server refuses.
+At the end it behaves like an older client. Compare the file with stdio_hello.py:
+the tool is identical, and only the call of run() differs.
 
-Compare with stdio_hello.py: the tool is identical; only the run() call differs.
+With --serve the file is the server itself, at 127.0.0.1:8000/mcp, until interrupted.
 """
 
 from __future__ import annotations
@@ -35,15 +35,16 @@ def whoami() -> str:
 
 
 # ---------------------------------------------------------------------------
-# The demonstration. Everything below composes requests by hand.
+# The demonstration. Everything below writes its requests by hand.
 # ---------------------------------------------------------------------------
 
 REVISION = "2026-07-28"
+# The methods that need an Mcp-Name header, and the field it is copied from.
 NAME_BEARING = {"tools/call": "name", "prompts/get": "name", "resources/read": "uri"}
 
 
 def build(request_id: int, method: str, params: dict | None = None, revision: str = REVISION) -> dict:
-    """A JSON-RPC request carrying the three request-side _meta keys."""
+    """A JSON-RPC request whose _meta names the revision, the client, and its capabilities."""
     body = dict(params or {})
     body["_meta"] = {
         "io.modelcontextprotocol/protocolVersion": revision,
@@ -54,7 +55,7 @@ def build(request_id: int, method: str, params: dict | None = None, revision: st
 
 
 def encode(value: str) -> str:
-    """The Base64 sentinel for a header value that is not safe as plain ASCII."""
+    """Return a safe value as it is, and any other value as Base64 between two markers."""
     import base64
     import re
 
@@ -143,7 +144,7 @@ def demo() -> None:
                         headers[key] = value
                 return http.post(url, json=body, headers=headers)
 
-            # 1. Discovery and the tool list, composed by hand.
+            # 1. Headers from the body, then discovery and the list of tools.
             body = build(1, "server/discover")
             print("--- the headers this demonstration derives for a tools/call body")
             for key, value in headers_for(build(3, "tools/call", {"name": "whoami", "arguments": {}})).items():
@@ -173,7 +174,7 @@ def demo() -> None:
 
             show("tools/call whoami", post(build(3, "tools/call", {"name": "whoami", "arguments": {}})))
 
-            # 2. The rejections the status-code table promises.
+            # 2. One broken rule at a time: what does the server answer?
             show("unknown method", post(build(4, "does/notexist")))
             show("unsupported protocol revision", post(build(5, "tools/list", revision="1900-01-01")))
             show(
@@ -194,7 +195,7 @@ def demo() -> None:
                 ),
             )
 
-            # 3. What an older client might still send.
+            # 3. What a client of an older revision might still send.
             modern = {"MCP-Protocol-Version": REVISION}
             show("GET to the MCP endpoint", http.get(url, headers=modern))
             show("DELETE to the MCP endpoint", http.delete(url, headers=modern))
@@ -205,14 +206,14 @@ def demo() -> None:
             print(f"mcp-session-id echoed {'mcp-session-id' in reply.headers}")
             print()
 
-            # 4. Transport security at this layer.
+            # 4. The two headers that protect a local server: Origin and Host.
             show("Origin: http://evil.example", post(build(10, "tools/list"), Origin="http://evil.example"))
             show(
                 "Host: mcp.example.com, as a reverse proxy might forward it",
                 post(build(11, "tools/list"), Host="mcp.example.com"),
             )
 
-            # 5. The era probe, both ways.
+            # 5. The old handshake, and a request whose header and body name different revisions.
             legacy = {
                 "jsonrpc": "2.0",
                 "id": 12,
