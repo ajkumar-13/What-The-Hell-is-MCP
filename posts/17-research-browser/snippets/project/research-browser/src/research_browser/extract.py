@@ -1,8 +1,8 @@
 """Content extraction, and the number that justifies the whole server.
 
-Post 17. The thesis: fetching the page is the easy part. The value is throwing
-away the ninety-odd percent of it that would otherwise burn the model's
-context on navigation, cookie banners, and inline CSS.
+Post 17. Fetching the page is the easy part. The value lies in throwing away
+navigation, cookie banners, and inline CSS, which would otherwise fill the
+model's context: more than ninety percent of the bytes on the test pages.
 
 So every extraction reports what it cost and what it saved: bytes in, bytes
 out, and the ratio between them. Those are the numbers post 17 quotes, and the
@@ -11,7 +11,7 @@ test suite asserts them against the committed fixtures so they stay honest.
 Two extractors, in order:
 
 - `trafilatura` is built for articles. It finds the main text node and drops
-  everything around it. On a normal article it is very good and very fast.
+  everything around it.
 - `markdownify` is the fallback for pages trafilatura declines: documentation,
   forums, search results, anything that is not shaped like an article. It keeps
   more boilerplate, which is exactly why it is second.
@@ -44,7 +44,7 @@ MIN_USEFUL_CHARS = 200
 # `strip=` argument removes the *tag* and keeps the *text*, which on a `<script>`
 # means the page's JavaScript comes back as prose. On tests/fixtures/spa-shell.html
 # that turned a JavaScript shell into 2,539 words, 1,777 of them from <script>
-# elements (1,433 of those the serialized page store), extracted with every
+# elements (1,433 of those the serialised page store), extracted with every
 # appearance of success.
 _DROP_ELEMENTS = (
     "script",

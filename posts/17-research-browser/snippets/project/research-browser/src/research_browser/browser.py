@@ -12,9 +12,9 @@ Two design decisions carry the rest of the file:
    test needs a network, a browser binary, or a running site.
 
 2. **Playwright is imported lazily, inside `start()`.** Importing this module
-   must not require the package, because `pip install playwright` is only half
-   the job -- the browser binaries are a separate, large download. A server that cannot import its own modules cannot even tell you
-   what is missing.
+   must not require the package, because installing it is only half the job:
+   the browser is a separate, large download. A server that cannot import its
+   own modules cannot even tell you what is missing.
 """
 
 from __future__ import annotations
@@ -31,8 +31,8 @@ VIEWPORT_WIDTH = 1280
 VIEWPORT_HEIGHT = 720
 
 # Waiting for "networkidle" means waiting for analytics beacons and long-polling
-# sockets that may never go quiet. "domcontentloaded" plus a short settle is
-# what actually works on real pages.
+# sockets that may never go quiet. "domcontentloaded" plus a short settle does
+# not depend on that. How long the settle has to be depends on the page.
 DEFAULT_WAIT_UNTIL = "domcontentloaded"
 SETTLE_SECONDS = 0.5
 
@@ -151,9 +151,9 @@ class PlaywrightFetcher:
         )
         try:
             response = await page.goto(url, wait_until=wait_until, timeout=timeout_ms)
-            # Client-rendered pages finish their first paint after
-            # domcontentloaded. Half a second is the difference between an
-            # article and an empty <div id="root">.
+            # Client-rendered pages build their document after
+            # domcontentloaded. Half a second is a guess: a page that needs
+            # longer comes back incomplete. `timeout_ms` covers goto() only.
             await asyncio.sleep(SETTLE_SECONDS)
             html = await page.content()
             title = await page.title()
@@ -165,9 +165,8 @@ class PlaywrightFetcher:
                 status=response.status if response is not None else None,
             )
         finally:
-            # A page that is not closed is a tab that never goes away. Over a
-            # long-lived server that is a memory leak with a user-visible
-            # symptom: Chromium eventually refuses to open new pages.
+            # A page that is not closed is a tab that never goes away. In a
+            # server that runs for a long time, that is a memory leak.
             await page.close()
 
     async def screenshot(

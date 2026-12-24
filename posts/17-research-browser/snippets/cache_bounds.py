@@ -1,12 +1,9 @@
-"""Post 17, section 6: the page cache's two bounds, and what the protocol caches.
+"""Post 17, section 6: the two limits of the page cache, and what the protocol caches.
 
-Imports `PageCache` from posts/17-research-browser/snippets/project/research-browser/src and the suite's
-`FakeClock` and `make_extraction` from tests/test_cache.py, so time moves by
-hand and nothing sleeps. Prints the defaults, the age bound, the count bound,
-the stale-first eviction, the counters across a clear, and then, over an
-in-memory client with the suite's `FixtureFetcher` installed, a second browse of
-one URL. Last, the result fields the SDK's own types give `tools/list` and
-`tools/call`.
+Moves the time by hand with the tests' `FakeClock`, so nothing here has to wait.
+Prints the limit on age, the limit on entries, and what a full cache throws away
+first. Then it browses one address three times through the real tool. The last part
+lists the fields of two result types: only one of them has the caching hints.
 """
 
 from __future__ import annotations

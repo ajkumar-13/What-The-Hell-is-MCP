@@ -1,13 +1,13 @@
 id: mcp-017
 slug: 17-research-browser
 title: "17 - Project 3: A deep research browser"
-summary: "Builds a research browser whose value is the discard: extraction keeps 4,126 of a page's 76,201 bytes, every result reports bytes in, bytes out and method, and screenshots come back as image blocks."
+summary: "Builds a research browser whose value is the discard: extraction keeps 4,126 of a page's 76,201 bytes, and every result carries a receipt. Then it asks where the browser may go, and what gets past each limit."
 date: 2026-07-25
-updated: 2026-10-09
+updated: 2026-12-24
 status: complete
 part: "Part IV - Projects"
 level: intermediate
-reading_time: 30
+reading_time: 19
 tags: [mcp, project, playwright, extraction, context, caching]
 hero: diagrams/01-html-to-article.svg
 prerequisites: [mcp-006]

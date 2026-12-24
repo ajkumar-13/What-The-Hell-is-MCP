@@ -1,12 +1,9 @@
-"""Post 17, sections 7 and 8: a screenshot as an image block, and the alternatives.
+"""Post 17, sections 7 and 8: a screenshot as an image block, and two alternatives.
 
-Imports the package under posts/17-research-browser/snippets/project/research-browser/src, installs the suite's
-`FixtureFetcher` from tests/conftest.py (its screenshot is a real 1x1 PNG, so no
-browser is started), and connects an in-memory client. Prints the published
-schema of `screenshot_page`, the blocks its result carries, and the structured
-metadata beside them; then, on a throwaway server, what the previous edition's
-`-> list` of dictionaries becomes; then a `resource_link` block built with the
-SDK's own type, which the project does not return, to show the wire shape.
+Calls the project's `screenshot_page` with a stand-in for the browser, whose picture
+is a real PNG of one pixel. Then a throwaway server repeats the mistake of the first
+edition, a list of dictionaries: compare the content block types of the two. Last
+comes a `resource_link` block, which the project does not use.
 """
 
 from __future__ import annotations

@@ -1,0 +1,62 @@
+{
+  "standard": "2.1.0",
+  "post": "mcp-017",
+  "questions": [
+    {
+      "id": "mcp-017-q12",
+      "type": "code",
+      "track": "run",
+      "difficulty": 3,
+      "outcomes": [
+        "o2"
+      ],
+      "section": "5",
+      "est_minutes": 10,
+      "tags": [
+        "receipt",
+        "utf-8"
+      ],
+      "status": "reviewed",
+      "updated": "2026-12-24",
+      "prompt": "Write `receipt(html, text)`. It returns a dict with four keys. `raw_bytes` and `clean_bytes` are the lengths of `html` and `text` in UTF-8 bytes. `reduction_percent` is the share of bytes thrown away, as a percentage rounded to one decimal, and `0.0` when `html` is empty. `word_count` is the number of words in `text`, separated by whitespace. Standard library only.",
+      "kind": "implement",
+      "language": "python",
+      "starter": "def receipt(html: str, text: str) -> dict:\n    \"\"\"Bytes in, bytes out, the reduction, and the word count.\"\"\"\n    raise NotImplementedError\n",
+      "solution": "def receipt(html: str, text: str) -> dict:\n    \"\"\"Bytes in, bytes out, the reduction, and the word count.\"\"\"\n    raw_bytes = len(html.encode(\"utf-8\"))\n    clean_bytes = len(text.encode(\"utf-8\"))\n    reduction = 0.0 if raw_bytes == 0 else (1 - clean_bytes / raw_bytes) * 100\n    return {\n        \"raw_bytes\": raw_bytes,\n        \"clean_bytes\": clean_bytes,\n        \"reduction_percent\": round(reduction, 1),\n        \"word_count\": len(text.split()),\n    }\n",
+      "tests": "\n# The article fixture's counts, as section 5 tabulates them.\nr = receipt(\"x\" * 76201, \"y\" * 4126)\nassert (r[\"raw_bytes\"], r[\"clean_bytes\"]) == (76201, 4126), r\nassert r[\"reduction_percent\"] == 94.6, r[\"reduction_percent\"]\n\n# Bytes, not characters: an accented letter is two bytes in UTF-8.\nr = receipt(\"\\u00e9\" * 10 + \"a\" * 10, \"\\u00e9\" * 5)\nassert (r[\"raw_bytes\"], r[\"clean_bytes\"]) == (30, 10), r\nassert r[\"reduction_percent\"] == 66.7, r[\"reduction_percent\"]\n\n# An empty document divides by nothing.\nr = receipt(\"\", \"\")\nassert r == {\"raw_bytes\": 0, \"clean_bytes\": 0, \"reduction_percent\": 0.0, \"word_count\": 0}, r\nassert isinstance(r[\"reduction_percent\"], float), type(r[\"reduction_percent\"])\n\n# Words are whitespace-separated, across newlines.\nr = receipt(\"<p>a</p>\" * 20, \"Rendering budgets,\\nmeasured | Northwind Review\")\nassert r[\"word_count\"] == 6, r[\"word_count\"]\nassert isinstance(r[\"reduction_percent\"], float)\nprint(\"all receipt tests passed\")\n",
+      "explanation": "Section 5: the percentage is calculated from the two counts. Bytes are counted in the UTF-8 encoding, because a count of characters is too low for any page with text beyond plain ASCII. The rounding comes last, and an empty document gets a case of its own, so that nothing is divided by zero.",
+      "hints": [
+        "`str.encode('utf-8')` gives the bytes, and `len` counts them.",
+        "Calculate with the exact ratio, treat the empty document first, and round only at the end."
+      ]
+    },
+    {
+      "id": "mcp-017-q13",
+      "type": "code",
+      "track": "run",
+      "difficulty": 3,
+      "outcomes": [
+        "o4"
+      ],
+      "section": "6",
+      "est_minutes": 12,
+      "tags": [
+        "caching",
+        "eviction"
+      ],
+      "status": "reviewed",
+      "updated": "2026-12-24",
+      "prompt": "When it is full, `BoundedCache` below always throws away its oldest entry, even if other entries have passed their lifetime. Repair `_make_room()`. In a full cache, it first removes every expired entry and does not count these as evictions. Only if no entry has expired does it remove the single oldest entry and count one eviction. Leave the rest of the class as it is.",
+      "kind": "fix",
+      "language": "python",
+      "starter": "class BoundedCache:\n    \"\"\"At most `max_entries` values, each fresh for `ttl_seconds`.\"\"\"\n\n    def __init__(self, ttl_seconds: float, max_entries: int, clock) -> None:\n        self.ttl_seconds = ttl_seconds\n        self.max_entries = max_entries\n        self.clock = clock\n        self.store = {}  # key -> (value, stored_at)\n        self.evictions = 0\n\n    def _expired(self, stored_at: float) -> bool:\n        return (self.clock() - stored_at) > self.ttl_seconds\n\n    def get(self, key):\n        item = self.store.get(key)\n        if item is None:\n            return None\n        value, stored_at = item\n        if self._expired(stored_at):\n            del self.store[key]\n            return None\n        return value\n\n    def put(self, key, value) -> None:\n        if key not in self.store and len(self.store) >= self.max_entries:\n            self._make_room()\n        self.store[key] = (value, self.clock())\n\n    def _make_room(self) -> None:\n        oldest = min(self.store, key=lambda k: self.store[k][1])\n        del self.store[oldest]\n        self.evictions += 1\n",
+      "solution": "class BoundedCache:\n    \"\"\"At most `max_entries` values, each fresh for `ttl_seconds`.\"\"\"\n\n    def __init__(self, ttl_seconds: float, max_entries: int, clock) -> None:\n        self.ttl_seconds = ttl_seconds\n        self.max_entries = max_entries\n        self.clock = clock\n        self.store = {}  # key -> (value, stored_at)\n        self.evictions = 0\n\n    def _expired(self, stored_at: float) -> bool:\n        return (self.clock() - stored_at) > self.ttl_seconds\n\n    def get(self, key):\n        item = self.store.get(key)\n        if item is None:\n            return None\n        value, stored_at = item\n        if self._expired(stored_at):\n            del self.store[key]\n            return None\n        return value\n\n    def put(self, key, value) -> None:\n        if key not in self.store and len(self.store) >= self.max_entries:\n            self._make_room()\n        self.store[key] = (value, self.clock())\n\n    def _make_room(self) -> None:\n        stale = [k for k, (_, stored_at) in self.store.items() if self._expired(stored_at)]\n        if stale:\n            for k in stale:\n                del self.store[k]\n            return\n        oldest = min(self.store, key=lambda k: self.store[k][1])\n        del self.store[oldest]\n        self.evictions += 1\n",
+      "tests": "\nclass Clock:\n    def __init__(self):\n        self.now = 1000.0\n\n    def __call__(self):\n        return self.now\n\n\n# Full and every entry fresh: the oldest live entry goes, and that is one eviction.\nclock = Clock()\nc = BoundedCache(ttl_seconds=600, max_entries=3, clock=clock)\nfor key in (\"z\", \"a\", \"m\"):\n    c.put(key, key.upper())\n    clock.now += 1\nc.put(\"b\", \"B\")\nassert set(c.store) == {\"a\", \"m\", \"b\"}, sorted(c.store)\nassert c.evictions == 1, c.evictions\n\n# Full and both entries stale: both are cleared, no live entry is touched, no eviction counted.\nclock = Clock()\nc = BoundedCache(ttl_seconds=10, max_entries=2, clock=clock)\nc.put(\"old-1\", 1)\nclock.now += 1\nc.put(\"old-2\", 2)\nclock.now += 11\nc.put(\"new\", 3)\nassert set(c.store) == {\"new\"}, sorted(c.store)\nassert c.evictions == 0, c.evictions\n\n# Full with one stale entry: only it goes, and the fresh one survives.\nclock = Clock()\nc = BoundedCache(ttl_seconds=10, max_entries=2, clock=clock)\nc.put(\"stale\", 1)\nclock.now += 11\nc.put(\"fresh\", 2)\nc.put(\"newest\", 3)\nassert set(c.store) == {\"fresh\", \"newest\"}, sorted(c.store)\nassert c.evictions == 0, c.evictions\n\n# Full with the oldest entry exactly ttl_seconds old: it is still fresh, so it is evicted and counted.\nclock = Clock()\nc = BoundedCache(ttl_seconds=10, max_entries=2, clock=clock)\nc.put(\"a\", 1)\nclock.now += 5\nc.put(\"b\", 2)\nclock.now += 5\nc.put(\"c\", 3)\nassert set(c.store) == {\"b\", \"c\"}, sorted(c.store)\nassert c.evictions == 1, c.evictions\n\n# Replacing a key that is already cached never makes room.\nclock = Clock()\nc = BoundedCache(ttl_seconds=600, max_entries=2, clock=clock)\nc.put(\"a\", 1)\nc.put(\"b\", 2)\nc.put(\"a\", 3)\nassert set(c.store) == {\"a\", \"b\"} and c.evictions == 0\nassert c.get(\"a\") == 3\n\n# Age is a strict bound: exactly ttl_seconds old is still a hit.\nclock = Clock()\nc = BoundedCache(ttl_seconds=10, max_entries=2, clock=clock)\nc.put(\"a\", 1)\nclock.now += 10\nassert c.get(\"a\") == 1\nclock.now += 1\nassert c.get(\"a\") is None\nprint(\"all cache tests passed\")\n",
+      "explanation": "Section 6 shows `_evict_oldest()`. Expired entries go first and are not counted. Only when everything is fresh does the oldest live entry go, and that counts as an eviction. So a fresh page is not thrown away while an expired one is still in the cache.",
+      "hints": [
+        "Collect the expired keys before you delete any, so that the dictionary does not change while you read it.",
+        "If you found any, delete them all and return before the lines that look for the oldest entry."
+      ]
+    }
+  ]
+}

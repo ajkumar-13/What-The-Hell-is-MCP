@@ -1,12 +1,10 @@
-"""Post 17, sections 2, 5, 8, 10 and 11: the browsing tools as a client sees them.
+"""Post 17, sections 2, 3, 5, 8 and 10: the browsing tools as a client sees them.
 
-Imports the package under posts/17-research-browser/snippets/project/research-browser/src, installs the suite's
-`FixtureFetcher` from tests/conftest.py in place of Chromium (no browser, no
-network: the committed fixtures stand in for three URLs under example.com), and
-connects an in-memory client. Prints the published surface, the browse_url
-receipt for the article page, the client-rendered page fetched and rendered,
-what the word cap does with a too-small and a too-large request, and the
-result for a URL that will not load.
+Connects an in-memory client to the project's server. The tests' `FixtureFetcher`
+stands in for Chromium: saved pages for three addresses under example.com, and an
+error for any other. Prints the published tools, one full receipt, the same page
+before and after its script has run, the word limit at both extremes, and a dead
+link. Compare `isError` with `resultType` in the last part.
 """
 
 from __future__ import annotations

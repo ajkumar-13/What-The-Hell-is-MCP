@@ -226,7 +226,7 @@ async def test_search_in_page_reports_a_clean_miss() -> None:
 async def test_screenshot_returns_a_real_image_content_block() -> None:
     """The defect this replaces returned a list of dicts.
 
-    The SDK serialized that to JSON inside a text block, so the host had a few
+    The SDK serialised that to JSON inside a text block, so the host had a few
     kilobytes of base64 prose and no picture. An image needs an image block.
     """
     async with Client(mcp) as c:

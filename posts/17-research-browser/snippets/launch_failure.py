@@ -1,15 +1,14 @@
-"""Post 17, section 11: what a host sees when Chromium cannot be launched.
+"""Post 17, section 3: what a host sees when Chromium cannot be launched.
 
-With no argument this is the client. It starts itself again with `--serve` as
-a stdio server, a flag that is not meant to be run by hand, writes one
-`server/discover` request to it, and prints the exit status, what came back on
-standard output, and the last line of standard error.
+The script plays the client. It starts itself a second time with `--serve`, a flag
+for its own use, and that copy is the stdio server. It sends one `server/discover`
+request and prints what comes back: nothing on standard output, and the reason on
+standard error.
 
-The server half imports the real package and swaps the default fetcher factory
-for a stand-in whose `start()` raises `BrowserUnavailable`, which is what
-`PlaywrightFetcher.start()` raises when the browser binary is missing. No
-browser is launched, on this machine or on one that has Chromium installed.
-The server exits by itself; the client kills it if it has not within 60 seconds.
+The server is the project's own, with a stand-in for the browser whose `start()`
+raises `BrowserUnavailable`, as the real one does when the browser is missing. No
+browser is launched. The server exits by itself, and after 60 seconds the client
+would stop it.
 """
 
 from __future__ import annotations

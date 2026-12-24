@@ -2,9 +2,9 @@
 
 Post 17. Five tools, one resource, one prompt. The interesting one is
 `screenshot_page`: a screenshot is an image, so it comes back as an **image
-content block**, not as a dict of base64 serialized into a text block. A client
+content block**, not as a dict of base64 serialised into a text block. A client
 that receives the latter cannot show the user a picture, and the model gets a
-few thousand tokens of base64 instead of something it can look at.
+long string of base64 instead of something it can look at.
 
 Getting both an image block and a structured result takes one trick, and it is
 worth knowing: annotate the return as `Annotated[CallToolResult, Meta]`. The

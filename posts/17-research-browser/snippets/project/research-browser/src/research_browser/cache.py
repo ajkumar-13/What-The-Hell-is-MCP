@@ -6,11 +6,12 @@ bytes back. Two bounds keep the cache from becoming its own problem:
 
 - **TTL.** A cached page is a stale page eventually. Ten minutes is long enough
   to cover a research session and short enough that nobody is served yesterday's
-  news.
+  news. An expired entry is no longer served, but it stays in memory until its
+  URL is asked for again, the cache is full, or the cache is cleared.
 - **Max entries, oldest first.** Without a ceiling, a long-running server that
   browses widely holds every page it ever saw. Eviction is by insertion time,
   not by access time: least-recently-used needs bookkeeping on every read, and
-  for a cache this size the simpler rule behaves the same.
+  for a cache this size the simpler rule is enough.
 
 The clock is injectable so the tests can expire entries without sleeping.
 """

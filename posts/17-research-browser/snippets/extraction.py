@@ -1,12 +1,10 @@
-"""Post 17, sections 2, 4 and 5: what the extractor keeps from each committed page.
+"""Post 17, sections 2, 4 and 5: what the extractor keeps from each test page.
 
-Imports `extract()` from posts/17-research-browser/snippets/project/research-browser/src and the fixtures and the
-`hydrate()` helper from posts/17-research-browser/snippets/project/research-browser/tests/conftest.py, as the
-project's tests do. No browser and no network: the rendered row is `hydrate()`,
-the suite's deterministic stand-in for the page's own script. Prints the
-measured table, the ratios the post derives from it, where the bytes of the two
-article pages go, what the previous edition's `markdownify(strip=...)` fallback
-returned for the client-rendered shell, and what the fixed fallback returns.
+Runs the project's `extract()` over the three saved pages, without a browser and
+without a network. The "rendered" row uses `hydrate()`, a helper of the tests that
+does what the page's own script does in a browser. Compare the words column with
+the discarded column: the best percentage belongs to the worst result. Part 4
+repeats a mistake of the first edition, which brought back JavaScript as prose.
 """
 
 from __future__ import annotations

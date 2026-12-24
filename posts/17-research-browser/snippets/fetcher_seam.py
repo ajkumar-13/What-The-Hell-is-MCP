@@ -1,12 +1,9 @@
-"""Post 17, section 3: the seam that keeps the browser out of the tests.
+"""Post 17, section 3: the tools, the tests, and the browser that stays out of both.
 
-Imports the package under posts/17-research-browser/snippets/project/research-browser/src and never starts
-Chromium: it checks that importing the server did not import Playwright, lists
-what the `PageFetcher` protocol asks for, shows the refusal a session with no
-fetcher gives, and then runs the server's real lifespan over an in-memory client
-with the suite's `FixtureFetcher` (from tests/conftest.py) installed, printing
-the log lines the lifespan writes and whether it closed a fetcher it did not
-start.
+Shows that importing the server does not import Playwright, what a fetcher has to
+offer, and what happens when none is installed. Then it runs the server's real
+lifespan with the tests' `FixtureFetcher` in place of Chromium. Look at the last
+two lines: the lifespan does not close a fetcher that it did not start.
 """
 
 from __future__ import annotations
