@@ -1,10 +1,11 @@
-"""Post 12, section 3: one Client class, three targets, chosen by the argument's type.
+"""One Client class and three ways to reach the same server.
 
-Connects the SDK's Client to the server under posts/05-first-server/snippets/project/first-server/ three
-ways: the server object in memory, the same server launched as a subprocess
-over stdio, and the same server started here over Streamable HTTP on a free
-loopback port. For each it prints the server's name, the revision in force and
-the tools it lists, then stops every process it started.
+What you hand to `Client` decides how it connects. This script gives it the
+server object of post 05 (in memory), a command (a child process over stdio),
+and an address (HTTP on a free port of this machine).
+
+Look at the three lines of output: the name, the revision and the tools are the
+same each time. Every process that the script starts is stopped again.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ import sys
 import time
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
+sys.dont_write_bytecode = True  # write no cache files into the server's folder
 ROOT = Path(__file__).resolve().parents[3]
 SRC = ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"
 sys.path.insert(0, str(SRC))

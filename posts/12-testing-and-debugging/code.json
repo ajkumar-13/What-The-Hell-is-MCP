@@ -1,0 +1,36 @@
+{
+  "standard": "2.1.0",
+  "post": "mcp-012",
+  "questions": [
+    {
+      "id": "mcp-012-q10",
+      "type": "code",
+      "track": "run",
+      "difficulty": 3,
+      "outcomes": [
+        "o2"
+      ],
+      "section": "5",
+      "est_minutes": 12,
+      "tags": [
+        "output-schema",
+        "input-schema",
+        "testing"
+      ],
+      "status": "reviewed",
+      "updated": "2026-12-24",
+      "prompt": "`surface_problems` looks at a `tools/list` result, given as JSON dicts, in the way that the tests of section 5 look at a server. It should report four things: a server that registered nothing; every tool whose `outputSchema` is missing or `null`, unless that tool is exempt; a tool in `published_props` that is not published; and a tool whose input properties differ from the exact expected set. The given version misses several of these. Fix it, and use only the standard library.",
+      "kind": "fix",
+      "language": "python",
+      "starter": "def surface_problems(tools, published_props, exempt=()):\n    \"\"\"Return a list of problems found in a tools/list result.\n\n    tools: the \"tools\" list of a tools/list result, as JSON dicts (camelCase keys).\n    published_props: maps a tool name to the exact set of input properties it\n        must publish, for example {\"terminate_process\": {\"pid\"}}.\n    exempt: names of tools allowed to publish no output schema.\n    An empty list means no problems.\n    \"\"\"\n    problems = []\n    for tool in tools:\n        if \"outputSchema\" not in tool:\n            problems.append(f\"{tool['name']}: no output schema\")\n    by_name = {t[\"name\"]: t for t in tools}\n    for name in published_props:\n        props = by_name[name][\"inputSchema\"].get(\"properties\", {})\n        if \"approval\" in props:\n            problems.append(f\"{name}: publishes approval\")\n    return problems\n",
+      "solution": "def surface_problems(tools, published_props, exempt=()):\n    \"\"\"Return a list of problems found in a tools/list result.\n\n    tools: the \"tools\" list of a tools/list result, as JSON dicts (camelCase keys).\n    published_props: maps a tool name to the exact set of input properties it\n        must publish, for example {\"terminate_process\": {\"pid\"}}.\n    exempt: names of tools allowed to publish no output schema.\n    An empty list means no problems.\n    \"\"\"\n    if not tools:\n        return [\"server registered no tools\"]\n    problems = []\n    for tool in tools:\n        if tool.get(\"outputSchema\") is None and tool[\"name\"] not in exempt:\n            problems.append(f\"{tool['name']}: no output schema\")\n    by_name = {t[\"name\"]: t for t in tools}\n    for name, expected in published_props.items():\n        if name not in by_name:\n            problems.append(f\"{name}: not published\")\n            continue\n        props = set(by_name[name].get(\"inputSchema\", {}).get(\"properties\", {}))\n        if props != set(expected):\n            problems.append(f\"{name}: publishes {sorted(props)}, expected {sorted(expected)}\")\n    return problems\n",
+      "tests": "\ndef tool(name, props, output=True):\n    t = {\"name\": name, \"inputSchema\": {\"type\": \"object\", \"properties\": {p: {\"type\": \"integer\"} for p in props}}}\n    t[\"outputSchema\"] = {\"type\": \"object\"} if output else None\n    return t\n\n\ngood = [tool(\"get_system_info\", []), tool(\"terminate_process\", [\"pid\"]), tool(\"watch_cpu\", [\"seconds\"])]\nwant = {\"terminate_process\": {\"pid\"}}\n\nassert surface_problems(good, want) == [], \"a conforming surface reports no problems\"\n\n# outputSchema present on the wire as null is the silent failure\nsilent = good + [tool(\"snapshot\", [], output=False)]\np = surface_problems(silent, want)\nassert len(p) == 1 and \"snapshot\" in p[0], p\n\n# a deliberate prose tool may be exempted by name, and only that tool\nprose = good + [tool(\"summary\", [], output=False)]\nassert surface_problems(prose, want, exempt=(\"summary\",)) == []\nassert len(surface_problems(prose + [tool(\"snapshot\", [], output=False)], want, exempt=(\"summary\",))) == 1\n\n# an exempt tool may also leave the key out\nbare = {\"name\": \"summary\", \"inputSchema\": {\"type\": \"object\", \"properties\": {}}}\nassert surface_problems(good + [bare], want, exempt=(\"summary\",)) == []\n\n# nothing registered must fail, not pass vacuously, even with nothing expected\nassert len(surface_problems([], {})) >= 1\n\n# a second resolved parameter leaking must be caught, whatever its name\nleaky = [tool(\"get_system_info\", []), tool(\"terminate_process\", [\"pid\", \"reason\"])]\np = surface_problems(leaky, want)\nassert len(p) == 1 and \"terminate_process\" in p[0], p\n\n# a required property that vanished is a problem too\ngone = [tool(\"get_system_info\", []), tool(\"terminate_process\", [])]\nassert len(surface_problems(gone, want)) == 1\n\n# a tool that is expected but not published is a problem, not a KeyError\nassert len(surface_problems([tool(\"get_system_info\", [])], want)) == 1\nprint(\"all surface checks passed\")\n",
+      "explanation": "The given version has four faults, all from section 5. It asks whether the key `outputSchema` is there, so a value of `null` passes. It never looks at `exempt`, so a tool that may leave the schema out is reported. It looks for the name `approval`, so any other leaked parameter passes, and so does one that has disappeared. And it accepts an empty list, and raises a `KeyError` if an expected tool is absent. The solution treats `None` as missing, respects the list of exempt tools, compares the whole set, and reports an empty server.",
+      "hints": [
+        "A missing schema can also be a key whose value is `null`.",
+        "Compare the whole set of published properties with the expected set.",
+        "What does a loop over an empty list complain about?"
+      ]
+    }
+  ]
+}

@@ -1,12 +1,15 @@
-"""Post 12, section 4: a yield fixture that hands over a client, and the fix.
+"""Hand a client over from a pytest fixture, and see why that goes wrong.
 
-Writes three tiny test files into a temporary directory and runs pytest on
-each in a child process, with the first-server project under
-posts/05-first-server/snippets/project/first-server/ on the import path. The first file opens the client in a
-yield fixture; the second opens it inside each test body; the third has an
-assert that fails inside the client block. It prints pytest's summary for each
-run, the full message of the first teardown error and the assertion pytest
-reports, then deletes the directory.
+The script writes three small test files into a temporary directory and runs
+pytest on each, with the plugin pytest-asyncio:
+
+1. The client is opened in a yield fixture. The tests pass, and then each one
+   reports an error, because another task closes the client.
+2. The client is opened inside each test. The same two tests pass.
+3. An `assert` fails inside the client block. pytest still shows the real
+   reason, although the error arrives wrapped in a group.
+
+The directory is deleted at the end.
 """
 
 from __future__ import annotations

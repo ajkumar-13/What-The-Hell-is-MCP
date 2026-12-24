@@ -1,13 +1,15 @@
-"""Post 12, sections 3 and 7: a wire trace of the first server, and the two places a failure hides.
+"""Record the messages between a client and a server, and read them.
 
-Starts the server under posts/05-first-server/snippets/project/first-server/ over Streamable HTTP on a free
-loopback port, as a subprocess, and stops it before exiting. Part one lets the
-SDK's own Client make two tools/call requests through an HTTP client that
-records what crosses the wire: one well formed call that finds nothing, and
-one whose `limit` is a string. It prints the request headers the SDK sent, the
-request body, and each response body. Part two posts five hand-written
-requests with httpx, each wrong in a different way, and prints the HTTP status
-and the JSON-RPC error that comes back.
+The script starts the server of post 05 over HTTP, on a free port of this
+machine, and stops it at the end.
+
+Part one lets the SDK's own client make two calls: a good one that finds
+nothing, and one with a text where a number belongs. It prints the headers, the
+bodies and the answers. Both answers have HTTP status 200, and only `isError`
+tells you that the second call failed.
+
+Part two sends five requests written by hand, each wrong in one way. Look at the
+status, at the error code, and at the missing `result`.
 """
 
 from __future__ import annotations
@@ -57,14 +59,14 @@ def start_server(port: int) -> subprocess.Popen:
 
 
 def recording_client(log: list) -> httpx2.AsyncClient:
-    """An HTTP client that keeps every POST it makes, with the response to it."""
+    """An HTTP client that remembers every POST and the response to it."""
 
     async def on_response(response):
         if response.request.method == "POST":
             await response.aread()
             log.append(response)
 
-    return httpx2.AsyncClient(event_hooks={"response": [on_response]})
+    return httpx2.AsyncClient(timeout=30, event_hooks={"response": [on_response]})
 
 
 async def sdk_calls(url: str) -> None:
@@ -120,7 +122,7 @@ def by_hand(url: str) -> None:
          {"jsonrpc": "2.0", "id": 4, "method": "tools/run", "params": {"_meta": meta}}),
     ]
     print("\n== five requests written by hand, each wrong once ==")
-    with httpx.Client(timeout=10) as http:
+    with httpx.Client(timeout=30) as http:
         for label, h, body in cases:
             r = http.post(url, headers=h, json=body)
             payload = r.json()

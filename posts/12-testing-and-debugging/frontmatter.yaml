@@ -3,11 +3,11 @@ slug: 12-testing-and-debugging
 title: "12 - Testing and debugging MCP"
 summary: "Tests an MCP server like any other library, with a real client in memory and no subprocess or host, asserts on its published schema, drives elicitation with no human, and reads a wire trace for the two places a failure hides."
 date: 2026-07-24
-updated: 2026-10-09
+updated: 2026-12-24
 status: complete
 part: "Part III - Clients, hosts, and testing"
 level: intermediate
-reading_time: 38
+reading_time: 21
 tags: [mcp, testing, debugging, pytest, inspector, python-sdk]
 hero: diagrams/01-three-levels-of-test.svg
 prerequisites: [mcp-010]

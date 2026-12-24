@@ -1,10 +1,11 @@
-"""Post 12, section 7: failures that arrive as successful results, and the isError field.
+"""Calls that fail and raise nothing, and what the `is_error` flag accepts.
 
-Imports the first-server project under posts/05-first-server/snippets/project/first-server/ and calls two
-tools in memory in ways that fail: a misspelled tool name and a `limit` that is
-not an integer. For each it prints what the SDK returned and whether anything
-raised. Then it builds CallToolResult objects directly to show what the
-`is_error` field accepts.
+The first part makes two calls that must fail: one to a tool that does not
+exist, and one with a text where a whole number belongs. Look at the words
+"raised nothing". Both failures come back as ordinary results.
+
+The second part builds results directly. It shows that the flag is a plain
+True or False, that None is refused, and that a missing flag means False.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ import json
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
+sys.dont_write_bytecode = True  # write no cache files into the server's folder
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"))
 

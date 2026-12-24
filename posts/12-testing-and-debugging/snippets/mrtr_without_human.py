@@ -1,10 +1,13 @@
-"""Post 12, section 6: the elicitation round trip, driven with no human in the loop.
+"""Test a tool that asks its user, with a function in the user's place.
 
-Imports the first-server project under posts/05-first-server/snippets/project/first-server/ and calls
-terminate_process through in-memory clients whose elicitation callback plays
-the user. The process id is 999999, which does not exist, so the accepted path
-reaches the lookup and stops there. Then it calls the same tool from a client
-with no callback, and counts the questions one call asks.
+The tool is `terminate_process` from the server of post 05. Process 999999 does
+not exist, so even a yes ends nothing. There are three parts:
+
+1. The four possible answers. Look at `isError`: it is false every time, so only
+   the text tells them apart.
+2. A client without a callback. The server refuses before it asks anything.
+3. The number of questions in one call. One question means that the answer was
+   accepted, and a question that changed between rounds would be asked again.
 """
 
 from __future__ import annotations
@@ -14,7 +17,7 @@ import json
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
+sys.dont_write_bytecode = True  # write no cache files into the server's folder
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"))
 
@@ -25,7 +28,7 @@ from system_info import mcp  # noqa: E402
 
 
 def answering(action: str, content: dict | None = None, seen: list | None = None):
-    """A client whose user always responds to elicitation the same way."""
+    """A client whose "user" gives the same answer to every question."""
 
     async def callback(context, params):
         if seen is not None:
@@ -52,7 +55,7 @@ async def main() -> None:
     try:
         async with Client(mcp) as c:
             await c.call_tool("terminate_process", {"pid": 999999})
-    except BaseException as exc:  # the client's task group may wrap it
+    except BaseException as exc:  # the error may arrive wrapped in groups
         layers = 0
         while getattr(exc, "exceptions", None):
             exc, layers = exc.exceptions[0], layers + 1

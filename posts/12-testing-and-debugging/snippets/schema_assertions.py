@@ -1,11 +1,13 @@
-"""Post 12, section 5: the published-surface assertions, against a good server and three bad ones.
+"""Two tests of what a server publishes, tried on one good server and three bad ones.
 
-Runs the output-schema assertion of posts/05-first-server/snippets/project/first-server/tests/test_server.py,
-and the exact-set check on the published input schema, against the project's
-server in memory, then against three small servers built here: one that
-registers nothing, one whose return class has no class-body annotations, and
-one with a tool that returns a content block. It prints what each check says.
-Nothing is served over a transport and nothing is left running.
+The first test asks whether every tool has an output schema. It runs against
+the server of post 05, and then against three small servers built below: one
+without any tools, one whose return class hides its attributes from the SDK,
+and one whose tool returns a content block. Look at the message of each
+failure. The last one is a deliberate choice of the SDK and not a bug.
+
+The second test compares the published parameters of `terminate_process` with
+the exact set that we expect, so that nothing else can slip in.
 """
 
 from __future__ import annotations
@@ -14,7 +16,7 @@ import asyncio
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
+sys.dont_write_bytecode = True  # write no cache files into the server's folder
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"))
 
@@ -26,7 +28,7 @@ from system_info import mcp  # noqa: E402
 
 
 async def every_tool_publishes_an_output_schema(server) -> None:
-    """The assertion of test_every_tool_publishes_an_output_schema, on any server."""
+    """The check from the tests of post 05, for any server."""
     async with Client(server) as c:
         tools = (await c.list_tools()).tools
         assert tools, "server registered no tools"
@@ -37,7 +39,7 @@ async def every_tool_publishes_an_output_schema(server) -> None:
 async def check(label: str, server) -> None:
     try:
         await every_tool_publishes_an_output_schema(server)
-    except BaseException as exc:  # an assert inside the client block leaves it wrapped
+    except BaseException as exc:  # a failed assert leaves the client block wrapped
         layers = 0
         while getattr(exc, "exceptions", None):
             exc, layers = exc.exceptions[0], layers + 1
@@ -52,7 +54,7 @@ silent = MCPServer("silent")
 
 
 class Snapshot:
-    """Attributes assigned only in __init__: no class-body annotations."""
+    """The attribute is set only in __init__, so the SDK finds no annotation to build a schema from."""
 
     def __init__(self, cpu_percent: float):
         self.cpu_percent = cpu_percent

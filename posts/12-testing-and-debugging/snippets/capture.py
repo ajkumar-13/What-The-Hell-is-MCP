@@ -1,11 +1,14 @@
-"""Post 12, section 10: generate the published surface of a server as Markdown, to commit and diff.
+"""List what a server publishes, as Markdown that you can commit and compare.
 
-Imports the first-server project under posts/05-first-server/snippets/project/first-server/, opens an
-in-memory client, and prints a Markdown table of every tool it publishes (the
-input properties, whether an output schema exists, and two annotations), then
-the resources, resource templates and prompts. Nothing in the output depends on
-the machine's live state, so two runs on unchanged code print the same bytes, and the output
-can be redirected to a file such as surface.md.
+The script opens an in-memory client on the server of post 05. It prints one
+table row for each tool: its input properties, whether it has an output schema,
+and two of its annotations. The resources, resource templates and prompts
+follow.
+
+Look for the word "null" in the output-schema column, which would be a missing
+schema, and at the row of `terminate_process`, which should publish `pid` and
+nothing else. Nothing here depends on what the machine is doing, so unchanged
+code gives unchanged output.
 """
 
 from __future__ import annotations
@@ -14,7 +17,7 @@ import asyncio
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
+sys.dont_write_bytecode = True  # write no cache files into the server's folder
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"))
 

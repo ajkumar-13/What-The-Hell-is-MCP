@@ -1,9 +1,12 @@
-"""Post 12, section 4: an exception that leaves `async with Client(...)` arrives wrapped.
+"""What happens to an error that leaves an `async with Client(...)` block.
 
-Imports the first-server project under posts/05-first-server/snippets/project/first-server/ and connects an
-in-memory client. Inside the block it raises ZeroDivisionError, then reports
-which `except` clause caught it, how deep the wrapping goes, and what a
-recursive unwrap finds.
+The script connects an in-memory client to the server of post 05 and raises a
+ZeroDivisionError inside the block. An `except ZeroDivisionError` stands ready
+outside.
+
+Look at which `except` catches it (line A), how many groups are wrapped around
+the error (line B), and what is left after unpacking them all (line C). Line D
+does the same with `except*`, which can look into a group.
 """
 
 from __future__ import annotations
@@ -12,7 +15,7 @@ import asyncio
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
+sys.dont_write_bytecode = True  # write no cache files into the server's folder
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"))
 
@@ -22,7 +25,7 @@ from system_info import mcp  # noqa: E402
 
 
 def flatten(exc: BaseException) -> list[BaseException]:
-    """Unwrap nested ExceptionGroups, as posts/10-mcp-client/snippets/project/mcp-client/tests/test_client.py does."""
+    """Unpack groups inside groups until only plain errors are left. Post 10's tests use the same helper."""
     nested = getattr(exc, "exceptions", None)
     if nested is None:
         return [exc]
@@ -30,7 +33,7 @@ def flatten(exc: BaseException) -> list[BaseException]:
 
 
 def depth(exc: BaseException) -> int:
-    """How many ExceptionGroup layers sit above the first plain exception."""
+    """Count the groups around the first plain error."""
     nested = getattr(exc, "exceptions", None)
     return 0 if nested is None else 1 + depth(nested[0])
 
