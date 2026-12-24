@@ -1,19 +1,17 @@
-"""Post 21, sections 3, 4, 9 and 12: the two edge cases, measured on the first server.
+"""What meets our server between the internet and its endpoint? (Post 21,
+Sections 3, 4, 5 and 9)
 
-Imports the unchanged server in posts/05-first-server/snippets/project/first-server/src and builds its
-Streamable HTTP application with `streamable_http_app()`, the call that
-`mcp.run("streamable-http", host=...)` makes before handing the application to
-uvicorn. Every request goes to that application in process over an ASGI
-transport, so no socket is opened and nothing listens on any interface. A
-small wrapper stands in for a proxy that ends TLS in front of the server.
+The script builds the HTTP application of the first server, as
+`mcp.run("streamable-http", host=...)` does, and sends requests to it inside
+this process. Nothing listens on a port. A small wrapper plays the proxy that
+ends the encryption in front of the server.
 
-Prints the trailing-slash redirect and what following it costs, what the SDK's
-own client does with a slashed URL over plain HTTP and behind that proxy, the
-same `Origin: https://evil.example` request against the loopback bind and
-against 0.0.0.0, the hardened settings of section 4 with the 421 a wrong
-`Host` earns, the 405 an old-style GET earns, the 413 a body over the size
-limit earns, the headers of a response stream that carries progress, and the
-error a hand-written probe without `_meta` gets.
+Look at five things:
+- the path with a slash at the end, for a plain client and for the SDK's own
+- the same foreign request with two bind addresses
+- the hardened settings, and which `Host` they accept
+- a GET in the old style, and a body over the size limit
+- a request that somebody typed by hand and that lacks `_meta`
 """
 
 from __future__ import annotations

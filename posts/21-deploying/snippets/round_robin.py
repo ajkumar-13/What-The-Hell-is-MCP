@@ -1,19 +1,16 @@
-"""Post 21, section 3: two replicas of the first server behind a round robin.
+"""Can any replica answer any request? (Post 21, Section 3)
 
-Starts the server in posts/05-first-server/snippets/project/first-server twice, as
-`python -m system_info --http --port <free port>` on 127.0.0.1, which is the
-container's command with a loopback bind. A round-robin choice in this script
-stands in for the load balancer: each request goes to the next replica in turn.
+The script starts the first server twice on free ports of this machine, with
+the container's command but a loopback address. It plays the balancer itself
+and sends each request to the next replica in turn: four ordinary requests,
+and then `terminate_process`, which asks the user first.
 
-Runs the pair twice. First without SYSTEM_INFO_REQUEST_STATE_KEY_FILE, so each
-replica generates its own requestState key: four ordinary requests spread
-across the two replicas, then the confirmation round of `terminate_process`,
-its retry sent to the other replica, and the same retry sent back to the
-replica that asked. Then with both replicas pointed at one key file, written
-to a temporary directory as compose.yaml mounts its secret: the same round,
-with the retry sent to the other replica. The answer sent is "decline", so
-nothing is terminated. Every replica is stopped, and the key file deleted,
-before the script exits.
+It does this twice. In the first run nobody sets a key for `requestState`. In
+the second, both replicas read one key file, as compose.yaml arranges it.
+
+Look at the retry that reaches the other replica. The user's answer is always
+"decline", so no process is ended. The script stops both servers and deletes
+the key file.
 """
 
 from __future__ import annotations

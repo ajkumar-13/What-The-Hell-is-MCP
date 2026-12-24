@@ -1,12 +1,12 @@
-"""Post 21, section 2: what PYTHONUNBUFFERED=1 changes in a container.
+"""What does PYTHONUNBUFFERED=1 change in a container? (Post 21, Section 2)
 
-In a container both standard streams are pipes, not a terminal. This script
-starts a child Python with its streams piped, twice: without PYTHONUNBUFFERED
-and with PYTHONUNBUFFERED=1, the setting the Dockerfile in posts/21-deploying/snippets/project/deploy
-uses. The child reports how each stream is buffered, writes one line to
-standard output with print() and one to standard error through logging, then
-dies with os._exit(1), which skips every flush the way a killed process does.
-The script prints what reached each pipe.
+In a container, both standard streams are pipes and not a terminal. This
+script starts a small Python program twice with pipes for both streams: first
+without the variable, then with it, as in the Dockerfile. The program reports
+how it buffers each stream, prints one line, logs one line, and then ends with
+os._exit(1). That skips every clean-up, like a process that is killed.
+
+Look at which of the two lines arrives in each run.
 """
 
 from __future__ import annotations

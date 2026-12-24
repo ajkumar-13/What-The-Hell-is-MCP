@@ -4,44 +4,43 @@
 #
 #   docker build -f posts/21-deploying/snippets/project/deploy/Dockerfile -t mcp-system-info:0.2.0 posts/05-first-server/snippets/project/first-server
 #
-# Two stages. The build stage owns uv and the toolchain; the runtime stage owns
-# a virtual environment and nothing else. Neither uv nor a compiler survives
-# into the image that faces the network.
+# There are two stages. The first has uv and installs the packages. The second
+# gets only the finished virtual environment, so uv is not part of the image
+# that faces the network.
 
 # ---------------------------------------------------------------------------
-# Stage 1: resolve and install dependencies from the committed lockfile.
+# Stage 1: install what the lockfile lists.
 # ---------------------------------------------------------------------------
-# Pinned to a Debian release, not to the floating `python:3.12-slim` tag. The
-# stronger form is a digest pin; post 21 gives the one command that turns
-# this line into one.
+# This tag stays with one Debian release, which `python:3.12-slim` does not.
+# It still moves when repairs come in. Only a digest names one exact image, and
+# post 21 gives the command that prints it.
 FROM python:3.12-slim-bookworm AS build
 
-# uv is pinned too. An unpinned `:latest` here makes the build unreproducible
-# in exactly the way the lockfile was supposed to prevent.
+# uv has a fixed version too. With `:latest`, a newer uv could behave
+# differently in the next build.
 COPY --from=ghcr.io/astral-sh/uv:0.11.7 /uv /usr/local/bin/uv
 
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     UV_PYTHON_DOWNLOADS=never
 
-# /app in BOTH stages, on purpose. A virtual environment records its own
-# absolute path, so copying it to a different directory in the runtime stage
-# would break every console script in .venv/bin. Same path, no breakage.
+# /app in both stages, on purpose. A virtual environment records its own
+# absolute path, so in another directory the scripts in .venv/bin would break.
 WORKDIR /app
 
-# Dependencies first, in their own layer. Editing a tool body then rebuilds one
-# layer instead of re-resolving the dependency tree.
+# The dependencies come first, in a layer of their own. A change in a tool then
+# does not install them again.
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project --no-editable
 
-# Then the project itself. `--no-editable` puts a real copy of the package in
-# the virtual environment, so the runtime stage does not need the source tree.
+# Then the project itself. `--no-editable` puts a real copy of the package into
+# the virtual environment, so the second stage does not need the source.
 COPY README.md ./
 COPY src ./src
 RUN uv sync --frozen --no-dev --no-editable
 
 # ---------------------------------------------------------------------------
-# Stage 2: runtime.
+# Stage 2: the image that runs.
 # ---------------------------------------------------------------------------
 FROM python:3.12-slim-bookworm
 
@@ -49,7 +48,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH="/app/.venv/bin:$PATH"
 
-# A system account with no login shell and no home of its own to write into.
+# An account without a login shell and without a home directory.
 RUN useradd --system --no-create-home --shell /usr/sbin/nologin --uid 10001 mcp
 
 WORKDIR /app
@@ -58,16 +57,13 @@ COPY --from=build --chown=mcp:mcp /app/.venv /app/.venv
 USER 10001
 EXPOSE 8000
 
-# Liveness only: the port is bound and something is accepting connections. It
-# deliberately does not speak MCP. Readiness is a different question, and this
-# server has no route that answers it; README.md explains what to add when
-# yours does.
+# This opens a connection to the port and closes it. It does not speak MCP.
+# Post 21, Section 5, says what that shows, and what a route of your own adds.
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
   CMD ["python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8000), 2).close()"]
 
-# 0.0.0.0 is required inside a container, and it has a consequence: the SDK
-# only auto-arms DNS-rebinding protection when the bind address is loopback, so
-# Host and Origin validation are OFF here. Terminate TLS and validate Origin in front of
-# this container, or pass TransportSecuritySettings in the server. See
-# post 21.
+# A container has to bind 0.0.0.0, and that has a price. The SDK checks Host and
+# Origin by itself only for a loopback address, so here both checks are OFF.
+# Check them in front of this container, or pass TransportSecuritySettings in
+# the server (post 21, Section 4).
 CMD ["python", "-m", "system_info", "--http", "--host", "0.0.0.0", "--port", "8000"]

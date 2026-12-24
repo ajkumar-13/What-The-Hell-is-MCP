@@ -18,38 +18,38 @@
         "load-balancing"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "Under revision 2026-07-28, what lets a plain round-robin balancer send any request of a conversation to any replica of a server?",
+      "updated": "2026-12-24",
+      "prompt": "A client and a server both speak revision 2026-07-28. Why may a plain round-robin balancer send each request of a conversation to a different replica?",
       "select": "single",
       "options": [
         {
           "key": "a",
-          "text": "No session identifier exists, and each request carries its own version and capabilities.",
+          "text": "There is no session identifier, and each request brings its own version and capabilities.",
           "correct": true,
-          "feedback": "Correct. With `initialize` and `Mcp-Session-Id` gone, no request depends on what an earlier one negotiated, so no replica holds session state a later request needs."
+          "feedback": "Correct. `initialize` and `Mcp-Session-Id` are gone, so no request depends on what an earlier one agreed, and no replica keeps a session that a later request needs."
         },
         {
           "key": "b",
-          "text": "The balancer reads `Mcp-Session-Id` from each request and hashes it, so a conversation keeps its replica.",
+          "text": "The balancer reads `Mcp-Session-Id` from each request, so a conversation keeps its replica.",
           "correct": false,
-          "feedback": "That is sticky routing, the arrangement the revision removed. SEP-2567 deleted `Mcp-Session-Id`, so there is nothing to hash."
+          "feedback": "That is sticky routing, which the revision made unnecessary. SEP-2567 removed `Mcp-Session-Id`, so there is nothing to read."
         },
         {
           "key": "c",
-          "text": "Each replica answers `server/discover` once per client and keeps the result in memory.",
+          "text": "Each replica answers `server/discover` once for each client and remembers the result.",
           "correct": false,
-          "feedback": "`server/discover` is an ordinary cacheable request, not a handshake; a replica that remembered it per client would be stateful again."
+          "feedback": "`server/discover` is an ordinary request and no handshake. A replica that had to remember it for each client would hold a session again."
         },
         {
           "key": "d",
-          "text": "Clients resume a broken stream on another replica with `Last-Event-ID`.",
+          "text": "A client can resume a broken stream on another replica with `Last-Event-ID`.",
           "correct": false,
-          "feedback": "Resumability was removed: a server ignores `Last-Event-ID`, and a client re-issues a lost request with a new id."
+          "feedback": "Streams can no longer be resumed. A client that lost one sends a new request with a new id."
         }
       ],
-      "explanation": "Section 1 names the three removals that compose: no `Mcp-Session-Id` (SEP-2567), no `initialize` (SEP-2575), and no cross-request in-flight state (SEP-2322). Every request is self-contained, which is what the round-robin sentence of the release-candidate announcement rests on.",
+      "explanation": "Section 1 recalls the three removals: no `Mcp-Session-Id` (SEP-2567), no `initialize` (SEP-2575), and no half-finished call that waits for the user (SEP-2322). Each request is complete in itself. What your own code keeps in memory is another matter, and Section 3 lists it.",
       "hints": [
-        "Ask what a later request used to depend on that an earlier one created."
+        "What did a later request once need from an earlier one?"
       ]
     },
     {
@@ -68,39 +68,39 @@
         "replicas"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "Two replicas of the first server, started without `SYSTEM_INFO_REQUEST_STATE_KEY_FILE`, run behind a round robin. Replica A answers a `terminate_process` call with `input_required` and a sealed `requestState`; the retry, carrying the user's answer and that `requestState`, is routed to replica B. What does B answer?",
+      "updated": "2026-12-24",
+      "prompt": "Two replicas of a booking server run behind a round-robin balancer. The server uses the Python SDK, and nobody has set a key for `requestState`. Replica A answers a `cancel_booking` call with `input_required` and a sealed `requestState`. The retry, with the user's answer and that `requestState`, reaches replica B. What does B answer?",
       "select": "single",
       "options": [
         {
           "key": "a",
-          "text": "`400` with `-32602`, `Invalid or expired requestState`.",
+          "text": "`400` with the error `-32602`, `Invalid or expired requestState`.",
           "correct": true,
-          "feedback": "Correct. Each replica seals with a key generated at its own startup, so B cannot open what A sealed, and the SDK refuses with a deliberately uninformative `-32602`."
+          "feedback": "Correct. Each replica seals with a key that it made at its own start, so B cannot open what A has sealed. The message does not say why."
         },
         {
           "key": "b",
-          "text": "`200` with the tool's result, because an MRTR retry re-sends everything.",
+          "text": "`200` with the tool's result, because the retry repeats the whole call.",
           "correct": false,
-          "feedback": "The retry is self-contained at the protocol level, but the SDK's `requestState` is sealed with a per-process key unless the server is given a shared one."
+          "feedback": "The retry does repeat the whole call. But the state inside it is sealed, and B does not have A's key."
         },
         {
           "key": "c",
-          "text": "`404` because B has no session for this client.",
+          "text": "`404`, because B has no session for this client.",
           "correct": false,
-          "feedback": "There are no sessions in this revision; the failure is about the seal on `requestState`, not about a session."
+          "feedback": "This revision has no sessions. What B lacks is the key."
         },
         {
           "key": "d",
-          "text": "A fresh `input_required` result that asks the user the same confirmation question again.",
+          "text": "`200` with a new `input_required` result that asks the user once more.",
           "correct": false,
-          "feedback": "B does not fall back to asking again; a `requestState` it cannot verify is rejected outright."
+          "feedback": "B does not ask again. It refuses a `requestState` that it cannot open."
         }
       ],
-      "explanation": "Section 3's `round_robin.py` prints exactly this: the retry on B gets `HTTP 400  error -32602 'Invalid or expired requestState'`, and the same retry sent back to A completes. The default key is process-local; in the script's second run both replicas read one key file, and the same retry completes on B.",
+      "explanation": "Without a setting, each process makes its own key at startup. So a retry succeeds only at the replica that asked, and there only until its next restart. `round_robin.py` in Section 3 shows the same thing with `terminate_process`, and its second run shows the cure: one key for both.",
       "hints": [
-        "Something inside `requestState` protects it from tampering.",
-        "Where does each replica get the key that protection uses, by default?"
+        "Something protects `requestState` against changes.",
+        "Where does each replica get what it needs for that, if nobody sets it?"
       ]
     },
     {
@@ -118,18 +118,18 @@
         "secrets"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "An infrastructure team is told that replicas of a 2026-07-28 server need no sticky sessions and no shared session store. Name the one secret the replicas of a Python SDK server that asks for confirmation through MRTR must still share, and say why.",
+      "updated": "2026-12-24",
+      "prompt": "Your colleagues in infrastructure hear that the replicas of a server for revision 2026-07-28 need no sticky sessions and no shared session store. The server uses the Python SDK and asks for confirmations through MRTR. Which one secret must its replicas still share, and why?",
       "answer": {
-        "model": "The key that seals `requestState` (the `RequestStateSecurity` key): a retry may reach a replica that did not mint the state, and that replica must be able to verify and open it.",
+        "model": "The key that seals `requestState`: a retry may reach another replica than the one that asked, and that replica must be able to open the state.",
         "accept": [
           "^(?![\\s\\S]*\\b(?:maybe|perhaps|possibly|probably|i think|not sure|might be)\\b)(?!\\s*[\\w`./'-]+(?:\\s*(?:,|;|\\n)\\s*[\\w`./'-]+)+\\s*\\.?\\s*$)(?![\\s\\S]*(?:\\bno\\b|\\bnot\\b|n't|\\bnever\\b|\\bnothing\\b)\\s+(?:\\w+\\s+){0,2}?(?:share|shared|need|needs|needed|required|keys?|secrets?)\\b)(?![\\s\\S]*\\b(?:must|should|needs? to|has to|have to)\\s+(?:\\w+\\s+){0,3}?(?:its own|their own|differ\\w*|(?:be\\s+)?(?:unique|separate|distinct|different))\\b)(?=[\\s\\S]*(?:\\b(?:requeststate|request[- ]state)\\b\\W+(?:\\w+\\W+){0,3}?keys?\\b|\\b(?:seal\\w*|unseal\\w*|encrypt\\w*|signing|aes(?:-gcm)?|hmac)\\W+(?:\\w+\\W+){0,2}?keys?\\b|\\bkeys?\\b\\W+(?:\\w+\\W+){0,6}?(?:seal\\w*|unseal\\w*|requeststate|request[- ]state|encrypt\\w*|decrypt\\w*)\\b|\\brequeststatesecurity\\b))(?=[\\s\\S]*(?:\\bretr(?:y|ies)\\b|\\b(?:another|other|different|any|second|every|each)\\s+(?:\\w+\\s+)?(?:replicas?|instances?|process(?:es)?|workers?|servers?|cop(?:y|ies)|containers?)\\b|\\b(?:unseal\\w*|open\\w*|verif\\w*|decrypt\\w*)\\b|\\bdid ?n[o']t\\b))"
         ]
       },
-      "explanation": "Section 3: the SDK seals `requestState` with a key generated per process by default, so a retry that lands on another replica fails with `-32602`. Every replica is built with the same `RequestStateSecurity` key, read from a mounted file, and that key is the deployment's one shared secret.",
+      "explanation": "By default, the SDK seals `requestState` with a key that each process makes for itself, so a retry that reaches another replica fails with `-32602` (Section 3). Give every replica the same `RequestStateSecurity` key, read from a mounted file.",
       "hints": [
-        "Look at what the server hands the client in an `input_required` result and expects back unchanged.",
-        "That value is protected; what does the protection need on the replica that checks it?"
+        "What does the server give the client in an `input_required` result, and expect back unchanged?",
+        "That value is protected. What does another replica need to check it?"
       ]
     },
     {
@@ -147,38 +147,38 @@
         "non-root"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "The runtime stage creates a user `mcp` with uid 10001 and then says `USER 10001` rather than `USER mcp`. What does the numeric form buy?",
+      "updated": "2026-12-24",
+      "prompt": "The second stage of the Dockerfile creates a user `mcp` with the number 10001, and then says `USER 10001` and not `USER mcp`. What is the advantage of the number?",
       "select": "single",
       "options": [
         {
           "key": "a",
-          "text": "A run-as-non-root check can verify it without resolving a name inside the image.",
+          "text": "A check that forbids root can see that it is not root, without looking up a name.",
           "correct": true,
-          "feedback": "Correct. A numeric non-zero uid is checkable from the image metadata alone; a name has to be looked up inside the image first."
+          "feedback": "Correct. A number other than zero says enough by itself. A name would first have to be looked up inside the image."
         },
         {
           "key": "b",
-          "text": "A numeric user is allowed to bind privileged ports below 1024 without extra capabilities.",
+          "text": "A user with a number may open ports below 1024 without extra rights.",
           "correct": false,
-          "feedback": "Neither form changes port privileges, and the server binds 8000 anyway."
+          "feedback": "The form makes no difference to ports, and the server uses 8000 anyway."
         },
         {
           "key": "c",
-          "text": "It makes the container's root filesystem read-only, so the process cannot modify the image.",
+          "text": "It makes the container's file system read-only, so the process cannot change it.",
           "correct": false,
-          "feedback": "The read-only filesystem comes from `read_only: true` in the compose file, not from the `USER` line."
+          "feedback": "That comes from `read_only: true` in the compose file."
         },
         {
           "key": "d",
-          "text": "It turns the SDK's `Origin` validation back on.",
+          "text": "It switches the SDK's check of `Origin` back on.",
           "correct": false,
-          "feedback": "`Origin` validation depends on the bind address or `transport_security=`, not on which user runs the process."
+          "feedback": "That check depends on the bind address or on `transport_security=`, and not on the user."
         }
       ],
-      "explanation": "Section 2 names this as one of the Dockerfile's five decisions: `USER 10001` lets a run-as-non-root admission check verify the user without reading `/etc/passwd` inside the image.",
+      "explanation": "This is one of the five decisions in the table of Section 2. An orchestrator can be told to refuse containers that run as root. With `USER 10001` it can decide that from the image's settings alone.",
       "hints": [
-        "Think about who checks the user, and what that checker can see without starting the container."
+        "Who checks the user, and what can they see before the container starts?"
       ]
     },
     {
@@ -196,39 +196,39 @@
         "logging"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "A server in a container is killed without a chance to flush. Just before, it called `print()` once and logged one line through a `logging.StreamHandler` on standard error. Both streams are pipes and Python is 3.12. What does `PYTHONUNBUFFERED=1` change about what reaches the pipes?",
+      "updated": "2026-12-24",
+      "prompt": "A nightly job in a container writes `copy started` with `print()`, and then a warning about a missing file with `warnings.warn()`. A moment later it is killed, because it uses too much memory. Both standard streams are pipes, and Python is 3.12. You find only one of the two texts in the logs. What would `PYTHONUNBUFFERED=1` have changed?",
       "select": "single",
       "options": [
         {
           "key": "a",
-          "text": "The `print()` line now reaches its pipe; the log line arrives either way.",
+          "text": "`copy started` would be there too. The warning arrived without it.",
           "correct": true,
-          "feedback": "Correct. Piped standard output is block-buffered unless the variable is set, while standard error is line-buffered and the handler flushes each record."
+          "feedback": "Correct. Without the variable, Python collects standard output in blocks when it goes to a pipe. The warning goes to standard error, which is written line by line."
         },
         {
           "key": "b",
-          "text": "The log line on standard error is saved; without the variable it would be lost in the buffer.",
+          "text": "The warning would be there too. `copy started` arrived without it.",
           "correct": false,
-          "feedback": "That has the two streams backwards. `buffering.py` shows the log line arrives either way, because standard error is line-buffered and logging flushes per record."
+          "feedback": "It is the other way round. Warnings go to standard error, and that is written line by line in any case."
         },
         {
           "key": "c",
-          "text": "Both lines are lost either way, because a killed process never flushes anything.",
+          "text": "Nothing, because a killed process loses whatever it has not written.",
           "correct": false,
-          "feedback": "With the variable set, standard output is written through, so the `print()` line is already in the pipe when the process dies."
+          "feedback": "That is true, but with the variable set there is nothing left to lose. `print()` writes at once."
         },
         {
           "key": "d",
-          "text": "Nothing visible; the variable only stops Python from writing `.pyc` bytecode files at import.",
+          "text": "Nothing visible, because the variable only stops Python from writing `.pyc` files.",
           "correct": false,
-          "feedback": "That is `PYTHONDONTWRITEBYTECODE`, the other variable on the same `ENV` line."
+          "feedback": "That is `PYTHONDONTWRITEBYTECODE`, its neighbour in the Dockerfile."
         }
       ],
-      "explanation": "Section 2's `buffering.py` prints `stdout pipe: (nothing)` without the variable and the `print()` line with it, while the logging line reaches standard error in both runs; the child reports `stderr line_buffering=True` by default.",
+      "explanation": "`print()` writes to standard output, and `warnings.warn()` to standard error. Only the first waits in a buffer when it goes to a pipe. Section 2 measures this with `buffering.py`, for a log line in place of the warning.",
       "hints": [
-        "The two streams are not buffered the same way when they are pipes.",
-        "Which of the two lines went through a handler that flushes after every record?"
+        "To which stream does each of the two write?",
+        "Which stream is collected in blocks when it goes to a pipe?"
       ]
     },
     {
@@ -246,12 +246,12 @@
         "reproducibility"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "Match each line of the post's Dockerfile to the failure it prevents.",
+      "updated": "2026-12-24",
+      "prompt": "Match each line of the post's Dockerfile with the trouble it prevents. One trouble is left over.",
       "left": [
         {
           "key": "a",
-          "text": "`FROM python:3.12-slim-bookworm` rather than `python:3.12-slim`"
+          "text": "`FROM python:3.12-slim-bookworm`, and not `python:3.12-slim`"
         },
         {
           "key": "b",
@@ -273,27 +273,27 @@
       "right": [
         {
           "key": "p",
-          "text": "The base image moving to a new Debian release under the same tag"
+          "text": "The base image jumps to a new Debian release under the same name"
         },
         {
           "key": "q",
-          "text": "A newer resolver undoing the reproducibility the lockfile provides"
+          "text": "A newer version of the package tool behaves differently"
         },
         {
           "key": "r",
-          "text": "A run-as-non-root check that cannot verify a user name"
+          "text": "A check against root cannot verify a user name"
         },
         {
           "key": "s",
-          "text": "A `print()` line lost when the process is killed"
+          "text": "A line from `print()` is lost when the process is killed"
         },
         {
           "key": "t",
-          "text": "Scripts in `.venv/bin` whose first line points at a missing directory"
+          "text": "The scripts in `.venv/bin` point to a directory that does not exist"
         },
         {
           "key": "u",
-          "text": "`Origin` validation switched off by the `0.0.0.0` bind"
+          "text": "The bind to `0.0.0.0` switches off the check of `Origin`"
         }
       ],
       "answer": {
@@ -303,9 +303,9 @@
         "d": "s",
         "e": "t"
       },
-      "explanation": "Section 2 walks the five decisions in this order. The distractor, `Origin` validation, is fixed by `transport_security=` or the ingress (section 4); no line of the Dockerfile addresses it, and its `CMD` is what binds `0.0.0.0`.",
+      "explanation": "The five pairs are the rows of the table in Section 2. No line of the Dockerfile helps against the sixth trouble, and its `CMD` even causes it. The repair is `transport_security=` or a check at the ingress (Section 4).",
       "hints": [
-        "Each line pins, fixes, or relocates something; ask what would drift or break without it."
+        "For each line, ask what could change or break without it."
       ]
     },
     {
@@ -323,8 +323,8 @@
         "traceparent"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "In `trace_meta.py`'s HTTP case, a host turn calls `tools/call` through the SDK client, the server handles it, and a backend call is made underneath. Counting only those four spans, how many distinct trace identifiers and how many distinct span identifiers appear?",
+      "updated": "2026-12-24",
+      "prompt": "A host opens a span for its turn and calls a tool through the SDK's client. The client, the server, and the server's query to a database each open one span below it, and `traceparent` arrives at every hop. Count over these four spans: how many different trace identifiers are there, and how many different span identifiers?",
       "answer": {
         "parts": [
           {
@@ -341,12 +341,12 @@
           }
         ]
       },
-      "explanation": "Section 7: the trace identifier `eeca8c285efcea76039d74ed00d0722d` is on all four lines, and each span has its own span identifier; the `traceparent` the client writes carries the client span's identifier, which becomes the server span's parent.",
+      "explanation": "All four spans belong to one trace, so they share its identifier. Each has a span identifier of its own. `traceparent` carries the trace identifier and the identifier of the calling span, which becomes the parent of the next one (Section 7).",
       "hints": [
-        "One of the two `traceparent` fields is stable across hops.",
-        "Every hop opens a new span; how many hops are listed?"
+        "One of the two identifiers in `traceparent` stays the same all the way.",
+        "Each program opens a new span. How many are there?"
       ],
-      "precision_note": "Printed by snippets/trace_meta.py, case 3: four spans (INTERNAL host turn, CLIENT MCP send tools/call, SERVER tools/call, CLIENT backend query) with one trace id. Counting a new trace per hop gives 4 and 4."
+      "precision_note": "The same shape as case 3 of trace_meta.py: four spans (host turn, client, server, backend) with one trace identifier. A new trace at every hop would give 4 and 4."
     },
     {
       "id": "mcp-021-q08",
@@ -363,17 +363,17 @@
         "meta"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "Every other reserved `_meta` key except `progressToken` carries a reverse-domain prefix such as `io.modelcontextprotocol/`. Why are `traceparent`, `tracestate` and `baggage` left without one?",
+      "updated": "2026-12-24",
+      "prompt": "Most reserved keys in `_meta` start with a prefix such as `io.modelcontextprotocol/`. Why do `traceparent`, `tracestate` and `baggage` have none?",
       "answer": {
-        "model": "For compatibility with existing implementations and OpenTelemetry semantic conventions: they keep the standard W3C Trace Context and Baggage names, so a prefixed key would be one no instrumentation reads.",
+        "model": "For compatibility with existing implementations and with the OpenTelemetry conventions: they keep the standard names, which tracing libraries already look for.",
         "accept": [
           "^(?![\\s\\S]*\\b(?:maybe|perhaps|possibly|probably|i think|not sure|might be)\\b)(?!\\s*[\\w`./'-]+(?:\\s*(?:,|;|\\n)\\s*[\\w`./'-]+)+\\s*\\.?\\s*$)(?![\\s\\S]*\\bnot\\s+(?:for\\s+|to\\s+)?(?:be\\s+)?(?:compat|match|recogni))(?![\\s\\S]*\\b(?:n't|not)\\s+(?:matter|part of|related))(?![\\s\\S]*\\b(?:just|only|simply|because they are|since they are)\\s+(?:\\w+\\s+)?(?:optional|shorter|smaller|to save))(?=[\\s\\S]*(?:\\b(?:compatib\\w*|interop\\w*|existing|conventions?|already|standard|same\\s+names?)\\b|\\b(?:match\\w*|keep\\w*|reus\\w*|follow\\w*)\\s+(?:\\w+\\s+){0,3}?(?:opentelemetry|otel|w3c|trace context|standard|names?|conventions?)|\\b(?:w3c|opentelemetry|otel|trace context)\\W+(?:\\w+\\W+){0,3}?names?\\b|\\b(?:instrumentation|librar(?:y|ies)|propagators?|tools?|collectors?|tracers?)\\s+(?:\\w+\\s+){0,3}?(?:read|reads|expect\\w*|recogni[sz]\\w*|look for|understand\\w*|use|uses)\\b))(?=[\\s\\S]*\\b(?:opentelemetry|otel|w3c|trace context|implementations?|instrumentation|librar(?:y|ies)|propagators?|tracing)\\b)"
         ]
       },
-      "explanation": "Section 7 quotes the Base protocol page: the exception \"exists to maintain compatibility with existing implementations and OpenTelemetry semantic conventions for MCP\". A spelling such as `io.modelcontextprotocol/traceparent` is a key no instrumentation library reads.",
+      "explanation": "Section 7 quotes the Base protocol page: the exception \"exists to maintain compatibility with existing implementations and OpenTelemetry semantic conventions for MCP\". A library that follows those conventions would not find a key such as `io.modelcontextprotocol/traceparent`.",
       "hints": [
-        "These three names were not invented by MCP."
+        "MCP did not invent these three names."
       ]
     },
     {
@@ -384,46 +384,46 @@
       "outcomes": [
         "o3"
       ],
-      "section": "12",
+      "section": "7",
       "est_minutes": 4,
       "tags": [
         "testing",
         "trace-context"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "A test opens `Client(mcp)` in memory, calls a tool inside a span for the host's turn, and asserts that the server's span has that host span as its ancestor. The test passes. What has it shown about trace propagation through `_meta`?",
+      "updated": "2026-12-24",
+      "prompt": "A team changes its MCP client, and by mistake the client no longer writes `traceparent` into `_meta`. Their only test connects client and server in memory. It checks that the server's span lies below the host's span, and it still passes. In production, every server span now begins a trace of its own. Why did the test not notice?",
       "select": "single",
       "options": [
         {
           "key": "a",
-          "text": "Nothing: no trace keys crossed; the spans nest through the shared process context.",
+          "text": "In memory, both sides share one process, so the spans find each other without the keys.",
           "correct": true,
-          "feedback": "Correct. `trace_meta.py` prints `trace keys in _meta: none` for every in-memory request, yet the server spans still sit under the host turn."
+          "feedback": "Correct. The server uses the current span of the process if `_meta` names none. In memory that is already the right one, so the test never needed the keys."
         },
         {
           "key": "b",
-          "text": "That `traceparent` crossed in `_meta`, because a server span can only find its parent through that key.",
+          "text": "In memory, the server takes `traceparent` from an HTTP header.",
           "correct": false,
-          "feedback": "The SDK's server falls back to the ambient context when `_meta` carries no valid `traceparent`, and in one process that context already holds the host span."
+          "feedback": "There is no HTTP in memory, and the SDK's client sends no such header in any case."
         },
         {
           "key": "c",
-          "text": "That the same propagation works over stdio, since in memory and stdio share the dispatcher.",
+          "text": "The server remembers the `traceparent` of the last run that worked.",
           "correct": false,
-          "feedback": "The in-memory client uses a direct dispatcher that does no injection; the test says nothing about the dispatcher stdio and HTTP use."
+          "feedback": "It remembers nothing of the kind. Each request is looked at by itself."
         },
         {
           "key": "d",
-          "text": "That `baggage` reached the server, since baggage travels with the span.",
+          "text": "The trace travels in `baggage` as well, and that key was still written.",
           "correct": false,
-          "feedback": "No trace key, `baggage` included, crossed in the in-memory case; only a real transport shows it arriving in `_meta`."
+          "feedback": "`baggage` holds your own names and values. It does not say which span is calling."
         }
       ],
-      "explanation": "Section 12 and case 4 of `trace_meta.py`: in memory the server receives no trace keys and the spans still nest through the shared context, so the test looks right while nothing crossed the wire. Over HTTP, case 3, the same call carries `traceparent` and `baggage` in `_meta`.",
+      "explanation": "A test in memory shows that spans are opened, and nothing about the way through the message (end of Section 7). Test over a real transport, and look at the keys that the server has received.",
       "hints": [
-        "Ask what else, besides `_meta`, could connect two spans when both live in one process.",
-        "Compare what the server printed as received in the in-memory case and in the HTTP case."
+        "What else can connect two spans, if both are in one process?",
+        "What is different about the two sides in production?"
       ]
     },
     {
@@ -441,24 +441,24 @@
         "spans"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "Order the four spans of `trace_meta.py`'s HTTP case from the root down, so that each span's parent is the one before it.",
+      "updated": "2026-12-24",
+      "prompt": "Four spans belong to one tool call. Put them in order, beginning with the root, so that each one is the parent of the next.",
       "items": [
         {
           "key": "a",
-          "text": "SERVER `tools/call get_system_info`"
+          "text": "SERVER, the span for the `tools/call` that arrived"
         },
         {
           "key": "b",
-          "text": "INTERNAL `host turn`"
+          "text": "INTERNAL, the host's turn"
         },
         {
           "key": "c",
-          "text": "CLIENT `backend query (stand-in)`"
+          "text": "CLIENT, the query to the database"
         },
         {
           "key": "d",
-          "text": "CLIENT `MCP send tools/call get_system_info`"
+          "text": "CLIENT, the span for sending the `tools/call`"
         }
       ],
       "answer": [
@@ -467,9 +467,9 @@
         "a",
         "c"
       ],
-      "explanation": "Section 7's transcript: the host turn is the root, the client's send span is its child and its id goes out in `traceparent`, the server's span names that id as parent, and the backend span opened during handling is the server span's child.",
+      "explanation": "The host's turn is the root. The client's span lies below it, and its identifier goes into `traceparent`. The server's span names it as its parent, and the query is made while the server handles the call (Section 7).",
       "hints": [
-        "The span whose identifier travels in `traceparent` is the one the server's span hangs from."
+        "The span named in `traceparent` is the parent of the server's span."
       ]
     },
     {
@@ -487,38 +487,38 @@
         "cache-scope"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "A server returns from `tools/list` only the tools the caller's access token is scoped for, and wants clients to reuse the list for a minute. Which caching fields should the result carry?",
+      "updated": "2026-12-24",
+      "prompt": "A server's `tools/list` contains only the tools that the caller's access token allows. Clients should be able to reuse the list for a minute. Which caching fields belong in the result?",
       "select": "single",
       "options": [
         {
           "key": "a",
           "text": "`ttlMs: 60000` with `cacheScope: \"private\"`.",
           "correct": true,
-          "feedback": "Correct. The list differs per caller, so a cache must not be shared across authorization contexts; the TTL can still let each caller reuse its own copy."
+          "feedback": "Correct. The list depends on the caller, so it must not be shared between access tokens. Each caller can still reuse their own copy."
         },
         {
           "key": "b",
-          "text": "`ttlMs: 60000` with `cacheScope: \"public\"`, since the server checks scopes on every `tools/call` anyway.",
+          "text": "`ttlMs: 60000` with `cacheScope: \"public\"`, because the server checks every `tools/call` anyway.",
           "correct": false,
-          "feedback": "Per-primitive checks are required, but `\"public\"` lets a shared gateway hand this caller's catalog to the next caller, which is the leak the scope exists to prevent."
+          "feedback": "Those checks are necessary, but `\"public\"` lets a shared gateway give this caller's list to the next one."
         },
         {
           "key": "c",
-          "text": "No caching fields, since filtered lists are not cacheable.",
+          "text": "No caching fields, because a filtered list cannot be cached.",
           "correct": false,
-          "feedback": "`tools/list` is one of the six methods that MUST carry both fields on a complete result; filtering changes the scope, not the obligation."
+          "feedback": "`tools/list` is one of the six methods whose complete results MUST carry both fields. The filter only decides the scope."
         },
         {
           "key": "d",
-          "text": "`ttlMs: -1` to mark the result as never shareable.",
+          "text": "`ttlMs: -1`, to say that the result must not be shared.",
           "correct": false,
-          "feedback": "A negative TTL is treated as zero and the SDK's `CacheHint` refuses it; sharing is what `cacheScope` controls."
+          "feedback": "The SDK's `CacheHint` refuses a negative time. Who may get the answer is a matter for `cacheScope`."
         }
       ],
-      "explanation": "Section 6: `\"private\"` means caches MUST NOT be shared across authorization contexts, and the specification warns that a `\"public\"` result may be shared even from an authenticated endpoint. A list filtered by credential is private.",
+      "explanation": "With `\"private\"`, caches MUST NOT be shared across authorisation contexts (Section 6). The specification also warns that a `\"public\"` result may be shared although it comes from an endpoint with a login.",
       "hints": [
-        "Which of the two fields is about who else may be served this exact response?"
+        "Which of the two fields says who else may get this answer?"
       ]
     },
     {
@@ -535,48 +535,19 @@
         "caching"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "On how many methods must a server include `ttlMs` and `cacheScope` on a result with `resultType: \"complete\"`?",
+      "updated": "2026-12-24",
+      "prompt": "A client sends eleven requests to a server: `server/discover`, `tools/list`, `prompts/list`, `resources/templates/list`, `resources/read` for two different addresses, `prompts/get`, `completion/complete`, and `tools/call` three times. Every result has `resultType: \"complete\"`. How many of the eleven results must carry `ttlMs` and `cacheScope`?",
       "answer": {
         "value": 6,
         "tolerance": 0,
-        "unit": "methods"
+        "unit": "results"
       },
-      "explanation": "Section 6 lists them from the Caching page: `server/discover`, `tools/list`, `prompts/list`, `resources/list`, `resources/templates/list`, and `resources/read`. `tools/call`, `prompts/get` and `completion/complete` carry neither.",
+      "explanation": "Discovery, the three lists, and both reads must carry the fields. That makes six. `prompts/get`, `completion/complete` and `tools/call` have neither (Section 6). `resources/list` would belong to the group too, but this client does not send it.",
       "hints": [
-        "Think of the requests whose answers stay the same between calls, and leave out anything that runs a tool or renders a prompt.",
-        "Do not forget the request a client sends before any list."
+        "Leave out everything that runs a tool, fills in a prompt, or completes an argument.",
+        "Count results, not methods."
       ],
-      "precision_note": "The Caching page's list as section 6 quotes it. Forgetting `server/discover`, as the changelog's own list does, gives 5."
-    },
-    {
-      "id": "mcp-021-q13",
-      "type": "code",
-      "track": "run",
-      "difficulty": 3,
-      "outcomes": [
-        "o4"
-      ],
-      "section": "6",
-      "est_minutes": 12,
-      "tags": [
-        "caching",
-        "cache-scope"
-      ],
-      "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "Write `cache_fields(method, varies_by_caller, ttl_ms)`, which returns the caching fields a result of `method` should carry under revision 2026-07-28: a dict with `ttlMs` and `cacheScope` for the six cacheable methods, and an empty dict for every other method. The scope is `\"private\"` when the result differs by caller and `\"public\"` otherwise. A negative `ttl_ms` for a cacheable method raises `ValueError`. Standard library only.",
-      "kind": "implement",
-      "language": "python",
-      "starter": "def cache_fields(method: str, varies_by_caller: bool, ttl_ms: int) -> dict:\n    \"\"\"The ttlMs and cacheScope a complete result of `method` carries, or {}.\"\"\"\n    raise NotImplementedError\n",
-      "solution": "CACHEABLE = {\n    \"server/discover\",\n    \"tools/list\",\n    \"prompts/list\",\n    \"resources/list\",\n    \"resources/templates/list\",\n    \"resources/read\",\n}\n\n\ndef cache_fields(method: str, varies_by_caller: bool, ttl_ms: int) -> dict:\n    \"\"\"The ttlMs and cacheScope a complete result of `method` carries, or {}.\"\"\"\n    if method not in CACHEABLE:\n        return {}\n    if ttl_ms < 0:\n        raise ValueError(f\"ttl_ms must be >= 0, got {ttl_ms}\")\n    return {\"ttlMs\": ttl_ms, \"cacheScope\": \"private\" if varies_by_caller else \"public\"}\n",
-      "tests": "\nfor m in [\"server/discover\", \"tools/list\", \"prompts/list\", \"resources/list\",\n          \"resources/templates/list\", \"resources/read\"]:\n    assert cache_fields(m, False, 300000) == {\"ttlMs\": 300000, \"cacheScope\": \"public\"}, m\n    assert cache_fields(m, True, 0) == {\"ttlMs\": 0, \"cacheScope\": \"private\"}, m\n\n# Not cacheable: no fields at all, whatever the arguments.\nfor m in [\"tools/call\", \"prompts/get\", \"completion/complete\", \"subscriptions/listen\", \"roots/list\"]:\n    assert cache_fields(m, False, 300000) == {}, m\n    assert cache_fields(m, True, -5) == {}, m\n\n# A filtered list is private; a shared one may be public.\nassert cache_fields(\"tools/list\", True, 60000)[\"cacheScope\"] == \"private\"\n\n# A negative TTL on a cacheable method is refused.\ntry:\n    cache_fields(\"tools/list\", False, -1)\nexcept ValueError:\n    pass\nelse:\n    raise AssertionError(\"a negative ttl_ms must raise ValueError\")\nprint(\"all tests passed\")\n",
-      "expected_output": "all tests passed\n",
-      "explanation": "Section 6 gives the six methods, the rule that `tools/call`, `prompts/get` and `completion/complete` carry neither field, the private scope for a result that varies by caller, and the SDK's own refusal of a negative TTL (`ttl_ms must be >= 0`).",
-      "hints": [
-        "Start from the set of six methods the Caching page names.",
-        "Decide the empty-dict case before validating the TTL, so a non-cacheable method never raises."
-      ]
+      "precision_note": "Applied from the Caching page's list, as quoted in Section 6: 1 + 3 + 2. Without `server/discover`, or with the two reads counted once, it would be 5."
     },
     {
       "id": "mcp-021-q14",
@@ -593,39 +564,39 @@
         "tls"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "The first server sits behind a proxy that ends TLS and forwards plain HTTP. A host is configured with `https://mcp.example.com/mcp/`, with a trailing slash. What does the SDK's own client do?",
+      "updated": "2026-12-24",
+      "prompt": "A server built with the Python SDK sits behind a proxy that ends the encryption and passes plain HTTP on. Nothing tells the server that the client used `https`. A host is configured with `https://notes.example.org/mcp/`, with a slash at the end, and the endpoint is `/mcp`. What does the SDK's own client do?",
       "select": "single",
       "options": [
         {
           "key": "a",
-          "text": "It refuses the redirect as a downgrade to plain HTTP and fails with an `MCPError`.",
+          "text": "It refuses the redirect, because that leads to plain HTTP, and fails with an `MCPError`.",
           "correct": true,
-          "feedback": "Correct. The server's 307 names the scheme it saw, `http`, and the SDK client follows only redirects that stay on the endpoint's origin without a downgrade."
+          "feedback": "Correct. The server answers 307 with an address that begins with `http`, because plain HTTP is what it saw. The client does not go from encrypted to plain."
         },
         {
           "key": "b",
-          "text": "It follows the 307 to `http://mcp.example.com/mcp` and carries on connecting over plain HTTP.",
+          "text": "It follows the redirect to `http://notes.example.org/mcp` and goes on over plain HTTP.",
           "correct": false,
-          "feedback": "That is the danger a redirect chain poses with a careless client; `edge_cases.py` shows the SDK client refusing it."
+          "feedback": "A careless client would do that. The SDK's client refuses."
         },
         {
           "key": "c",
-          "text": "It connects normally, because the server routes `/mcp/` and `/mcp` to the same endpoint.",
+          "text": "It connects normally, because `/mcp/` and `/mcp` lead to the same endpoint.",
           "correct": false,
-          "feedback": "The router treats the two paths as different routes; `/mcp/` answers `307 Temporary Redirect`, not `200`."
+          "feedback": "They are two different paths to the server. `/mcp/` answers with a redirect."
         },
         {
           "key": "d",
-          "text": "It gets `421 Misdirected Request`, because the proxy's `Host` is wrong.",
+          "text": "It gets `421 Misdirected Request`, because the `Host` is wrong.",
           "correct": false,
-          "feedback": "421 comes from a `Host` check, which a `0.0.0.0` bind without `transport_security=` does not perform; the failure here is the redirect."
+          "feedback": "421 comes from the check of `Host`. The redirect is refused before that could matter."
         }
       ],
-      "explanation": "Section 4: `POST /mcp/` answers 307 with a `Location` built from the scheme the application saw, and behind the TLS-terminating proxy that is `http`. The SDK client prints `Redirect to http://mcp.example.com/mcp not followed: it would downgrade this HTTPS endpoint to plain HTTP.`, while the URL without the slash connects.",
+      "explanation": "`POST /mcp/` gets 307, and the new address begins with the scheme that the server saw. Behind such a proxy that is `http`, and the SDK's client does not follow it (Section 4). Configure the address without the slash.",
       "hints": [
-        "What status does the slashed path get, and what scheme goes into its `Location`?",
-        "Would a careful client accept going from https to http?"
+        "What does the server answer for the path with the slash, and how does the new address begin?",
+        "Would a careful client go from `https` to `http`?"
       ]
     },
     {
@@ -643,18 +614,18 @@
         "dns-rebinding"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "The compose file publishes the container only on `127.0.0.1:8000`, so nothing on the network can reach it. Inside, the server binds `0.0.0.0` with no `transport_security=`. Name the attack that can still reach it, and the reason the bind matters.",
+      "updated": "2026-12-24",
+      "prompt": "A compose file publishes a container only on `127.0.0.1:8000`, so no other machine can reach it. Inside, the Python SDK's server binds `0.0.0.0`, without `transport_security=`. Which attack can still reach it, and what has the bind to do with it?",
       "answer": {
-        "model": "DNS rebinding: a page in the user's browser makes a hostname resolve to 127.0.0.1 and talks to the loopback port, and with a 0.0.0.0 bind the SDK checks neither Origin nor Host, so nothing refuses it.",
+        "model": "DNS rebinding: a web page in the user's browser makes a name lead to 127.0.0.1 and talks to the port. With a bind to 0.0.0.0 the SDK checks neither Origin nor Host, so nothing refuses it.",
         "accept": [
           "^(?![\\s\\S]*\\b(?:maybe|perhaps|possibly|probably|i think|not sure|might be)\\b)(?!\\s*[\\w`./'-]+(?:\\s*(?:,|;|\\n)\\s*[\\w`./'-]+)+\\s*\\.?\\s*$)(?![\\s\\S]*(?:\\bno\\b|\\bnot\\b|n't|\\bnever\\b|\\bcannot\\b)\\s+(?:a\\s+|an\\s+|vulnerable to\\s+|exposed to\\s+|at risk from\\s+|possible\\s+)?(?:dns\\s+)?re-?bind)(?![\\s\\S]*\\bre-?bind\\w*\\s+(?:attacks?\\s+)?(?:is|are|was)\\s*(?:not|n't|impossible|ruled out))(?![\\s\\S]*\\bre-?bind\\w*\\s+(?:attacks?\\s+)?(?:cannot|can't|could not|couldn't))(?!(?=[\\s\\S]*\\b(?:origin|host)\\s+(?:header\\s+)?(?:checks?|validation)\\s+(?:\\w+\\s+)?(?:stops|blocks|prevents|catches|refuses)\\b)(?![\\s\\S]*\\b(?:off|disabled|neither|not|never|no longer)\\b))(?![\\s\\S]*\\b(?:turns?|switch\\w*)\\s+(?:on\\b|(?:the\\s+)?(?:sdk'?s?\\s+)?(?:origin|host|dns)\\s+(?:\\w+\\s+){0,2}?on\\b))(?![\\s\\S]*\\b(?:enables?|arms?)\\s+(?:the\\s+)?(?:sdk'?s?\\s+)?(?:origin|host|check|validation|protection))(?=[\\s\\S]*(?:\\bdns\\W+re-?bind\\w*|\\bre-?bind\\w*\\b|\\bbrowser\\b[\\s\\S]*\\b(?:127\\.0\\.0\\.1|localhost|loopback)\\b))(?=[\\s\\S]*\\b(?:origin|host\\s+(?:header|check|validation)|host\\b|checks?|checked|checking|validat\\w*|protection|refus\\w*|403|421)\\b)"
         ]
       },
-      "explanation": "Section 4: DNS rebinding is aimed at exactly a loopback port, through a page in the user's browser and a hostname made to resolve to `127.0.0.1`. The SDK arms its `Host` and `Origin` checks only for a loopback bind; at `0.0.0.0` the same `Origin: https://evil.example` request gets 200 instead of 403.",
+      "explanation": "DNS rebinding aims at a port on the user's own machine, through a page in the browser there. The SDK checks `Host` and `Origin` by itself only if it binds to `127.0.0.1`, `localhost` or `::1`. With `0.0.0.0`, the foreign request in Section 4 got 200 and not 403.",
       "hints": [
-        "The attacker does not need a network route; the user's own browser is already on the machine.",
-        "Which two headers would refuse that browser's request, and when does the SDK check them?"
+        "The attacker needs no way through the network, because the user's browser is already on the machine.",
+        "Which two headers would give the request away, and when does the SDK check them?"
       ]
     },
     {
@@ -673,36 +644,36 @@
         "status-codes"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "The first server is built with `host=\"0.0.0.0\"` and the section's `HARDENED` settings (`allowed_hosts=[\"mcp.example.com\"]`, `allowed_origins=[\"https://mcp.example.com\"]`). Give the HTTP status for a valid `tools/list` POST sent (1) with `Host: mcp.example.com` and no `Origin`, (2) with `Host: mcp.example.com` and `Origin: https://evil.example`, (3) with `Host: 10.0.0.7:8000` and no `Origin`.",
+      "updated": "2026-12-24",
+      "prompt": "A server binds `0.0.0.0` with `TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=[\"api.library.example\"], allowed_origins=[\"https://desk.library.example\"])`. Three valid `tools/list` requests arrive: (1) with `Host: api.library.example` and `Origin: https://desk.library.example`, (2) with `Host: api.library.example` and `Origin: https://api.library.example`, (3) with `Host: desk.library.example` and no `Origin`. Which HTTP status does each get?",
       "answer": {
         "parts": [
           {
-            "label": "no Origin",
+            "label": "request 1",
             "value": 200,
             "tolerance": 0,
             "unit": ""
           },
           {
-            "label": "evil Origin",
+            "label": "request 2",
             "value": 403,
             "tolerance": 0,
             "unit": ""
           },
           {
-            "label": "balancer Host",
+            "label": "request 3",
             "value": 421,
             "tolerance": 0,
             "unit": ""
           }
         ]
       },
-      "explanation": "Section 4's hardened run: a request without `Origin` passes because a non-browser client sends none, a foreign `Origin` gets `403 Forbidden`, and a `Host` not in `allowed_hosts` gets `421 Misdirected Request` before `Origin` is looked at.",
+      "explanation": "The two lists are separate. Request 1 is in both. Request 2 has a good `Host`, but its `Origin` is not in the list of origins, so it gets `403 Forbidden`. Request 3 names a host that is not in the list of hosts, and gets `421 Misdirected Request`. Section 4 shows the same three statuses for other names.",
       "hints": [
-        "An absent `Origin` is treated differently from a wrong one.",
-        "The `Host` check runs first and has its own status code."
+        "Compare each header only with its own list.",
+        "The check of `Host` comes first and has its own status."
       ],
-      "precision_note": "Printed by snippets/edge_cases.py, section 'host=0.0.0.0, transport_security=HARDENED': 200, 403, 421. Treating a missing Origin as invalid gives 403 for the first part."
+      "precision_note": "Run with mcp==2.3.0 against the first server's application with exactly these settings: 200, 403, 421."
     },
     {
       "id": "mcp-021-q17",
@@ -720,37 +691,37 @@
         "secrets"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "Write the note for an infrastructure team that is about to run three replicas of the first server behind a round-robin balancer. Explain why no session affinity is needed, using what revision 2026-07-28 removed, and then specify how the one shared secret is provisioned, read, and rotated, using what post 08 says about `RequestStateSecurity`.",
+      "updated": "2026-12-24",
+      "prompt": "Write a note for the infrastructure team that will run three replicas of the first server behind a round-robin balancer. Explain why no sticky sessions are needed, with what revision 2026-07-28 removed. Then say how the one shared secret is made, read, and replaced, with what post 08 says about `RequestStateSecurity`.",
       "kind": "design",
       "connects": [
         "mcp-008",
         "mcp-003"
       ],
       "answer_length": "half a page",
-      "solution": "**No affinity.** Under 2026-07-28 there is no `initialize` handshake and no `Mcp-Session-Id` (SEP-2575, SEP-2567): every request carries `io.modelcontextprotocol/protocolVersion` and `io.modelcontextprotocol/clientCapabilities` in `_meta`, so no request depends on which process served the previous one. Cross-call state that is genuinely needed travels in the message, as a handle in tool arguments (post 03) or as `requestState` on an MRTR retry (SEP-2322). Ordinary calls can therefore go to any replica, as `round_robin.py` shows.\n\n**One shared secret.** The SDK seals `requestState`, and by default each process generates its own key at startup, so a confirmation retry routed to another replica fails with `400` and `-32602 Invalid or expired requestState`. Every replica must be built with `MCPServer(\"system-info\", request_state_security=RequestStateSecurity(keys=[key]))`, which the first server does when `SYSTEM_INFO_REQUEST_STATE_KEY_FILE` names the key file.\n\n- Provisioning: generate at least 32 random bytes once (for example `secrets.token_hex(32)`) and store them as an orchestrator secret mounted as a file; put only the file's path in the environment, because the environment is printed by `docker inspect` and inherited by child processes.\n- Reading: read the file at startup, fail loudly if it is missing, empty or short, and never re-read it; the first server refuses to start in each case.\n- Rotation: deploy the new key first in the list with the old one second, so new state is sealed with the new key while state sealed before the change still opens; remove the old key after the 600-second lifetime of sealed state has passed. The first server reads a single key, so this ring needs a small change to `request_state.py`; replacing the file and restarting instead fails every confirmation still in flight under the old key.\n- The server must have a name (or an explicit audience), because the name is sealed into the state.\n\nA restart without a shared key has the same effect as a different replica: state sealed before it cannot be opened.",
+      "solution": "**No sticky sessions.** In revision 2026-07-28 there is no `initialize` handshake (SEP-2575) and no `Mcp-Session-Id` (SEP-2567). Every request carries its protocol version and client capabilities in `_meta`, so it does not matter which process served the one before. State that is needed across calls travels in the message: as a handle in the arguments (post 03), or as `requestState` in an MRTR retry (SEP-2322). Clients of older revisions are the exception. The SDK opens a session for them in one replica, unless the server sets `stateless_http=True`. That has a price: a tool such as `terminate_process` can then no longer ask an older client for a confirmation, and the call fails with `-32600`. So decide first whether older clients must confirm anything.\n\n**One shared secret.** The SDK seals `requestState`, and by default each process makes its own key at startup. A confirmation that reaches another replica then fails with `400` and `-32602`. So every replica gets the same key. The first server does this if `SYSTEM_INFO_REQUEST_STATE_KEY_FILE` names the key file.\n\n- **Making it:** once, with at least 32 random bytes, for example with `secrets.token_hex(32)`. Mount it as a file, and put only the path into the environment, because `docker inspect` prints the environment and child processes inherit it.\n- **Reading it:** at startup. If the file is missing, empty or too short, the server refuses to start.\n- **Replacing it:** in three steps, each finished on all replicas before the next. First `[old, new]`, so that all can open both and still seal with the old key. Then `[new, old]`, so that all seal with the new one. Then `[new]`, once the last old state has expired, after 600 seconds by default. If you begin with `[new, old]`, an updated replica hands out states that the others cannot open yet. The first server reads a single key, so it needs a small change in `request_state.py` first. Until then, a new file and a restart refuse every open confirmation.\n\nA restart without a shared key has the same effect as another replica: earlier states can no longer be opened.",
       "rubric": [
         {
-          "criterion": "Names the removals (no `Mcp-Session-Id`, no `initialize`, self-contained requests) as the reason affinity is unnecessary",
+          "criterion": "Names the removals (no `Mcp-Session-Id`, no `initialize`, each request complete in itself) as the reason why no sticky sessions are needed",
           "points": 2
         },
         {
-          "criterion": "Identifies the `requestState` seal key as the shared secret and the per-process default as the failure, with its symptom",
+          "criterion": "Names the key that seals `requestState` as the shared secret, and describes the failure with one key per process",
           "points": 2
         },
         {
-          "criterion": "Provisions the key as a mounted file of at least 32 random bytes, not as an environment value, read once at startup with a refusal to start when it is missing or empty",
+          "criterion": "Provides the key as a mounted file with at least 32 random bytes, not as an environment value, and has the server refuse to start if it is missing or empty",
           "points": 2
         },
         {
-          "criterion": "Rotates by putting the new key first while the old one still unseals, and retires the old key only after sealed state has expired",
+          "criterion": "Replaces the key so that every replica can open the new key's states before any replica seals with it, and drops the old key only when its states have expired",
           "points": 2
         }
       ],
-      "explanation": "Section 3 joins section 1's removals to post 08's key policy: nothing to pin, one thing to share. The rubric rewards the reason, the failure it prevents, and a provisioning and rotation plan that keeps in-flight confirmations working.",
+      "explanation": "Section 3 connects the removals of Section 1 with the key from post 08. The rubric rewards the reason, the failure, and a plan under which open confirmations survive a change of the key.",
       "hints": [
-        "Start from what a later request used to depend on, and what replaced it.",
-        "Then ask which value one replica mints that another must be able to open, and what opening it needs."
+        "Begin with what a later request once needed from an earlier one, and what took its place.",
+        "For the change of the key, ask at every moment: which replica seals with which key, and who can open it?"
       ]
     },
     {
@@ -769,33 +740,33 @@
         "deployment"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "Critique this deployment of the first server: the Dockerfile's `CMD` binds `0.0.0.0` with no `transport_security=`; the proxy in front ends TLS and forwards plain HTTP with `Host` set to the replica's own address; a custom route `/status` returns the server's version and the name of its database; and the host configuration points at `https://mcp.example.com/mcp/`. For each problem, give the symptom or risk and the fix.",
+      "updated": "2026-12-24",
+      "prompt": "Criticise this deployment of the first server. The Dockerfile's `CMD` binds `0.0.0.0`, without `transport_security=`. The proxy in front ends the encryption and passes plain HTTP on, with the replica's own address as `Host`. A custom route `/status` returns the version of the server and the name of its database. The host is configured with `https://mcp.example.com/mcp/`. For each problem, give the symptom or the risk, and a repair.",
       "kind": "critique",
       "answer_length": "half a page",
-      "solution": "1. **`0.0.0.0` without `transport_security=`.** The SDK arms `Host` and `Origin` validation only for a loopback bind, so the container checks neither and a request with `Origin: https://evil.example` gets 200 where the Streamable HTTP page requires 403. Fix: validate `Origin` at the TLS-terminating ingress, or pass `TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=[...], allowed_origins=[\"https://mcp.example.com\"])`.\n2. **The proxy's `Host`.** Once those settings are passed, a `Host` of the replica's own address is not in `allowed_hosts` and every request gets `421 Misdirected Request`. Fix: forward the public hostname, or list the values the proxy really sends.\n3. **The trailing slash.** `/mcp/` answers `307` with a `Location` built from the scheme the server saw, `http`, because uvicorn trusts `X-Forwarded-Proto` only from loopback by default. The SDK client refuses the downgrade and fails to connect; a careless client would follow it off TLS. Fix: configure `https://mcp.example.com/mcp`, and rewrite `/mcp/` to `/mcp` at the ingress.\n4. **`/status`.** Custom routes are never authenticated, so the version and the database name are public to anyone who can reach the server. Fix: the route says only that the process is up; anything more lives behind authorization or not at all.\n\nA reviewer may add that readiness, which may check the database, should not be the probe that restarts the container.",
+      "solution": "1. **`0.0.0.0` without `transport_security=`.** The SDK checks `Host` and `Origin` by itself only for a loopback address. So a request with `Origin: https://evil.example` gets 200, although the specification requires the check. Repair: check `Origin` at the ingress, or pass `TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=[...], allowed_origins=[\"https://mcp.example.com\"])`.\n2. **The `Host` from the proxy.** As soon as these settings are in place, the replica's own address is not in the list, and every request gets `421 Misdirected Request`. Repair: pass the public name on, or list the values that the proxy really sends.\n3. **The slash at the end.** `/mcp/` answers `307` with an address that begins with `http`, because that is what the server saw. By default, uvicorn believes `X-Forwarded-Proto` only from a proxy on its own machine. The SDK's client refuses to go from encrypted to plain and does not connect. A careless client would follow. Repair: configure `https://mcp.example.com/mcp`, and let the ingress rewrite `/mcp/` to `/mcp`.\n4. **`/status`.** Custom routes need no login, so everybody who can reach the server learns the version and the name of the database. Repair: the route says only that the process is up. Everything else goes behind a login, or away.\n\nA good answer may add that a check of the database belongs to readiness, and must not decide about a restart.",
       "rubric": [
         {
-          "criterion": "Explains that the 0.0.0.0 bind switches off Origin and Host checks, and gives an ingress or `transport_security=` fix",
+          "criterion": "Explains that the bind to `0.0.0.0` switches off the checks of `Origin` and `Host`, and gives a repair at the ingress or with `transport_security=`",
           "points": 2
         },
         {
-          "criterion": "Predicts the 421 from the forwarded Host once the checks are on, and how to fix it",
+          "criterion": "Predicts the 421 for the forwarded `Host` once the checks are on, and says how to repair it",
           "points": 1
         },
         {
-          "criterion": "Explains the 307, its http `Location` behind the TLS proxy, and the client failure or downgrade, with the fix",
+          "criterion": "Explains the 307, its `http` address behind the proxy, and the refusal or downgrade by the client, with the repair",
           "points": 2
         },
         {
-          "criterion": "Identifies `/status` as unauthenticated and limits it to liveness",
+          "criterion": "Sees that `/status` needs no login, and limits it to a sign of life",
           "points": 2
         }
       ],
-      "explanation": "Section 4 measures the bind and the redirect, section 5 the unauthenticated custom route. The scenario combines them the way a real deployment does, which is why each fix has to be given for the layer where it holds.",
+      "explanation": "Section 4 measures the bind and the redirect, and Section 5 the route without a login. Each repair belongs to one layer: the server, the proxy, or the configuration of the host.",
       "hints": [
-        "Two of the problems come from the SDK's defaults, one from the proxy, one from a route.",
-        "For each, ask what `edge_cases.py` or `health_route.py` printed for the same situation."
+        "Two of the problems come from the SDK's defaults, one from the proxy, and one from a route.",
+        "For each, ask what the scripts of Sections 4 and 5 print in the same situation."
       ]
     }
   ]

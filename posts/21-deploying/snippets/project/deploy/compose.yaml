@@ -1,14 +1,14 @@
-# Bring the containerized system-information server up on this machine.
+# Run the system-information server in a container on this machine.
 #
 #   cd posts/21-deploying/snippets/project/deploy
 #   python -c "import secrets; print(secrets.token_hex(32))" > request_state.key
 #   docker compose up --build
 #
-# The second line writes the one secret every replica shares (see `secrets:`
-# below). Generate it once and keep it out of version control.
+# The second line writes the secret that all replicas share (see `secrets:`
+# below). Do it once, and keep the file out of version control.
 #
-# The build context is post 05's project, ../../../../05-first-server/snippets/project/first-server, so this file and the Dockerfile next
-# to it are the only two artifacts post 21 adds to that project.
+# The build context is the project of post 05. This file and the Dockerfile
+# beside it are all that post 21 adds to it.
 
 name: mcp-21-deploy
 
@@ -19,29 +19,28 @@ services:
       dockerfile: ../../../../21-deploying/snippets/project/deploy/Dockerfile
     image: mcp-system-info:0.2.0
 
-    # Published on loopback only. The server inside the container binds
-    # 0.0.0.0 because it has to, but nothing outside this machine can reach it
-    # until you put a reverse proxy in front that terminates TLS and validates
-    # the Origin header. Loopback is not the whole story: a 0.0.0.0 bind checks
-    # neither Host nor Origin, so a page in the user's browser can still reach
-    # these ports through DNS rebinding (a hostname made to resolve to
+    # Published on loopback only, so no other machine can reach the server.
+    # That is half of the protection. Inside, it binds 0.0.0.0 and checks
+    # neither Host nor Origin, so a page in a browser on this machine can still
+    # reach these ports through DNS rebinding (a name that is made to lead to
     # 127.0.0.1).
     #
-    # A range rather than a single port, so `docker compose up --scale
-    # system-info=3` works unchanged: each replica gets its own published port.
-    # Compose provides no load balancer; whatever sits in front picks a port
-    # per request. There is no session to pin, so any replica can answer any
-    # request, including a confirmation retry, because every replica reads the
-    # same requestState key.
+    # Three ports, for up to three replicas: `docker compose up --scale
+    # system-info=3`. A fourth would find no port. The load balancer is yours
+    # to add. A client of revision 2026-07-28 may send a confirmation to any
+    # replica, because all of them read the same key. A process number, though,
+    # means another process in every container, so use several replicas of this
+    # server only for practice.
     ports:
       - "127.0.0.1:8000-8002:8000"
 
-    # The one secret: the key that seals the requestState of the confirmation
-    # round of terminate_process. Without it each replica generates its own key
-    # and a retry that lands on another replica fails with -32602. The secret
-    # is a mounted file, not an environment variable, because `docker inspect`
-    # prints the environment and anything that inherits it can read it too; the
-    # environment carries only the path. The file must be readable by uid 10001.
+    # The shared secret is the key that seals the requestState of
+    # terminate_process. Without it, each replica makes its own key, and a
+    # confirmation that reaches another replica fails with -32602. It is a
+    # mounted file, because `docker inspect` prints environment variables and
+    # child processes inherit them. The variable holds only the path. User
+    # 10001 must be able to read the file. On Linux, Compose keeps the rights
+    # that the file has on your machine.
     environment:
       SYSTEM_INFO_REQUEST_STATE_KEY_FILE: /run/secrets/request_state_key
     secrets:
@@ -55,9 +54,7 @@ services:
     security_opt:
       - no-new-privileges:true
 
-    # A server that reports on the machine it runs on will happily report on
-    # the whole host if you let it. These are the container's limits, not the
-    # server's.
+    # Limits of the container, whatever the server inside it does.
     mem_limit: 256m
     pids_limit: 128
 

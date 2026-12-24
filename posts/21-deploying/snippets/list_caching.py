@@ -1,11 +1,11 @@
-"""Post 21, section 6: the caching fields on the wire, and how a server sets them.
+"""What does a server say about caching its answers? (Post 21, Section 6)
 
-First the unchanged server in posts/05-first-server/snippets/project/first-server/src, which sets no caching
-hints: what `server/discover`, `tools/list` and `tools/call` carry. Then a
-small `catalog` server built here with one hint for `tools/list`, and its
-`tools/list` result as it crosses the wire. Then the two values the hint's
-constructor and the server's constructor refuse. Every request goes to the
-servers' HTTP applications in process over an ASGI transport.
+First the first server, which has no settings for this: the script prints the
+caching fields of three of its answers. Then a small server `catalog` with a
+hint for `tools/list`, and its answer as it crosses the wire. At the end come
+two settings that the SDK refuses. Everything happens inside this process.
+
+Look at `ttlMs` and `cacheScope`, and at the method that has neither.
 """
 
 from __future__ import annotations

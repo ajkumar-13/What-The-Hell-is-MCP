@@ -3,24 +3,24 @@ slug: 21-deploying
 title: "21 - Deploying to production: containers, scaling, and observability"
 summary: "Runs the first server as a container behind a round-robin balancer: what statelessness removed, the one key every replica must share, two SDK edge cases a container triggers, caching hints, and tracing across processes."
 date: 2026-07-26
-updated: 2026-10-09
+updated: 2026-12-24
 status: complete
 part: "Part V - Production"
 level: intermediate
-reading_time: 25
+reading_time: 19
 tags: [mcp, deployment, docker, scaling, opentelemetry, caching]
 hero: diagrams/01-deployment-topology.svg
 prerequisites: [mcp-005, mcp-004]
 code: included
 outcomes:
   - id: o1
-    text: "Containerize an MCP server with a pinned base image and a non-root user."
+    text: "Containerise an MCP server with a pinned base image and a non-root user."
   - id: o2
     text: "Explain to an infrastructure team why no sticky sessions are needed, what replaced them, and the one key every replica must share."
   - id: o3
     text: "Propagate an OpenTelemetry trace across the host, the server, and its backend through `_meta`."
   - id: o4
-    text: "Set `ttlMs` and `cacheScope` on list results without leaking one user's catalog to another."
+    text: "Set `ttlMs` and `cacheScope` on list results without leaking one user's catalogue to another."
   - id: o5
     text: "Reproduce the trailing-slash redirect and the `Origin` check that a `0.0.0.0` bind switches off, and close both."
 recommended: [mcp-003, mcp-020]

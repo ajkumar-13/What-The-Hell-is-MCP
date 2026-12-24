@@ -1,0 +1,35 @@
+{
+  "standard": "2.1.0",
+  "post": "mcp-021",
+  "questions": [
+    {
+      "id": "mcp-021-q13",
+      "type": "code",
+      "track": "run",
+      "difficulty": 3,
+      "outcomes": [
+        "o4"
+      ],
+      "section": "6",
+      "est_minutes": 12,
+      "tags": [
+        "caching",
+        "cache-scope"
+      ],
+      "status": "reviewed",
+      "updated": "2026-12-24",
+      "prompt": "Write `cache_fields(method, varies_by_caller, ttl_ms)`. It returns the caching fields that a complete result of `method` should carry in revision 2026-07-28: a dictionary with `ttlMs` and `cacheScope` for the six cacheable methods, and an empty dictionary for every other method. The scope is `\"private\"` if the result depends on the caller, and `\"public\"` otherwise. A negative `ttl_ms` for a cacheable method raises `ValueError`. Use only the standard library.",
+      "kind": "implement",
+      "language": "python",
+      "starter": "def cache_fields(method: str, varies_by_caller: bool, ttl_ms: int) -> dict:\n    \"\"\"The ttlMs and cacheScope a complete result of `method` carries, or {}.\"\"\"\n    raise NotImplementedError\n",
+      "solution": "CACHEABLE = {\n    \"server/discover\",\n    \"tools/list\",\n    \"prompts/list\",\n    \"resources/list\",\n    \"resources/templates/list\",\n    \"resources/read\",\n}\n\n\ndef cache_fields(method: str, varies_by_caller: bool, ttl_ms: int) -> dict:\n    \"\"\"The ttlMs and cacheScope a complete result of `method` carries, or {}.\"\"\"\n    if method not in CACHEABLE:\n        return {}\n    if ttl_ms < 0:\n        raise ValueError(f\"ttl_ms must be >= 0, got {ttl_ms}\")\n    return {\"ttlMs\": ttl_ms, \"cacheScope\": \"private\" if varies_by_caller else \"public\"}\n",
+      "tests": "\nfor m in [\"server/discover\", \"tools/list\", \"prompts/list\", \"resources/list\",\n          \"resources/templates/list\", \"resources/read\"]:\n    assert cache_fields(m, False, 300000) == {\"ttlMs\": 300000, \"cacheScope\": \"public\"}, m\n    assert cache_fields(m, True, 0) == {\"ttlMs\": 0, \"cacheScope\": \"private\"}, m\n\n# Not cacheable: no fields at all, whatever the arguments.\nfor m in [\"tools/call\", \"prompts/get\", \"completion/complete\", \"subscriptions/listen\", \"roots/list\"]:\n    assert cache_fields(m, False, 300000) == {}, m\n    assert cache_fields(m, True, -5) == {}, m\n\n# A filtered list is private; a shared one may be public.\nassert cache_fields(\"tools/list\", True, 60000)[\"cacheScope\"] == \"private\"\n\n# A negative TTL on a cacheable method is refused.\ntry:\n    cache_fields(\"tools/list\", False, -1)\nexcept ValueError:\n    pass\nelse:\n    raise AssertionError(\"a negative ttl_ms must raise ValueError\")\nprint(\"all tests passed\")\n",
+      "expected_output": "all tests passed\n",
+      "explanation": "Section 6 names the six methods, and says that `tools/call`, `prompts/get` and `completion/complete` have neither field. A result that depends on the caller is private. The refusal of a negative time copies the SDK's `CacheHint`.",
+      "hints": [
+        "Begin with a set of the six methods.",
+        "Decide about the empty dictionary before you check the time, so that other methods never raise an error."
+      ]
+    }
+  ]
+}

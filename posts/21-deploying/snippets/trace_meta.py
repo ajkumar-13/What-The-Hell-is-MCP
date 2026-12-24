@@ -1,23 +1,17 @@
-"""Post 21, section 7: trace context in `_meta`, measured on the first server.
+"""How does a trace get from the host to the backend? (Post 21, Section 7)
 
-`mcp==2.3.0` ships OpenTelemetry instrumentation: its server opens a span for
-every message it receives, parented on the `traceparent` in that message's
-`_meta`, and its client writes `traceparent` into the requests it sends over a
-transport. With no tracer provider installed both are silent. The root
-environment carries the OpenTelemetry API but not an exporter, so this script
-installs the smallest tracer provider the API allows: it records each span's
-name, kind, trace id, span id, and parent, exports nothing, and draws its ids
-from a seeded generator so every run prints the same values.
+`mcp==2.3.0` can write trace keys into `_meta` and open spans, but it stays
+silent without a tracer provider. So the script brings a tiny one: it records
+the name, kind and identifiers of each span and sends nothing anywhere. Its
+identifiers come from a fixed seed, so every run prints the same values.
 
-It also appends one middleware to the server in this process that prints the
-tracing keys each request's `_meta` arrived with and, for `tools/call`, opens
-one span standing in for the backend call a tool body would make. Nothing in
-posts/05-first-server/snippets/project/first-server is changed on disk.
+A small middleware prints the trace keys that reached the server. For
+`tools/call` it also opens a span that stands for a database query.
 
-Four cases: a hand-written HTTP request carrying the Base protocol page's
-example trace keys; the same request with none; the SDK's own client over
-HTTP, called inside a span that stands for the host's turn, with one baggage
-entry; and the same call through the in-memory `Client(mcp)`.
+There are four cases: a request by hand with the example keys of the
+specification, one without keys, the SDK's client over HTTP, and the same
+client in memory. Follow one span identifier from line to line, and compare
+the last two cases.
 """
 
 from __future__ import annotations

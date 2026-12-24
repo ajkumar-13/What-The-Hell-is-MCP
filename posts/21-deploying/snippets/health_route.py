@@ -1,10 +1,11 @@
-"""Post 21, section 5: a liveness route, and the authorization it does not get.
+"""Does a custom route ask for a login? (Post 21, Section 5)
 
-Builds post 20's protected server from posts/20-authorization/snippets/project/auth/src (bearer tokens required
-on the MCP endpoint), adds one custom route to that instance in this process,
-and speaks to its HTTP application in process over an ASGI transport, so no
-socket is opened. Prints what the MCP endpoint and the custom route each answer
-with no token and with an unknown one. Nothing in code/ is changed on disk.
+The script takes the protected server of post 20, which wants a bearer token,
+and adds one route to it. Then it calls the MCP endpoint and the new route,
+without a token and with an unknown one. Everything happens inside this
+process, so nothing listens on a port.
+
+Compare the status codes of the two addresses.
 """
 
 from __future__ import annotations
