@@ -16,11 +16,14 @@ from __future__ import annotations
 
 import dataclasses
 import inspect as pyinspect
+import socket
+import threading
 import unicodedata
 
 import pytest
 import urllib3
-from kubernetes.client import ApiClient, Configuration, CoreV1Api
+from kubernetes.client import ApiClient, Configuration, CoreV1Api, V1Container
+from kubernetes.client.rest import ApiException
 from mcp import Client
 from mcp_types import ElicitResult
 
@@ -28,7 +31,7 @@ from k8s_responder import cluster, mcp
 from k8s_responder import diagnose as diagnose_module
 from k8s_responder import inspect as inspect_module
 
-from conftest import make_deployment, make_replica_set
+from conftest import make_deployment, make_pod, make_replica_set, make_template
 
 APPROVE = {"approve": True, "reason": "paged at 02:00"}
 REFUSE = {"approve": False}
@@ -55,6 +58,27 @@ def answering(action: str, content: dict | None = None, seen: list | None = None
         return ElicitResult(action=action, content=content)
 
     return Client(mcp, elicitation_callback=callback)
+
+
+def deciding(answers: list, seen: list, meanwhile=lambda: None, mode: str = "auto"):
+    """A client whose user gives one answer per question.
+
+    `meanwhile` happens to the cluster while the first question is on the screen.
+    `mode="legacy"` is a client from before 2026-07-28: the question comes in the
+    middle of the call, and the resolver does not run again after the answer.
+    """
+
+    async def callback(context, params):
+        seen.append(params.message)
+        if len(seen) == 1:
+            meanwhile()
+        return ElicitResult(**answers[len(seen) - 1])
+
+    return Client(mcp, elicitation_callback=callback, mode=mode)
+
+
+YES = {"action": "accept", "content": APPROVE}
+NO = {"action": "decline"}
 
 
 def symbols(text: str) -> list[str]:
@@ -451,7 +475,7 @@ async def test_the_question_is_asked_once_and_shows_the_whole_preview(fake):
     re-runs the resolver on every round. Anything live in the message, a
     timestamp or the current replica count, re-renders differently, the answer
     looks stale, and the call loops until it hits the round limit. So the
-    preview is built from the arguments and nothing else.
+    preview of a scale is built from the arguments and nothing else.
     """
     seen: list[str] = []
     async with answering("accept", APPROVE, seen=seen) as c:
@@ -578,6 +602,105 @@ async def test_a_pod_with_no_controller_is_not_deleted(fake):
     assert fake.deleted == []
 
 
+async def test_a_restart_never_deletes_the_replacement(fake, monkeypatch):
+    """A StatefulSet gives the new pod the old name, here between read and delete."""
+    fake.pods.append(make_pod("db-0", owner="StatefulSet/db"))
+    delete = fake.core.delete_namespaced_pod
+
+    def replaced_first(name, namespace, **kw):
+        fake.pods = [p for p in fake.pods if p.metadata.name != name]
+        fake.pods.append(make_pod(name, owner="StatefulSet/db"))
+        return delete(name, namespace, **kw)
+
+    monkeypatch.setattr(fake.core, "delete_namespaced_pod", replaced_first)
+    async with answering("accept", APPROVE) as c:
+        result = await c.call_tool("restart_pod", {"pod_name": "db-0"})
+
+    assert result.is_error is True
+    assert "409 Conflict" in result.content[0].text
+    assert fake.deleted == []
+
+
+async def test_a_new_pod_under_the_old_name_is_not_taken_for_the_old_one(fake, monkeypatch):
+    fake.pods.append(make_pod("db-0", owner="StatefulSet/db"))
+    delete = fake.core.delete_namespaced_pod
+
+    def replaced_at_once(name, namespace, **kw):
+        delete(name, namespace, **kw)
+        fake.pods.append(make_pod(name, owner="StatefulSet/db"))
+
+    monkeypatch.setattr(fake.core, "delete_namespaced_pod", replaced_at_once)
+    async with answering("accept", APPROVE) as c:
+        result = await c.call_tool("restart_pod", {"pod_name": "db-0"})
+
+    assert "a new pod already has its name" in result.structured_content["outcome"]
+
+
+# --------------------------------------------------------------------------
+# A connection that breaks
+# --------------------------------------------------------------------------
+
+
+@pytest.fixture
+def broken_api(monkeypatch):
+    """The real client, and a server on 127.0.0.1 that hangs up without an answer."""
+    seen: list[str] = []
+    listener = socket.create_server(("127.0.0.1", 0))
+
+    def serve():
+        while True:
+            try:
+                peer, _ = listener.accept()
+            except OSError:
+                return
+            with peer:
+                seen.append(peer.recv(65536).split(b" ")[0].decode())
+
+    threading.Thread(target=serve, daemon=True).start()
+    configuration = Configuration()
+    configuration.host = f"http://127.0.0.1:{listener.getsockname()[1]}"
+    configuration.proxy = None
+    monkeypatch.setattr(Configuration, "_default", configuration)
+    monkeypatch.setattr(cluster.config, "load_incluster_config", lambda: None)
+    yield cluster.connect(), seen
+    listener.close()
+
+
+@pytest.mark.parametrize(
+    ("method", "arguments"),
+    [
+        ("delete_namespaced_pod", {}),
+        ("patch_namespaced_deployment", {"body": {}}),
+        ("patch_namespaced_deployment_scale", {"body": {}}),
+    ],
+)
+async def test_a_change_is_sent_once_and_may_have_been_made(broken_api, method, arguments):
+    connection, seen = broken_api
+    api = connection.core_v1 if method.endswith("pod") else connection.apps_v1
+    with pytest.raises(cluster.ClusterError, match="it may have been made"):
+        await cluster.call(getattr(api, method), name="db-0", namespace="a", **arguments)
+    assert len(seen) == 1
+
+
+async def test_a_read_may_be_repeated(broken_api):
+    connection, seen = broken_api
+    with pytest.raises(cluster.ClusterError, match="connection to the Kubernetes API broke"):
+        await cluster.call(connection.core_v1.read_namespaced_pod, name="db-0", namespace="a")
+    assert seen == ["GET"] * 4
+
+
+@pytest.mark.parametrize(
+    "reason", [urllib3.exceptions.NewConnectionError, urllib3.exceptions.ConnectTimeoutError]
+)
+async def test_an_api_that_was_never_reached_got_no_change(reason):
+    def unreachable(**_kwargs):
+        cause = reason(None, "refused")
+        raise urllib3.exceptions.MaxRetryError(None, "/", cause)
+
+    with pytest.raises(cluster.ClusterError, match="Could not reach the Kubernetes API"):
+        await cluster.call(unreachable)
+
+
 async def test_restarting_a_pod_that_is_already_gone_says_so(fake):
     async with answering("accept", APPROVE) as c:
         result = await c.call_tool("restart_pod", {"pod_name": "ghost"})
@@ -642,6 +765,16 @@ async def test_scaling_a_missing_deployment_reports_it(fake):
 # --------------------------------------------------------------------------
 
 
+async def refused_unasked(arguments: dict) -> str:
+    """The refusal of a rollback that nobody was asked about."""
+    seen: list[str] = []
+    async with answering("accept", APPROVE, seen=seen) as c:
+        result = await c.call_tool("rollback_deployment", arguments)
+    assert seen == []
+    assert result.is_error
+    return result.content[0].text
+
+
 async def test_rollout_history_only_lists_replicasets_this_deployment_owns(fake):
     """`checkout-canary` selects the same labels. It is not part of this history.
 
@@ -679,15 +812,9 @@ async def test_rollback_picks_the_owned_previous_revision(fake):
 
 async def test_rolling_back_to_another_deployments_revision_is_refused(fake):
     """Revision 9 exists in the namespace, and belongs to somebody else."""
-    async with answering("accept", APPROVE) as c:
-        result = await c.call_tool(
-            "rollback_deployment", {"deployment_name": "checkout", "revision": 9}
-        )
-
-    data = result.structured_content
-    assert data["applied"] is False
-    assert "not in the history" in data["outcome"]
-    assert "3, 2, 1" in data["outcome"]
+    text = await refused_unasked({"deployment_name": "checkout", "revision": 9})
+    assert "not in the history" in text
+    assert "3, 2, 1" in text
     assert fake.patches == []
 
 
@@ -783,15 +910,8 @@ async def test_rollback_states_what_it_does_not_restore(fake):
     assert any("spec.replicas was left at 3" in w for w in data["warnings"])
 
 
-async def test_rollback_from_the_first_revision_has_nowhere_to_go(fake):
-    async with answering("accept", APPROVE) as c:
-        result = await c.call_tool(
-            "rollback_deployment", {"deployment_name": "payments"}
-        )
-
-    data = result.structured_content
-    assert data["applied"] is False
-    assert "no recorded history" in data["outcome"]
+async def test_rollback_without_any_history_has_nowhere_to_go(fake):
+    assert "no recorded history" in await refused_unasked({"deployment_name": "payments"})
     assert fake.patches == []
 
 
@@ -810,12 +930,7 @@ async def test_rollback_with_only_the_current_revision_has_nowhere_to_go(fake):
         )
     )
 
-    async with answering("accept", APPROVE) as c:
-        result = await c.call_tool("rollback_deployment", {"deployment_name": "billing"})
-
-    data = result.structured_content
-    assert data["applied"] is False
-    assert "no earlier revision" in data["outcome"]
+    assert "no earlier revision" in await refused_unasked({"deployment_name": "billing"})
     assert fake.patches == []
 
 
@@ -828,6 +943,330 @@ async def test_a_declined_rollback_patches_nothing(fake):
     assert result.structured_content["applied"] is False
     assert fake.patches == []
     assert "patch_namespaced_deployment" not in fake.recorder.names()
+
+
+# --------------------------------------------------------------------------
+# Rollback: the question names the revision, and that revision is restored
+# --------------------------------------------------------------------------
+
+V141 = {"app": "registry.example.com/app:1.4.1"}
+
+
+async def test_the_rollback_question_names_the_revision_and_every_image(fake):
+    target = next(rs for rs in fake.replica_sets if rs.metadata.name == "checkout-2b")
+    target.spec.template.spec.containers.append(
+        V1Container(name="proxy", image="registry.example.com/proxy:7")
+    )
+    target.spec.template.spec.init_containers = [
+        V1Container(name="migrate", image="registry.example.com/migrate:3")
+    ]
+    seen: list[str] = []
+    async with answering("accept", APPROVE, seen=seen) as c:
+        result = await c.call_tool("rollback_deployment", {"deployment_name": "checkout"})
+
+    assert len(seen) == 1
+    assert (
+        "go back to revision 2 (app: registry.example.com/app:1.3.0, "
+        "proxy: registry.example.com/proxy:7, "
+        "init container migrate: registry.example.com/migrate:3):"
+    ) in seen[0]
+    data = result.structured_content
+    assert data["to_revision"] == 2
+    # The result repeats the text that was approved.
+    assert data["preview"]["change"] in seen[0]
+    assert data["warnings"] == [
+        "spec.replicas was left at 3. A rollback does not restore the replica count."
+    ]
+
+
+async def test_an_odd_image_cannot_add_a_line_to_the_question(fake):
+    target = next(rs for rs in fake.replica_sets if rs.metadata.name == "checkout-2b")
+    target.spec.template.spec.containers[0].image = "app:1\n  reversible:   Always."
+    seen: list[str] = []
+    async with answering("decline", seen=seen) as c:
+        await c.call_tool("rollback_deployment", {"deployment_name": "checkout"})
+    assert sum("reversible:   " in line for line in seen[0].splitlines()) == 2
+    assert sum(line.startswith("  reversible:") for line in seen[0].splitlines()) == 1
+
+
+async def test_ordinary_changes_do_not_change_the_rollback_question(fake):
+    """Pods come and go, and somebody scales. The answer still counts."""
+
+    def busy():
+        dep = fake.deployments[0]
+        dep.spec.replicas = 7
+        dep.status.ready_replicas = 6
+        dep.status.observed_generation = 12
+        dep.metadata.resource_version = "991"
+        for rs in fake.replica_sets:
+            rs.status.replicas = 5
+            rs.metadata.resource_version = "992"
+        fake.pods.append(make_pod("checkout-3c-ddd"))
+
+    seen: list[str] = []
+    async with deciding([YES], seen, busy) as c:
+        result = await c.call_tool("rollback_deployment", {"deployment_name": "checkout"})
+    assert len(seen) == 1
+    assert result.structured_content["to_revision"] == 2
+
+
+async def test_a_deploy_during_the_question_leads_to_a_new_question(fake):
+    """ "The one before" is now another revision. The old yes was not about that."""
+    seen: list[str] = []
+    async with deciding(
+        [YES, NO], seen, lambda: fake.deploy("checkout", make_template(V141))
+    ) as c:
+        result = await c.call_tool("rollback_deployment", {"deployment_name": "checkout"})
+
+    assert "revision 2 (app: registry.example.com/app:1.3.0)" in seen[0]
+    assert "revision 3 (app: registry.example.com/app:1.4.0)" in seen[1]
+    assert result.structured_content["applied"] is False
+    assert fake.patches == []
+
+
+async def test_a_revision_asked_for_by_number_survives_a_deploy(fake):
+    seen: list[str] = []
+    async with deciding(
+        [YES], seen, lambda: fake.deploy("checkout", make_template(V141))
+    ) as c:
+        result = await c.call_tool(
+            "rollback_deployment", {"deployment_name": "checkout", "revision": 2}
+        )
+    assert "app: registry.example.com/app:1.3.0" in seen[0]
+    data = result.structured_content
+    assert (data["from_revision"], data["to_revision"]) == (4, 2)
+
+
+async def test_an_old_client_gets_the_revision_it_was_asked_about(fake):
+    """There the resolver runs once, so only the tool body can hold on to it."""
+    seen: list[str] = []
+    async with deciding(
+        [YES],
+        seen,
+        lambda: fake.deploy("checkout", make_template(V141)),
+        mode="legacy",
+    ) as c:
+        result = await c.call_tool("rollback_deployment", {"deployment_name": "checkout"})
+    data = result.structured_content
+    assert (data["from_revision"], data["to_revision"]) == (4, 2)
+    assert data["preview"]["change"] in seen[0]
+
+
+def roll_back_by_hand(fake) -> None:
+    """Somebody else runs `kubectl rollout undo`: revision 2 becomes revision 4."""
+    old = next(rs for rs in fake.replica_sets if rs.metadata.name == "checkout-2b")
+    fake.deploy("checkout", old.spec.template)
+    assert old.metadata.annotations["deployment.kubernetes.io/revision"] == "4"
+
+
+@pytest.mark.parametrize(
+    "mode, refusal",
+    [
+        ("auto", "Revision 2 is not in the history"),
+        ("legacy", "The approved revision 2 is no longer in the history"),
+    ],
+    ids=["auto", "legacy"],
+)
+async def test_an_approved_revision_that_is_gone_is_refused(mode, refusal, fake):
+    seen: list[str] = []
+    async with deciding([YES], seen, lambda: roll_back_by_hand(fake), mode=mode) as c:
+        result = await c.call_tool(
+            "rollback_deployment", {"deployment_name": "checkout", "revision": 2}
+        )
+    text = result.content[0].text
+    assert refusal in text and "4, 3, 1" in text
+    assert len(seen) == 1
+    assert fake.patches == []
+
+
+async def test_a_revision_that_goes_between_two_looks_is_refused(fake):
+    """The last chance: after the resolver has run again, before the patch."""
+    fake.deployment_reads = [lambda: None, lambda: None, lambda: roll_back_by_hand(fake)]
+    async with answering("accept", APPROVE) as c:
+        result = await c.call_tool("rollback_deployment", {"deployment_name": "checkout"})
+    data = result.structured_content
+    assert (data["approved"], data["applied"]) == (True, False)
+    assert "approved revision 2 is no longer" in data["outcome"]
+    assert fake.patches == []
+
+
+async def test_the_question_after_a_rollback_shows_that_it_leads_back(fake):
+    """The numbers have moved: the one before is now the faulty revision."""
+    seen: list[str] = []
+    async with answering("accept", APPROVE, seen=seen) as c:
+        await c.call_tool("rollback_deployment", {"deployment_name": "checkout"})
+        fake.number_revision("checkout")
+        await c.call_tool("rollback_deployment", {"deployment_name": "checkout"})
+    assert "revision 3 (app: registry.example.com/app:1.4.0)" in seen[1]
+
+
+async def test_one_approval_does_not_roll_back_twice(fake):
+    """The same approved retry, sent a second time after the first has worked."""
+    arguments = {"deployment_name": "checkout"}
+    async with deciding([], []) as c:
+        first = await c.session.call_tool(
+            "rollback_deployment", arguments, allow_input_required=True
+        )
+        results = []
+        for _ in range(2):
+            results.append(
+                await c.session.call_tool(
+                    "rollback_deployment",
+                    arguments,
+                    input_responses={key: ElicitResult(**YES) for key in first.input_requests},
+                    request_state=first.request_state,
+                    allow_input_required=True,
+                )
+            )
+            fake.number_revision("checkout")
+    assert results[0].structured_content["applied"] is True
+    assert results[1].result_type == "input_required"
+    assert len(fake.patches) == 1
+
+
+async def test_rolling_back_to_the_current_revision_asks_nobody(fake):
+    text = await refused_unasked({"deployment_name": "checkout", "revision": 3})
+    assert "already at revision 3" in text
+
+
+# --------------------------------------------------------------------------
+# Rollback: a paused deployment
+# --------------------------------------------------------------------------
+
+
+def pause(fake) -> None:
+    fake.deployments[0].spec.paused = True
+
+
+async def test_a_paused_deployment_is_refused_without_asking_anyone(fake):
+    pause(fake)
+    text = await refused_unasked({"deployment_name": "checkout"})
+    assert "kubectl rollout resume deployment/checkout -n default" in text
+    assert fake.patches == []
+
+
+async def test_a_pause_after_the_approval_is_still_noticed(fake):
+    fake.deployment_reads = [lambda: None, lambda: None, lambda: pause(fake)]
+    async with answering("accept", APPROVE) as c:
+        result = await c.call_tool("rollback_deployment", {"deployment_name": "checkout"})
+    data = result.structured_content
+    assert (data["approved"], data["applied"]) == (True, False)
+    assert "paused" in data["outcome"]
+    assert fake.patches == []
+
+
+# --------------------------------------------------------------------------
+# A change that was accepted, and a second read that failed
+# --------------------------------------------------------------------------
+
+
+def forbidden():
+    raise ApiException(status=403, reason="Forbidden")
+
+
+def assert_accepted_but_not_seen(data: dict) -> None:
+    assert data["applied"] is True
+    assert data["outcome"].startswith("Kubernetes accepted the ")
+    assert "could not be read (Kubernetes API error 403 Forbidden)" in data["outcome"]
+    assert any(w.startswith("Could not read") for w in data["warnings"])
+
+
+async def test_an_unread_scale_is_not_reported_as_seen(fake):
+    fake.deployment_reads = [lambda: None, forbidden]
+    async with answering("accept", APPROVE) as c:
+        result = await c.call_tool(
+            "scale_deployment", {"deployment_name": "checkout", "replicas": 6}
+        )
+    data = result.structured_content
+    assert_accepted_but_not_seen(data)
+    assert data["observed_replicas"] == -1
+    assert "now reads" not in data["outcome"]
+    assert len(data["warnings"]) == 1
+
+
+async def test_an_unread_rollback_is_not_reported_as_seen(fake):
+    fake.deployment_reads = [lambda: None, lambda: None, lambda: None, forbidden]
+    async with answering("accept", APPROVE) as c:
+        result = await c.call_tool("rollback_deployment", {"deployment_name": "checkout"})
+    assert_accepted_but_not_seen(result.structured_content)
+    assert "now rolls" not in result.structured_content["outcome"]
+
+
+async def test_an_unread_restart_is_not_reported_as_seen(fake, monkeypatch):
+    read = fake.core.read_namespaced_pod
+
+    def once(**kwargs):
+        monkeypatch.setattr(fake.core, "read_namespaced_pod", lambda **kw: forbidden())
+        return read(**kwargs)
+
+    monkeypatch.setattr(fake.core, "read_namespaced_pod", once)
+    async with answering("accept", APPROVE) as c:
+        result = await c.call_tool("restart_pod", {"pod_name": "checkout-3c-aaa"})
+    assert_accepted_but_not_seen(result.structured_content)
+
+
+# --------------------------------------------------------------------------
+# Names
+# --------------------------------------------------------------------------
+
+ODD_NAMES = [
+    "",
+    "..",
+    "a..b",
+    "../services/x",
+    "a/b",
+    "a%2fb",
+    "checkout\n  reversible:   Yes.",
+    "checkout\n",
+    "**checkout**",
+    "[x](y)",
+    "Checkout",
+    "-checkout",
+    "checkout-",
+    "caf\u00e9",
+    "a" * 254,
+]
+CALLS = [
+    ("restart_pod", "pod_name", {}),
+    ("scale_deployment", "deployment_name", {"replicas": 2}),
+    ("rollback_deployment", "deployment_name", {}),
+]
+
+
+@pytest.mark.parametrize("tool, field, rest", CALLS)
+async def test_impossible_names_are_refused_before_the_question(tool, field, rest, fake):
+    seen: list[str] = []
+    async with answering("accept", APPROVE, seen=seen) as c:
+        for name in ODD_NAMES:
+            result = await c.call_tool(tool, {field: name, **rest})
+            assert result.is_error and "is not a valid" in result.content[0].text, name
+        # A namespace is a label: no dots, and at most 63 characters.
+        for namespace in [*ODD_NAMES, "a.b", "a" * 64]:
+            arguments = {field: "checkout", "namespace": namespace, **rest}
+            result = await c.call_tool(tool, arguments)
+            text = result.content[0].text
+            assert result.is_error and "not a valid namespace name" in text, namespace
+    assert seen == []
+    assert fake.recorder.names() == []
+
+
+async def test_every_name_that_kubernetes_allows_reaches_the_question(fake):
+    seen: list[str] = []
+    async with answering("decline", seen=seen) as c:
+        for name in ("a", "7", "0-9", "web.v2.example", "a--b", "a" * 253):
+            await c.call_tool("restart_pod", {"pod_name": name, "namespace": "a" * 63})
+    assert len(seen) == 6
+
+
+async def test_the_form_says_where_the_reason_goes(fake):
+    async with deciding([], []) as c:
+        first = await c.session.call_tool(
+            "restart_pod", {"pod_name": "checkout-3c-aaa"}, allow_input_required=True
+        )
+    (request,) = first.input_requests.values()
+    text = request.params.requested_schema["properties"]["reason"]["description"]
+    for place in ("server log", "the model reads", "change-cause"):
+        assert place in text
 
 
 # --------------------------------------------------------------------------

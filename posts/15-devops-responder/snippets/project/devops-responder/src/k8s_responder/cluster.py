@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable
 
-import urllib3.exceptions
+import urllib3
 from kubernetes import client, config
 from kubernetes.client.rest import ApiException
 
@@ -159,6 +159,16 @@ class Connection:
     describe: str = "unknown"
 
 
+# urllib3 sends a request again if the connection breaks before the answer comes,
+# and by default it does that with DELETE too. Only a read may be repeated here.
+_RETRIES = urllib3.Retry(3, allowed_methods=frozenset({"GET"}))
+
+# With one of these, no request has left this machine.
+_NEVER_SENT = (
+    urllib3.exceptions.NewConnectionError,
+    urllib3.exceptions.ConnectTimeoutError,
+)
+
 _connection: Connection | None = None
 _connect_lock: asyncio.Lock | None = None
 
@@ -198,9 +208,12 @@ def connect(context: str | None = None) -> Connection:
             active = (active_context or {}).get("name", "")
         where = f"kubeconfig context {active or 'default'}"
 
+    configuration = client.Configuration.get_default_copy()
+    configuration.retries = _RETRIES
+    api = client.ApiClient(configuration)
     conn = Connection(
-        core_v1=client.CoreV1Api(),
-        apps_v1=client.AppsV1Api(),
+        core_v1=client.CoreV1Api(api),
+        apps_v1=client.AppsV1Api(api),
         context=active,
         describe=where,
     )
@@ -253,7 +266,12 @@ async def call(fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Any:
             reason=exc.reason or "",
         ) from exc
     except urllib3.exceptions.HTTPError as exc:
-        raise ClusterError(f"Could not reach the Kubernetes API: {exc}") from exc
+        if isinstance(getattr(exc, "reason", None), _NEVER_SENT):
+            raise ClusterError(f"Could not reach the Kubernetes API: {exc}") from exc
+        raise ClusterError(
+            f"The connection to the Kubernetes API broke: {exc}. If this call was a "
+            "change, it may have been made. Look before you repeat it."
+        ) from exc
 
 
 # --------------------------------------------------------------------------

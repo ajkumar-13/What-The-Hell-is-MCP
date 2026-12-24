@@ -1,18 +1,20 @@
-"""Post 16, sections 2 and 12: what the writing tools publish, and the approval on the wire.
+"""Post 16, section 2: what the writing tools publish, and the approval on the wire.
 
-First publishes, on a throwaway server, a restart tool that takes its approval
-as an ordinary argument, and prints what tools/list shows for it. Then imports
-the package under posts/15-devops-responder/snippets/project/devops-responder/src with the fake cluster of
-tests/conftest.py installed, and prints the input properties and annotations
-tools/list publishes for the three writing tools. Then it calls
-scale_deployment(checkout, 5) through a client whose user approves, over the
-SDK's in-memory stream transport wrapped in a tap, and prints the JSON-RPC
-messages of the two tools/call legs as they crossed the streams. Three things
-are shortened for printing, and each is marked where it was cut: the sealed
-requestState (different on every run), the question text (printed in full by
-preview_answers.py), and the repeated _meta of the second request. Last, what
-a client with no elicitation callback gets. Nothing outside the process is
-contacted.
+Prints four things:
+
+1. a restart tool that takes its approval as an ordinary argument, as
+   tools/list shows it to the model;
+2. the arguments and annotations that the project's three writing tools publish;
+3. the JSON-RPC messages of one approved scale_deployment(checkout, 5), copied
+   as they pass between client and server;
+4. what a client gets that has not declared elicitation.
+
+In the messages, look at the two ids, and at where the answer travels. Three
+things are shortened, and each is marked where it was cut: the sealed
+requestState, which differs on every run; the question, which
+preview_answers.py prints in full; and the repeated _meta of the second
+request. The cluster is the fake one from the project's tests, and nothing
+outside this process is contacted.
 """
 
 from __future__ import annotations
@@ -22,7 +24,7 @@ import json
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the project
 ROOT = Path(__file__).resolve().parents[3]
 PROJECT = ROOT / "posts" / "15-devops-responder" / "snippets" / "project" / "devops-responder"
 

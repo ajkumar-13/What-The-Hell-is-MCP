@@ -8,20 +8,21 @@ capability is gone, not merely discouraged.
 
 Three things are true of every tool below.
 
-**A change is previewed before it is approved.** `ChangePreview` is a pure
-function of the tool's arguments: the operation, the target, the exact API call,
-whether it can be undone, and how far the damage reaches. The same object is put
-to the human in the approval prompt and returned in the result, so what was
-approved and what was reported are provably the same text.
+**A change is previewed before it is approved.** `ChangePreview` names the
+operation, the target, the exact API call, whether it can be undone, and how far
+the damage reaches. The result carries the preview too, computed again from the
+same values, so its text is the one the human was asked about.
 
-**The question is built from the arguments and nothing else.** The SDK pins a
-recorded answer to a SHA-256 digest of the rendered question, and it re-runs the
-resolver on every round of the exchange. Put a live replica count or a timestamp
-in the message and the second round renders a different question, the digest
-stops matching, the answer looks stale, and the call loops until it hits
-`input_required_max_rounds`. So the preview describes the *intended* change,
-which is knowable from the arguments, and the *observed* before-and-after state
-is read in the tool body and returned in the result.
+**The question holds still while a human reads it.** The SDK pins a recorded
+answer to a SHA-256 digest of the rendered question, and it re-runs the resolver
+on every round of the exchange. Put a live replica count or a timestamp in the
+message and the second round renders a different question, the digest stops
+matching, the answer looks stale, and the call loops until it hits
+`input_required_max_rounds`. So restart and scale build their question from the
+arguments alone. A rollback also names the revision it will restore, with its
+images, which has to be looked up. Those change only when somebody deploys, rolls
+back or cleans up, and then the human should be asked again. What the cluster
+looked like before and after is read in the tool body and returned in the result.
 
 **Blast-radius limits are checked in the resolver, before the human is asked.**
 A resolver that raises fails the call without ever rendering an elicitation, so
@@ -37,6 +38,7 @@ the server does not act until it has an answer, not because of a flag.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Annotated, Any
 
@@ -107,16 +109,22 @@ class Approval(BaseModel):
     )
     reason: str = Field(
         default="",
-        description="Optional note recorded in the server log alongside the change.",
+        description=(
+            "Optional note. If the change is made, the note goes into the server log "
+            "and into the result that the model reads. A rollback also stores it on "
+            "the deployment, as kubernetes.io/change-cause. Write nothing "
+            "confidential in it."
+        ),
     )
 
 
 @dataclass
 class ChangePreview:
-    """Exactly what a remediation will do, derived only from its arguments.
+    """What a remediation will do, in the words the human is asked to approve.
 
-    Every field here is knowable before touching the cluster, which is what
-    makes the rendered question stable across rounds of the approval exchange.
+    Built from the tool's arguments and, for a rollback, from the revision it will
+    restore. Nothing in here follows the state of the pods, which is what keeps
+    the rendered question the same across rounds of the approval exchange.
     """
 
     operation: str
@@ -130,7 +138,7 @@ class ChangePreview:
     def as_question(self) -> str:
         """Render the preview as the approval prompt.
 
-        Deterministic by construction: same arguments, same string, same digest.
+        Deterministic by construction: same fields, same string, same digest.
         """
         return "\n".join(
             [
@@ -150,6 +158,38 @@ class ChangePreview:
 # --------------------------------------------------------------------------
 # Blast-radius guards
 # --------------------------------------------------------------------------
+
+
+# The rules of the API server (IsDNS1123Label and IsDNS1123Subdomain in
+# apimachinery's pkg/util/validation). A namespace is a label, and pods and
+# deployments are subdomains: labels joined by single dots.
+_LABEL = "[a-z0-9]([-a-z0-9]*[a-z0-9])?"
+_LABEL_NAME = re.compile(_LABEL)
+_SUBDOMAIN_NAME = re.compile(rf"{_LABEL}(\.{_LABEL})*")
+
+
+def guard_name(kind: str, name: str) -> None:
+    """Refuse a name that no Kubernetes object of this kind can have.
+
+    The names come from the model and stand in the question and in the URL. A line
+    break could add a line of its own to the question, and ".." could point the
+    URL at another object. No valid name contains either.
+    """
+    if kind == "namespace":
+        pattern, longest, allowed = _LABEL_NAME, 63, "lowercase letters, digits and '-'"
+    else:
+        pattern, longest, allowed = (
+            _SUBDOMAIN_NAME,
+            253,
+            "lowercase letters, digits, '-' and single dots",
+        )
+    if len(name) <= longest and pattern.fullmatch(name):
+        return
+    shown = name if len(name) <= 80 else name[:80] + "..."
+    raise PolicyError(
+        f"Refused. {shown!r} is not a valid {kind} name. Kubernetes allows at most "
+        f"{longest} characters: {allowed}, with a letter or digit at both ends."
+    )
 
 
 def guard_namespace(namespace: str) -> None:
@@ -205,7 +245,10 @@ class RestartResult:
 
 @dataclass
 class ScaleResult:
-    """The outcome of scaling one deployment, with observed before and after."""
+    """The outcome of scaling one deployment, with observed before and after.
+
+    A count of -1 means that it was not read.
+    """
 
     approved: bool
     applied: bool
@@ -292,13 +335,12 @@ NOT_RESTORED_BY_ROLLBACK = [
     "current values",
     "objects the template only references: ConfigMaps, Secrets, PersistentVolume"
     "Claims, Services, Ingresses, and any HorizontalPodAutoscaler",
-    "anything changed outside this Deployment, which includes most of what a "
-    "bad deploy actually touches",
+    "anything changed outside this Deployment, such as the schema of a database",
 ]
 
 
 # --------------------------------------------------------------------------
-# Previews, pure functions of the tool arguments
+# Previews
 # --------------------------------------------------------------------------
 
 
@@ -309,7 +351,7 @@ def preview_restart(pod_name: str, namespace: str) -> ChangePreview:
         namespace=namespace,
         change=(
             f"delete pod/{pod_name} so its controller creates a replacement with a "
-            "new name and a new IP address"
+            "new IP address and, unless the controller is a StatefulSet, a new name"
         ),
         api_call=f"DELETE /api/v1/namespaces/{namespace}/pods/{pod_name}",
         reversible=(
@@ -317,7 +359,8 @@ def preview_restart(pod_name: str, namespace: str) -> ChangePreview:
             "replacement is a new pod, not this one resumed."
         ),
         blast_radius=(
-            "One pod. Requests in flight on it are dropped. If the pod turns out "
+            "One pod. Requests still in flight on it when its grace period ends are "
+            "dropped. If the pod turns out "
             "to have no controlling owner this tool refuses, because nothing "
             "would recreate it."
         ),
@@ -350,19 +393,30 @@ def preview_scale(deployment_name: str, replicas: int, namespace: str) -> Change
     )
 
 
+@dataclass(frozen=True)
+class RollbackTarget:
+    """The revision that a rollback will restore, looked up before the question.
+
+    `images` is the text the question shows. `replica_set_uid` tells the tool body
+    which object that text described.
+    """
+
+    revision: int
+    images: str
+    replica_set_uid: str
+
+
 def preview_rollback(
-    deployment_name: str, namespace: str, revision: int
+    deployment_name: str, namespace: str, target: RollbackTarget
 ) -> ChangePreview:
-    target = (
-        f"revision {revision}" if revision > 0 else "the revision before the current one"
-    )
     return ChangePreview(
         operation="roll back deployment",
         target=f"deployment/{deployment_name}",
         namespace=namespace,
         change=(
-            f"replace the whole of spec.template with the pod template from {target}, "
-            "which restores images, environment, resources, and probes together"
+            f"go back to revision {target.revision} ({target.images}): replace the "
+            "whole of spec.template with that revision's, which restores images, "
+            "environment, resources, and probes together"
         ),
         api_call=(
             f"PATCH /apis/apps/v1/namespaces/{namespace}/deployments/"
@@ -370,8 +424,9 @@ def preview_rollback(
             "and /metadata/annotations)"
         ),
         reversible=(
-            "Yes, by rolling forward again. The rollback itself creates a new "
-            "revision, so nothing in the history is lost."
+            "Yes, by rolling forward again. The restored template gets a new "
+            "revision number and gives up its old one, and Kubernetes removes the "
+            "oldest revisions in time."
         ),
         blast_radius=(
             "Every pod of this deployment, replaced according to its rollout "
@@ -387,6 +442,8 @@ def preview_rollback(
 
 
 def confirm_restart(pod_name: str, namespace: str) -> Elicit[Approval]:
+    guard_name("namespace", namespace)
+    guard_name("pod", pod_name)
     guard_namespace(namespace)
     return Elicit(preview_restart(pod_name, namespace).as_question(), Approval)
 
@@ -394,6 +451,8 @@ def confirm_restart(pod_name: str, namespace: str) -> Elicit[Approval]:
 def confirm_scale(
     deployment_name: str, replicas: int, namespace: str
 ) -> Elicit[Approval]:
+    guard_name("namespace", namespace)
+    guard_name("deployment", deployment_name)
     guard_namespace(namespace)
     guard_replicas(replicas)
     return Elicit(
@@ -401,12 +460,67 @@ def confirm_scale(
     )
 
 
-def confirm_rollback(
+async def find_rollback_target(
     deployment_name: str, namespace: str, revision: int
-) -> Elicit[Approval]:
+) -> RollbackTarget:
+    """Decide which revision a rollback restores, or refuse before anyone is asked.
+
+    The SDK runs this again on every round. As long as nobody deploys, the target
+    and so the question stay the same. If the target has changed, the question
+    changes with it, the old answer no longer counts, and the human is asked again.
+    """
+    guard_name("namespace", namespace)
+    guard_name("deployment", deployment_name)
     guard_namespace(namespace)
+
+    deployment = await fetch_deployment(deployment_name, namespace)
+    if is_paused(deployment):
+        raise PolicyError(paused_refusal(deployment_name, namespace))
+
+    replica_sets = await fetch_owned_replica_sets(deployment, namespace)
+    if not replica_sets:
+        raise PolicyError(
+            f"Refused. No ReplicaSet is owned by deployment {deployment_name!r}, "
+            "so there is no recorded history to roll back to."
+        )
+
+    current_revision = revision_of(deployment)
+    ordered = sorted(replica_sets, key=revision_of, reverse=True)
+    if revision > 0:
+        found = next((rs for rs in ordered if revision_of(rs) == revision), None)
+        if found is None:
+            raise PolicyError(
+                f"Refused. Revision {revision} is not in the history of "
+                f"{deployment_name!r}. Available revisions: {revisions_text(ordered)}."
+            )
+    else:
+        found = next((rs for rs in ordered if revision_of(rs) < current_revision), None)
+        if found is None:
+            raise PolicyError(
+                f"Refused. {deployment_name!r} is at revision {current_revision} "
+                "and there is no earlier revision to go back to."
+            )
+
+    if revision_of(found) == current_revision:
+        raise PolicyError(
+            f"Nothing to do. {deployment_name!r} is already at revision "
+            f"{current_revision}."
+        )
+    if not images_of(found.spec.template if found.spec else None):
+        raise PolicyError(
+            f"Refused. Revision {revision_of(found)} has no readable pod template, "
+            "so there is nothing to restore."
+        )
+    return target_from(found)
+
+
+def confirm_rollback(
+    deployment_name: str,
+    namespace: str,
+    target: Annotated[RollbackTarget, Resolve(find_rollback_target)],
+) -> Elicit[Approval]:
     return Elicit(
-        preview_rollback(deployment_name, namespace, revision).as_question(), Approval
+        preview_rollback(deployment_name, namespace, target).as_question(), Approval
     )
 
 
@@ -435,9 +549,9 @@ def _note(approval: ElicitationResult[Approval]) -> str:
 def owned_replica_sets(replica_sets: list[Any], deployment: Any) -> list[Any]:
     """Keep only the ReplicaSets this Deployment actually controls.
 
-    A label selector is not enough and this is not a theoretical concern. Two
-    deployments in one namespace that both select `app=web`, which is exactly
-    what a blue/green or a canary looks like, each see the other's ReplicaSets
+    A label selector is not enough. The Kubernetes documentation advises against
+    overlapping selectors, and nothing prevents them. Two deployments in one
+    namespace that both select `app=web` each see the other's ReplicaSets
     through `list_namespaced_replica_set(label_selector=...)`. Sort those by
     revision and "the previous revision" can be a pod template that belongs to a
     different deployment entirely. Rolling back to it is not a rollback, it is a
@@ -486,6 +600,51 @@ def images_of(template: Any) -> list[str]:
     containers = list(template.spec.containers or [])
     containers += list(template.spec.init_containers or [])
     return [c.image or "" for c in containers]
+
+
+# The characters of an image reference. The API server accepts almost any text as
+# an image, so anything else is quoted before it goes into a question.
+_IMAGE = re.compile(r"[\w.:/@+-]+", re.ASCII)
+
+
+def images_text(template: Any) -> str:
+    """Every container of a pod template with its image, on one line."""
+    parts = []
+    for prefix, containers in (
+        ("", template.spec.containers),
+        ("init container ", template.spec.init_containers),
+    ):
+        for c in containers or []:
+            image = c.image or ""
+            shown = image if _IMAGE.fullmatch(image) else repr(image)
+            parts.append(f"{prefix}{c.name}: {shown}")
+    return ", ".join(parts)
+
+
+def target_from(replica_set: Any) -> RollbackTarget:
+    return RollbackTarget(
+        revision=revision_of(replica_set),
+        images=images_text(replica_set.spec.template),
+        replica_set_uid=replica_set.metadata.uid,
+    )
+
+
+def revisions_text(replica_sets: list[Any]) -> str:
+    numbers = sorted((revision_of(rs) for rs in replica_sets), reverse=True)
+    return ", ".join(str(number) for number in numbers) or "none"
+
+
+def is_paused(deployment: Any) -> bool:
+    return bool(deployment.spec and deployment.spec.paused)
+
+
+def paused_refusal(deployment_name: str, namespace: str) -> str:
+    """`kubectl rollout undo` refuses here too: nothing would roll out."""
+    return (
+        f"Refused. The rollouts of {deployment_name!r} are paused, so a rollback "
+        "would change the template and no pod. Resume them first: kubectl rollout "
+        f"resume deployment/{deployment_name} -n {namespace}"
+    )
 
 
 _serializer: Any = None
@@ -652,7 +811,15 @@ async def restart_pod(
             ],
         )
 
-    await call(conn.core_v1.delete_namespaced_pod, name=pod_name, namespace=namespace)
+    # The pod that was just read, and not whichever pod has its name by now.
+    await call(
+        conn.core_v1.delete_namespaced_pod,
+        name=pod_name,
+        namespace=namespace,
+        body=client.V1DeleteOptions(
+            preconditions=client.V1Preconditions(uid=pod.metadata.uid)
+        ),
+    )
 
     note = _note(approval)
     log.info(
@@ -670,20 +837,28 @@ async def restart_pod(
         after = await call(
             conn.core_v1.read_namespaced_pod, name=pod_name, namespace=namespace
         )
-        state = (
-            "terminating"
-            if after.metadata.deletion_timestamp
-            else "still present with no deletion timestamp"
-        )
+        if after.metadata.uid != pod.metadata.uid:
+            state = "It is gone, and a new pod already has its name."
+        elif after.metadata.deletion_timestamp:
+            state = "It is terminating."
+        else:
+            state = "It is still present with no deletion timestamp."
     except ClusterError as err:
-        state = "gone" if err.status == 404 else f"unverifiable ({err})"
-        if err.status != 404:
+        if err.status == 404:
+            state = "It is gone."
+        else:
+            state = f"The state after it could not be read ({err})."
             warnings.append("Could not read the pod back to confirm the delete.")
 
     outcome = (
-        f"Deleted pod {pod_name!r} in namespace {namespace!r}. It is {state}. "
-        f"{controller} is responsible for creating the replacement; call list_pods "
-        "to see it appear."
+        (
+            f"Kubernetes accepted the deletion of pod {pod_name!r} in namespace "
+            f"{namespace!r}. "
+            if warnings
+            else f"Deleted pod {pod_name!r} in namespace {namespace!r}. "
+        )
+        + f"{state} {controller} is responsible for creating the replacement; call "
+        "list_pods to see it appear."
     )
     if note:
         outcome += f" Reason given: {note}"
@@ -783,32 +958,33 @@ async def scale_deployment(
         note or "(none)",
     )
 
+    # Accepted is all we know until the deployment has been read again.
     warnings: list[str] = []
     try:
         after = await fetch_deployment(deployment_name, namespace)
-        observed = (
-            after.spec.replicas
-            if after.spec and after.spec.replicas is not None
-            else replicas
+        observed = after.spec.replicas
+        direction = "up" if replicas > previous else "down"
+        outcome = (
+            f"Scaled {deployment_name!r} {direction} from {previous} to {replicas} "
+            f"replica(s) in namespace {namespace!r}. spec.replicas now reads "
+            f"{observed}. The pods themselves take time to follow; call list_pods to "
+            "watch them converge."
         )
-    except ClusterError:
-        observed = replicas
+        if observed != replicas:
+            warnings.append(
+                f"The deployment reads back as {observed} replica(s), not {replicas}. "
+                "A HorizontalPodAutoscaler or an admission webhook may be overriding "
+                "this setting."
+            )
+    except ClusterError as err:
+        observed = -1
+        outcome = (
+            f"Kubernetes accepted the change of {deployment_name!r} from {previous} to "
+            f"{replicas} replica(s) in namespace {namespace!r}. The state after it "
+            f"could not be read ({err}). Call list_deployments to check the count."
+        )
         warnings.append("Could not read the deployment back to confirm the new count.")
 
-    if observed != replicas:
-        warnings.append(
-            f"The deployment reads back as {observed} replica(s), not {replicas}. "
-            "A HorizontalPodAutoscaler or an admission webhook may be overriding "
-            "this setting."
-        )
-
-    direction = "up" if replicas > previous else "down"
-    outcome = (
-        f"Scaled {deployment_name!r} {direction} from {previous} to {replicas} "
-        f"replica(s) in namespace {namespace!r}. spec.replicas now reads "
-        f"{observed}. The pods themselves take time to follow; call list_pods to "
-        "watch them converge."
-    )
     if note:
         outcome += f" Reason given: {note}"
 
@@ -837,8 +1013,8 @@ async def get_rollout_history(
     what image it was running.
 
     The listing is filtered by controller owner reference, not only by label
-    selector. Two deployments that select the same labels, which is what a
-    canary looks like, would otherwise appear in each other's history.
+    selector. Two deployments that select the same labels would otherwise appear
+    in each other's history.
 
     Args:
         deployment_name: Name of the deployment.
@@ -873,6 +1049,7 @@ async def get_rollout_history(
 @mcp.tool(title="Roll back a deployment", annotations=DESTRUCTIVE)
 async def rollback_deployment(
     deployment_name: str,
+    target: Annotated[RollbackTarget, Resolve(find_rollback_target)],
     approval: Annotated[ElicitationResult[Approval], Resolve(confirm_rollback)],
     namespace: str = "default",
     revision: int = 0,
@@ -893,10 +1070,14 @@ async def rollback_deployment(
     **What this does not restore.** `spec.replicas`, which lives outside the pod
     template and is deliberately left alone. Deployment-level fields such as
     `spec.strategy` and `minReadySeconds`. Labels on the Deployment object,
-    and its revision and bookkeeping annotations. And everything the template merely references: ConfigMaps,
-    Secrets, PersistentVolumeClaims, Services, and any HorizontalPodAutoscaler.
-    The same lists are returned in `restored` and `not_restored` so the answer
-    travels with the result.
+    and its revision and bookkeeping annotations. And everything the template
+    merely references: ConfigMaps, Secrets, PersistentVolumeClaims, Services, and
+    any HorizontalPodAutoscaler. The same lists are returned in `restored` and
+    `not_restored` so the answer travels with the result.
+
+    The human is asked about one revision, by number and with its images, and that
+    revision is the one restored. If it has left the history since, nothing is
+    changed. A deployment whose rollouts are paused is refused.
 
     Args:
         deployment_name: Name of the deployment.
@@ -905,105 +1086,54 @@ async def rollback_deployment(
             revision immediately before the current one. Use
             `get_rollout_history` to see what is available.
     """
-    preview = preview_rollback(deployment_name, namespace, revision)
-    target_text = f"revision {revision}" if revision > 0 else "the previous revision"
+    preview = preview_rollback(deployment_name, namespace, target)
 
     refused = _refusal(
-        approval, f"rolling {deployment_name} back to {target_text}"
+        approval, f"rolling {deployment_name} back to revision {target.revision}"
     )
     if refused is not None:
         return _rollback_not_applied(
             deployment_name, namespace, preview, refused, approved=False
         )
 
+    # Look again. The target was found before the question on a connection that
+    # asks in the middle of the call, and a moment ago on one that retries.
     conn = await current()
     deployment = await fetch_deployment(deployment_name, namespace)
     current_revision = revision_of(deployment)
     previous_images = images_of(
         deployment.spec.template if deployment.spec else None
     )
+    if is_paused(deployment):
+        return _rollback_not_applied(
+            deployment_name,
+            namespace,
+            preview,
+            paused_refusal(deployment_name, namespace),
+            approved=True,
+            from_revision=current_revision,
+            previous_images=previous_images,
+        )
 
     replica_sets = await fetch_owned_replica_sets(deployment, namespace)
-    if not replica_sets:
+    source = next((rs for rs in replica_sets if target_from(rs) == target), None)
+    if source is None:
         return _rollback_not_applied(
             deployment_name,
             namespace,
             preview,
             (
-                f"Refused. No ReplicaSet is owned by deployment {deployment_name!r}, "
-                "so there is no recorded history to roll back to."
+                f"Refused. The approved revision {target.revision} is no longer in the "
+                f"history of {deployment_name!r}. Available revisions: "
+                f"{revisions_text(replica_sets)}. Call the tool again to be asked "
+                "about one of them."
             ),
             approved=True,
             from_revision=current_revision,
             previous_images=previous_images,
         )
 
-    ordered = sorted(replica_sets, key=revision_of, reverse=True)
-
-    if revision > 0:
-        target = next((rs for rs in ordered if revision_of(rs) == revision), None)
-        if target is None:
-            available = ", ".join(str(revision_of(rs)) for rs in ordered) or "none"
-            return _rollback_not_applied(
-                deployment_name,
-                namespace,
-                preview,
-                (
-                    f"Refused. Revision {revision} is not in the history of "
-                    f"{deployment_name!r}. Available revisions: {available}."
-                ),
-                approved=True,
-                from_revision=current_revision,
-                previous_images=previous_images,
-            )
-    else:
-        target = next(
-            (rs for rs in ordered if revision_of(rs) < current_revision), None
-        )
-        if target is None:
-            return _rollback_not_applied(
-                deployment_name,
-                namespace,
-                preview,
-                (
-                    f"Refused. {deployment_name!r} is at revision {current_revision} "
-                    "and there is no earlier revision to go back to."
-                ),
-                approved=True,
-                from_revision=current_revision,
-                previous_images=previous_images,
-            )
-
-    target_revision = revision_of(target)
-    if target_revision == current_revision:
-        return _rollback_not_applied(
-            deployment_name,
-            namespace,
-            preview,
-            (
-                f"Nothing to do. {deployment_name!r} is already at revision "
-                f"{current_revision}."
-            ),
-            approved=True,
-            from_revision=current_revision,
-            previous_images=previous_images,
-        )
-
-    template = template_as_dict(target.spec.template if target.spec else None)
-    if not template:
-        return _rollback_not_applied(
-            deployment_name,
-            namespace,
-            preview,
-            (
-                f"Refused. Revision {target_revision} has no readable pod template, "
-                "so there is nothing to restore."
-            ),
-            approved=True,
-            from_revision=current_revision,
-            previous_images=previous_images,
-        )
-
+    template = template_as_dict(source.spec.template)
     note = _note(approval)
 
     # The Deployment's annotations as `kubectl rollout undo` computes them, with
@@ -1012,9 +1142,9 @@ async def rollback_deployment(
     # target revision's, so the controller reuses that revision's ReplicaSet,
     # and the ReplicaSet inherits the cause, where `kubectl rollout history`
     # reads it.
-    annotations = rollback_annotations(deployment, target)
+    annotations = rollback_annotations(deployment, source)
     annotations[CHANGE_CAUSE_ANNOTATION] = (
-        f"rollback to revision {target_revision} via k8s-responder"
+        f"rollback to revision {target.revision} via k8s-responder"
         + (f": {note}" if note else "")
     )
 
@@ -1041,11 +1171,17 @@ async def rollback_deployment(
         namespace,
         deployment_name,
         current_revision,
-        target_revision,
+        target.revision,
         note or "(none)",
     )
 
-    restored_images = images_of(target.spec.template if target.spec else None)
+    restored_images = images_of(source.spec.template)
+    done = (
+        f"Rolled {deployment_name!r} back from revision {current_revision} to "
+        f"{target.revision} in namespace {namespace!r}, by replacing the entire pod "
+        "template. Kubernetes now rolls the pods according to the deployment's "
+        "strategy; call"
+    )
     warnings: list[str] = []
     try:
         after = await fetch_deployment(deployment_name, namespace)
@@ -1055,7 +1191,12 @@ async def rollback_deployment(
                 f"The deployment reads back with images {observed}, not "
                 f"{restored_images}. Something else may have written to it."
             )
-    except ClusterError:
+    except ClusterError as err:
+        done = (
+            f"Kubernetes accepted the rollback of {deployment_name!r} from revision "
+            f"{current_revision} to {target.revision} in namespace {namespace!r}. The "
+            f"state after it could not be read ({err}). Call"
+        )
         warnings.append("Could not read the deployment back to confirm the rollback.")
 
     replicas_now = (
@@ -1068,12 +1209,7 @@ async def rollback_deployment(
         "the replica count."
     )
 
-    outcome = (
-        f"Rolled {deployment_name!r} back from revision {current_revision} to "
-        f"{target_revision} in namespace {namespace!r}, by replacing the entire pod "
-        "template. Kubernetes now rolls the pods according to the deployment's "
-        "strategy; call list_pods and list_deployments to watch it finish."
-    )
+    outcome = f"{done} list_pods and list_deployments to watch it finish."
     if note:
         outcome += f" Reason given: {note}"
 
@@ -1083,7 +1219,7 @@ async def rollback_deployment(
         deployment=deployment_name,
         namespace=namespace,
         from_revision=current_revision,
-        to_revision=target_revision,
+        to_revision=target.revision,
         previous_images=previous_images,
         restored_images=restored_images,
         restored=list(RESTORED_BY_ROLLBACK),

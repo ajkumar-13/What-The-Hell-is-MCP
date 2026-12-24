@@ -6,7 +6,7 @@ AppsV1Api. Nothing type-checks those two objects, so a pair of fakes that answer
 the same method names is indistinguishable from a real cluster to every line of
 code under test, including `cluster.call()` and its `asyncio.to_thread` hop.
 
-Two decisions make these fakes worth having.
+Three decisions make these fakes worth having.
 
 **They return real `kubernetes.client` model objects.** `V1Pod`, `V1ContainerStatus`,
 `CoreV1Event`. A dict-shaped fake would let the code under test read
@@ -14,6 +14,10 @@ Two decisions make these fakes worth having.
 attribute is `pod.status.phase` and a missing status is `None` rather than a
 KeyError. The nested-Optional shape of these models is most of what the
 production code has to survive.
+
+**Every read of a deployment or a ReplicaSet is a copy.** The real client builds
+new objects from each response. A fake that handed out its own objects would
+change what a tool has already read, and hide every race.
 
 **They raise real `ApiException`s.** The 404 and 400 branches in `inspect` and
 `remediate` are the ones that decide whether a missing pod is a sentence or a
@@ -28,13 +32,16 @@ from __future__ import annotations
 
 import copy
 import json
+import itertools
 import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 import urllib3
 from kubernetes.client import (
+    ApiClient,
     CoreV1Event,
     CoreV1EventList,
     V1Container,
@@ -121,6 +128,9 @@ def container_status(
     )
 
 
+_POD_NUMBERS = itertools.count(1)
+
+
 def make_pod(
     name: str,
     namespace: str = "default",
@@ -160,6 +170,7 @@ def make_pod(
         metadata=V1ObjectMeta(
             name=name,
             namespace=namespace,
+            uid=f"uid-pod-{next(_POD_NUMBERS)}",  # a new pod never has an old uid
             labels=labels or {"app": "checkout"},
             creation_timestamp=NOW - timedelta(minutes=age_minutes),
             owner_references=owner_refs,
@@ -377,12 +388,15 @@ class FakeCoreV1:
                 return pod
         raise ApiException(status=404, reason="Not Found")
 
-    def delete_namespaced_pod(self, name: str, namespace: str, **kw):
+    def delete_namespaced_pod(self, name: str, namespace: str, body=None, **kw):
         self.state.recorder.record(
             "delete_namespaced_pod", {"name": name, "namespace": namespace, **kw}
         )
         for pod in list(self.state.pods):
             if pod.metadata.name == name and pod.metadata.namespace == namespace:
+                wanted = body.preconditions.uid if body and body.preconditions else None
+                if wanted and wanted != pod.metadata.uid:
+                    raise ApiException(status=409, reason="Conflict")
                 self.state.pods.remove(pod)
                 self.state.deleted.append(f"{namespace}/{name}")
                 return pod
@@ -457,7 +471,9 @@ class FakeAppsV1:
         )
         return V1DeploymentList(
             items=[
-                d for d in self.state.deployments if d.metadata.namespace == namespace
+                copy.deepcopy(d)
+                for d in self.state.deployments
+                if d.metadata.namespace == namespace
             ]
         )
 
@@ -465,6 +481,11 @@ class FakeAppsV1:
         self.state.recorder.record(
             "read_namespaced_deployment", {"name": name, "namespace": namespace, **kw}
         )
+        if self.state.deployment_reads:
+            self.state.deployment_reads.pop(0)()
+        return copy.deepcopy(self._stored(name, namespace))
+
+    def _stored(self, name: str, namespace: str) -> V1Deployment:
         for dep in self.state.deployments:
             if dep.metadata.name == name and dep.metadata.namespace == namespace:
                 return dep
@@ -483,7 +504,7 @@ class FakeAppsV1:
         # suite checks that the caller does it.
         return V1ReplicaSetList(
             items=[
-                rs
+                copy.deepcopy(rs)
                 for rs in self.state.replica_sets
                 if rs.metadata.namespace == namespace
                 and _matches(rs.metadata.labels or {}, label_selector)
@@ -497,16 +518,16 @@ class FakeAppsV1:
             "patch_namespaced_deployment_scale",
             {"name": name, "namespace": namespace, "body": body, **kw},
         )
-        dep = self.read_namespaced_deployment(name, namespace)
+        dep = self._stored(name, namespace)
         dep.spec.replicas = body["spec"]["replicas"]
-        return dep
+        return copy.deepcopy(dep)
 
     def patch_namespaced_deployment(self, name: str, namespace: str, body, **kw):
         self.state.recorder.record(
             "patch_namespaced_deployment",
             {"name": name, "namespace": namespace, "body": body, **kw},
         )
-        dep = self.read_namespaced_deployment(name, namespace)
+        dep = self._stored(name, namespace)
         self.state.patches.append(copy.deepcopy(body))
 
         # Apply enough of the JSON Patch for a read-back to be meaningful.
@@ -515,27 +536,26 @@ class FakeAppsV1:
                 dep.spec.template = _template_from_dict(op["value"])
             elif op.get("op") == "replace" and op.get("path") == "/metadata/annotations":
                 dep.metadata.annotations = dict(op["value"])
-        return dep
+        return copy.deepcopy(dep)
 
 
 def _template_from_dict(value: dict) -> V1PodTemplateSpec:
-    """Rebuild just enough of a pod template for the read-back assertions."""
-    spec = value.get("spec") or {}
-    containers = [
-        V1Container(
-            name=c.get("name", ""),
-            image=c.get("image", ""),
-            env=[
-                V1EnvVar(name=e.get("name", ""), value=e.get("value"))
-                for e in (c.get("env") or [])
-            ],
-        )
-        for c in (spec.get("containers") or [])
-    ]
-    return V1PodTemplateSpec(
-        metadata=V1ObjectMeta(labels=(value.get("metadata") or {}).get("labels") or {}),
-        spec=V1PodSpec(containers=containers),
-    )
+    """The template as the real client would read it back after the patch."""
+    response = SimpleNamespace(data=json.dumps(value))
+    return ApiClient().deserialize(response, "V1PodTemplateSpec")
+
+
+_REVISION = "deployment.kubernetes.io/revision"
+
+
+def _revision(replica_set: V1ReplicaSet) -> int:
+    return int(replica_set.metadata.annotations[_REVISION])
+
+
+def _without_hash(template: V1PodTemplateSpec) -> dict:
+    body = ApiClient().sanitize_for_serialization(template)
+    body["metadata"]["labels"].pop("pod-template-hash", None)
+    return body
 
 
 @dataclass
@@ -550,11 +570,49 @@ class FakeCluster:
     deleted: list = field(default_factory=list)
     patches: list = field(default_factory=list)
     events_forbidden: bool = False
+    # One callable per coming read of a deployment, run just before it is served:
+    # a colleague who changes the cluster, or an API server that refuses.
+    deployment_reads: list = field(default_factory=list)
     recorder: Recorder = field(default_factory=Recorder)
 
     def __post_init__(self) -> None:
         self.core = FakeCoreV1(self)
         self.apps = FakeAppsV1(self)
+
+    def deploy(self, name: str, template: V1PodTemplateSpec) -> None:
+        """Somebody else changes the pod template, and the controller reacts."""
+        dep = self.apps._stored(name, "default")
+        dep.spec.template = copy.deepcopy(template)
+        self.number_revision(name)
+
+    def number_revision(self, name: str) -> None:
+        """What the Deployment controller does to the revisions after a change.
+
+        It looks for the ReplicaSet that already has the deployment's template and
+        gives it the next number. If there is none, it creates one.
+        """
+        dep = self.apps._stored(name, "default")
+        owned = [
+            rs
+            for rs in self.replica_sets
+            if any(ref.uid == dep.metadata.uid for ref in rs.metadata.owner_references)
+        ]
+        newest = max((_revision(rs) for rs in owned), default=0)
+        wanted = _without_hash(dep.spec.template)
+        match = next(
+            (rs for rs in owned if _without_hash(rs.spec.template) == wanted), None
+        )
+        if match is None:
+            match = make_replica_set(
+                f"{name}-{newest + 1}",
+                owner=dep,
+                revision=newest + 1,
+                template=copy.deepcopy(dep.spec.template),
+            )
+            self.replica_sets.append(match)
+        elif _revision(match) < newest:
+            match.metadata.annotations[_REVISION] = str(newest + 1)
+        dep.metadata.annotations[_REVISION] = match.metadata.annotations[_REVISION]
 
     def json_patch(self) -> list:
         """The most recent JSON Patch body, decoded from whatever was sent."""

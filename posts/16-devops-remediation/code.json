@@ -1,0 +1,62 @@
+{
+  "standard": "2.1.0",
+  "post": "mcp-016",
+  "questions": [
+    {
+      "id": "mcp-016-q13",
+      "type": "code",
+      "track": "run",
+      "difficulty": 3,
+      "outcomes": [
+        "o3"
+      ],
+      "section": "7",
+      "est_minutes": 12,
+      "tags": [
+        "rollback",
+        "revisions"
+      ],
+      "status": "reviewed",
+      "updated": "2026-12-24",
+      "prompt": "Write `rollback_target(owned, current, revision=0)`. `owned` holds the ReplicaSets that the deployment owns, in any order. `current` is the number of the revision that runs now. Return the ReplicaSet to go back to. Each ReplicaSet has its revision number, as a string, in `rs.metadata.annotations[\"deployment.kubernetes.io/revision\"]`. `annotations` may be `None`, and the entry may be missing: such a ReplicaSet is never a target. With `revision` above 0, return the ReplicaSet with that number. With 0, return the newest one below `current`. Raise `ValueError` if there is no such ReplicaSet, or if `revision` is the current one.",
+      "kind": "implement",
+      "language": "python",
+      "starter": "REVISION = \"deployment.kubernetes.io/revision\"\n\n\ndef rollback_target(owned, current, revision=0):\n    \"\"\"The ReplicaSet whose template a rollback should restore.\"\"\"\n    return owned[-2]\n",
+      "solution": "REVISION = \"deployment.kubernetes.io/revision\"\n\n\ndef rollback_target(owned, current, revision=0):\n    \"\"\"The ReplicaSet whose template a rollback should restore.\"\"\"\n    numbered = {}\n    for rs in owned:\n        value = (rs.metadata.annotations or {}).get(REVISION)\n        if value is not None:\n            numbered[int(value)] = rs\n    if revision > 0:\n        if revision == current or revision not in numbered:\n            raise ValueError(f\"cannot roll back to revision {revision}\")\n        return numbered[revision]\n    earlier = [number for number in numbered if number < current]\n    if not earlier:\n        raise ValueError(\"there is no earlier revision\")\n    return numbered[max(earlier)]\n",
+      "tests": "\nfrom types import SimpleNamespace as NS\n\n\ndef rs(name, revision=None, annotations=True):\n    notes = {} if annotations else None\n    if revision is not None:\n        notes[\"deployment.kubernetes.io/revision\"] = str(revision)\n    return NS(name=name, metadata=NS(name=name, annotations=notes))\n\n\ndef refused(*args, **kwargs):\n    try:\n        rollback_target(*args, **kwargs)\n    except ValueError:\n        return True\n    return False\n\n\n# After a rollback from 10 to 8, the ReplicaSet of revision 8 has the number 11.\nowned = [rs(\"nine\", 9), rs(\"bare\"), rs(\"eleven\", 11), rs(\"seven\", 7), rs(\"ten\", 10), rs(\"no-notes\", annotations=False)]\n\nassert rollback_target(owned, 11).name == \"ten\", \"the newest revision below 11 is 10 (compare numbers, not strings)\"\nassert rollback_target(owned, 10).name == \"nine\", \"a revision above the current one is not an earlier one\"\nassert rollback_target(list(reversed(owned)), 11).name == \"ten\", \"the order of the list must not matter\"\nassert rollback_target(owned, 11, revision=7).name == \"seven\", \"an explicit revision was not used\"\nassert rollback_target(owned, 11, 9).name == \"nine\", \"an explicit revision was not used\"\nassert refused(owned, 11, revision=8), \"revision 8 is no longer in the history\"\nassert refused(owned, 11, revision=11), \"revision 11 is the current one\"\nassert refused(owned, 7), \"there is no revision below 7, and a ReplicaSet without a number is no target\"\nassert refused([], 1), \"an empty history has no target\"\nprint(\"all rollback target tests passed\")\n",
+      "explanation": "Section 7: \"the one before\" is the newest revision below the current one, and the numbers have gaps, because a rollback gives an old ReplicaSet a new number. The annotation is a string, and as strings \"9\" is greater than \"10\", so convert before you compare. A ReplicaSet without a number must be left out. If it counted as 0, it would be chosen when no earlier revision is left.",
+      "hints": [
+        "First collect the revision numbers, as integers, with their ReplicaSets.",
+        "Then treat the two cases apart: a number that was asked for, and the largest number below the current one."
+      ]
+    },
+    {
+      "id": "mcp-016-q14",
+      "type": "code",
+      "track": "run",
+      "difficulty": 3,
+      "outcomes": [
+        "o2"
+      ],
+      "section": "3",
+      "est_minutes": 10,
+      "tags": [
+        "preview",
+        "determinism"
+      ],
+      "status": "reviewed",
+      "updated": "2026-12-24",
+      "prompt": "`render_question()` builds the approval question for a scale. It shows a timestamp and the live replica count, so two rounds of the same call give different texts, and no answer ever counts. Fix it. The question must depend only on `deployment_name`, `replicas` and `namespace`, and must not read the cluster. It must still name the target as `deployment/<name>`, and the namespace, and describe the change as `set spec.replicas to <replicas>`. Keep the signature.",
+      "kind": "fix",
+      "language": "python",
+      "starter": "from datetime import datetime, timezone\n\n\ndef render_question(deployment_name, replicas, namespace, cluster):\n    \"\"\"The approval question for scaling a deployment.\"\"\"\n    current = cluster.read_replicas(deployment_name, namespace)\n    return \"\\n\".join([\n        \"Approve this change to the cluster?\",\n        f\"  asked at:     {datetime.now(timezone.utc).isoformat()}\",\n        f\"  target:       deployment/{deployment_name}\",\n        f\"  namespace:    {namespace}\",\n        f\"  change:       scale from {current} to {replicas}\",\n    ])\n",
+      "solution": "from datetime import datetime, timezone\n\n\ndef render_question(deployment_name, replicas, namespace, cluster):\n    \"\"\"The approval question for scaling a deployment.\"\"\"\n    return \"\\n\".join([\n        \"Approve this change to the cluster?\",\n        f\"  target:       deployment/{deployment_name}\",\n        f\"  namespace:    {namespace}\",\n        f\"  change:       set spec.replicas to {replicas}\",\n    ])\n",
+      "tests": "\nimport time\n\n\nclass MovingCluster:\n    \"\"\"A cluster whose replica count moves every time it is read, as an autoscaler's does.\"\"\"\n\n    def __init__(self):\n        self.replicas = 3\n        self.reads = 0\n\n    def read_replicas(self, name, namespace):\n        self.reads += 1\n        self.replicas += 1\n        return self.replicas\n\n\nfrom datetime import datetime as _real_datetime, timedelta as _timedelta\n\n\nclass TickingClock:\n    \"\"\"Stands in for datetime: every reading is a different day.\"\"\"\n\n    readings = 0\n\n    @classmethod\n    def now(cls, tz=None):\n        cls.readings += 1\n        return _real_datetime(2026, 1, 1, tzinfo=tz) + _timedelta(days=cls.readings)\n\n\ndatetime = TickingClock\ncluster = MovingCluster()\nfirst = render_question(\"checkout\", 5, \"default\", cluster)\ntime.sleep(0.05)\nsecond = render_question(\"checkout\", 5, \"default\", cluster)\nassert first == second, \"the same arguments rendered two different questions\"\nassert cluster.reads == 0, \"the question read the cluster\"\nassert TickingClock.readings == 0, \"the question read the clock\"\nfor part in (\"deployment/checkout\", \"default\", \"set spec.replicas to 5\"):\n    assert part in first, f\"the question no longer names {part!r}\"\nassert render_question(\"checkout\", 6, \"default\", cluster) != first, \"the question ignores replicas\"\nassert render_question(\"payments\", 5, \"default\", cluster) != first, \"the question ignores the target\"\nassert render_question(\"checkout\", 5, \"staging\", cluster) != first, \"the question ignores the namespace\"\nprint(\"all question tests passed\")\n",
+      "explanation": "Section 3: the SDK matches an answer to a digest of the question and builds the question again on every round. So the question must be a pure function of the arguments. Without the timestamp, a count that moves is still there. Without the count, the clock is still there. Both have to go, and the observed counts belong in the result.",
+      "hints": [
+        "Which inputs of the starter's text are not among the three arguments?",
+        "The arguments determine the intended change. They do not determine the observed state."
+      ]
+    }
+  ]
+}

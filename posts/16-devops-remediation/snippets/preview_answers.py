@@ -1,14 +1,17 @@
-"""Post 16, section 3: the preview as a pure function, and the four answers a user can give.
+"""Post 16, section 3: the question, the answers to it, and why its text must hold still.
 
-Imports the package under posts/15-devops-responder/snippets/project/devops-responder/src with the fake cluster of
-tests/conftest.py installed, and calls scale_deployment over in-memory clients
-whose user always answers the same way. Prints the question the server asks;
-the four answers (decline, cancel, accept with approve false, accept with
-approve true) with what each call did to the cluster; the questions of two
-identical calls with the cluster changed in between; and the preview a declined
-call still returns. Then, on a throwaway server, counts how often a resolver
-runs for one approved call, and shows a resolver whose question carries a live
-reading that moves between rounds.
+Calls scale_deployment on the project's fake cluster with a user who always
+gives the same answer, and prints:
+
+1. the question for scale_deployment(checkout, 5);
+2. four different answers, and what each one did to the cluster;
+3. whether two identical calls ask the same question when the cluster has
+   changed in between;
+4. the preview that a declined call still returns.
+
+Then a throwaway server compares two tools. The question of `stable` depends on
+the arguments alone, and the question of `live` contains a count that moves.
+Look at how often each one asks, and at how the call ends.
 """
 
 from __future__ import annotations
@@ -19,7 +22,7 @@ import sys
 from pathlib import Path
 from typing import Annotated
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the project
 ROOT = Path(__file__).resolve().parents[3]
 PROJECT = ROOT / "posts" / "15-devops-responder" / "snippets" / "project" / "devops-responder"
 

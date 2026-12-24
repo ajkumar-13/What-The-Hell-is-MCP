@@ -1,13 +1,13 @@
 id: mcp-016
 slug: 16-devops-remediation
 title: "16 - Project 2: Safe remediation with approval"
-summary: "Adds restart, scale, and rollback tools to the Kubernetes first responder, each gated by an approval the model cannot see, previewed from its arguments alone, and limited before any human is asked."
+summary: "Adds restart, scale, and rollback tools to the Kubernetes first responder, each gated by an approval the model cannot see, previewed in the exact words the user approves, and limited before any human is asked."
 date: 2026-07-25
-updated: 2026-10-09
+updated: 2026-12-24
 status: complete
 part: "Part IV - Projects"
 level: intermediate
-reading_time: 37
+reading_time: 22
 tags: [mcp, project, kubernetes, remediation, approval, elicitation]
 hero: diagrams/01-propose-preview-approve.svg
 prerequisites: [mcp-015, mcp-008]

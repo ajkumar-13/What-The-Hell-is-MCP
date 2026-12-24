@@ -1,13 +1,15 @@
-"""Post 16, sections 4 and 5: restart and scale, and reading back rather than assuming.
+"""Post 16, sections 4 and 5: restart and scale, and what a second look is worth.
 
-Imports the package under posts/15-devops-responder/snippets/project/devops-responder/src with the fake cluster of
-tests/conftest.py installed, and calls restart_pod and scale_deployment over
-in-memory clients whose user approves. The fake removes a deleted pod at once,
-so to show the other two read-back states it is altered for one call each: a
-delete that only marks the pod for deletion, as a real API server does during
-the grace period, and a read-back the cluster refuses. For scaling, one call
-runs against a fake that keeps the old count, as an autoscaler that resets it
-would. Nothing outside the process is contacted.
+Calls restart_pod and scale_deployment on the project's fake cluster, with a
+user who always approves. Both tools read the object again after the change.
+
+The fake removes a deleted pod at once, so it is altered for one call each to
+show two other cases: a delete that only marks the pod, as a real cluster does
+during the grace period, and a second read that is forbidden. For scaling, one
+call runs against a fake that keeps the old count, as an admission webhook
+that overrides the change would. Compare `requested` with `observed` there. In
+another call the second read is forbidden, and the outcome claims less.
+Nothing outside this process is contacted.
 """
 
 from __future__ import annotations
@@ -18,7 +20,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the project
 ROOT = Path(__file__).resolve().parents[3]
 PROJECT = ROOT / "posts" / "15-devops-responder" / "snippets" / "project" / "devops-responder"
 
@@ -53,8 +55,8 @@ async def call(name: str, arguments: dict):
 
 
 def state_sentence(outcome: str) -> str:
-    """The sentence of a restart outcome that reports the read-back: 'It is ...'."""
-    return next(s for s in outcome.split(". ") if s.startswith("It is ")) + "."
+    """The sentence of a restart outcome that reports the read-back."""
+    return next(s for s in outcome.split(". ") if s.startswith(("It is ", "The state "))) + "."
 
 
 def writes(state) -> list[str]:
@@ -134,6 +136,18 @@ async def scaling() -> None:
     print(f"       previous={data['previous_replicas']} requested={data['requested_replicas']} "
           f"observed={data['observed_replicas']}")
     print(f"       warnings={data['warnings']}")
+    cluster.use(None)
+
+    state = install()
+
+    def forbidden():
+        raise ApiException(status=403, reason="Forbidden")
+
+    state.deployment_reads = [lambda: None, forbidden]
+    data = (await call("scale_deployment", {"deployment_name": "checkout", "replicas": 6})).structured_content
+    print("to 6, and the second read is forbidden:")
+    print(f"       applied={json.dumps(data['applied'])} observed={data['observed_replicas']} "
+          f"outcome={data['outcome']!r}")
     cluster.use(None)
 
     state = install()

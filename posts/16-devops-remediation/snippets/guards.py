@@ -1,13 +1,14 @@
-"""Post 16, section 8: blast-radius limits, checked before anyone is asked.
+"""Post 16, section 8: limits that are checked before anybody is asked.
 
-Imports the package under posts/15-devops-responder/snippets/project/devops-responder/src with the fake cluster of
-tests/conftest.py installed, and calls the writing tools over in-memory
-clients whose user always approves. Prints the class chain of PolicyError; for
-each refused call, what the model reads, how many questions the user was shown,
-what reached the cluster, and the line the server logged; that reads in a
-protected namespace still work; what the two environment variables do to the
-limits; and, on a throwaway server, the same replica check placed in the tool
-body instead of the resolver. Nothing outside the process is contacted.
+Calls the writing tools on the project's fake cluster with a user who approves
+everything. For each refused call it prints what the model reads, how many
+questions the user saw, which calls reached the cluster, and what the server
+logged. It also shows that a protected namespace can still be read, and what
+the two environment variables do to the limits.
+
+At the end, a throwaway server makes the same replica check in the tool body
+instead of the resolver. The refusal is the same. Look at `questions shown`.
+Nothing outside this process is contacted.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ import sys
 from pathlib import Path
 from typing import Annotated
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the project
 ROOT = Path(__file__).resolve().parents[3]
 PROJECT = ROOT / "posts" / "15-devops-responder" / "snippets" / "project" / "devops-responder"
 

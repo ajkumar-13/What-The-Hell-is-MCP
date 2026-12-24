@@ -1,17 +1,18 @@
-"""Post 16, sections 6 and 7: what a rollback puts back, and whose history it reads.
+"""Post 16, sections 6, 7 and 9: what a rollback puts back, and whose history it reads.
 
-Imports the package under posts/15-devops-responder/snippets/project/devops-responder/src with the fake cluster of
-tests/conftest.py installed. First applies an image-only patch to the
-fixture's current pod template, merging containers by name the way a
-strategic merge patch merges that list, and prints what survives. Then calls
-rollback_deployment(checkout) over an in-memory client whose user approves,
-and prints the JSON Patch the fake API server received, its content type,
-whether the restored template equals revision 2's, the Deployment's
-annotations afterwards, and the scope lists and the warnings of the result. Then the
-ReplicaSets the label selector returns against the ones the deployment owns,
-a rollback to a revision that belongs to another deployment, and the same
-rollback with the ownership filter replaced by a pass-through. Nothing outside
-the process is contacted.
+Prints, on the project's fake cluster:
+
+1. an image-only patch, merged into the current pod template by container name
+   as a strategic merge patch would do it, and what survives the merge;
+2. the question of rollback_deployment(checkout), the JSON Patch that it sends
+   once approved, and the lists of what it restores and what it does not;
+3. the ReplicaSets that the label selector returns, and those that the
+   deployment owns;
+4. a rollback to a revision that belongs to another deployment;
+5. the same rollback with the ownership filter switched off.
+
+Compare the image in the last line with the ones above it: no error is raised.
+Nothing outside this process is contacted.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ import json
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the project
 ROOT = Path(__file__).resolve().parents[3]
 PROJECT = ROOT / "posts" / "15-devops-responder" / "snippets" / "project" / "devops-responder"
 
@@ -40,6 +41,7 @@ from k8s_responder import cluster, remediate  # noqa: E402
 
 logging.getLogger().setLevel(logging.CRITICAL)
 APPROVE = {"approve": True, "reason": "paged at 02:00"}
+QUESTIONS: list[str] = []
 
 
 def install():
@@ -49,6 +51,7 @@ def install():
 
 
 async def approve(context, params):
+    QUESTIONS.append(params.message)
     return ElicitResult(action="accept", content=APPROVE)
 
 
@@ -94,6 +97,8 @@ async def the_rollback() -> None:
     state = install()
     data = (await call("rollback_deployment", {"deployment_name": "checkout"})).structured_content
     sent = state.recorder.kwargs_for("patch_namespaced_deployment")[-1]
+    print("\n== the question for rollback_deployment(checkout) ==")
+    print(QUESTIONS[-1])
     print("\n== rollback_deployment(checkout), approved: the patch the API server received ==")
     print(json.dumps(state.json_patch(), indent=2))
     print(f"_content_type: {sent['_content_type']}")
@@ -129,8 +134,8 @@ async def ownership() -> None:
     history = (await call("get_rollout_history", {"deployment_name": "checkout"})).structured_content
     print(f"get_rollout_history revisions: {[r['revision'] for r in history['revisions']]}")
 
-    data = (await call("rollback_deployment", {"deployment_name": "checkout", "revision": 9})).structured_content
-    print(f"rollback to revision 9: applied={json.dumps(data['applied'])} outcome={data['outcome']!r}")
+    result = await call("rollback_deployment", {"deployment_name": "checkout", "revision": 9})
+    print(f"rollback to revision 9: isError={json.dumps(result.is_error)} {result.content[0].text!r}")
     cluster.use(None)
 
     state = install()

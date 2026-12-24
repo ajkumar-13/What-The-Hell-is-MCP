@@ -1,12 +1,13 @@
-"""Post 16, section 7: the project's suite with the ownership filter taken out.
+"""Post 16, section 7: the project's tests with the ownership filter taken out.
 
-Runs the test suite of posts/15-devops-responder/snippets/project/devops-responder twice in this process with
-pytest, which the root environment provides: once as published, and once with
-`remediate.owned_replica_sets` replaced by a pass-through that keeps every
-ReplicaSet the label selector returned, which is what filtering by label alone
-amounts to. Prints the summary of each run and, for the second, the failing
-tests and the assertion that names the wrong image. No file under code/ is
-changed, and no cache or bytecode is written there.
+Runs the project's test suite twice in this process: once as published, and
+once with `remediate.owned_replica_sets` replaced by a function that keeps
+every ReplicaSet the label selector returned. That is what a filter by label
+alone amounts to.
+
+It prints the summary of each run and, for the second, the tests that fail and
+the assertion that names the wrong image. No file of the project is changed,
+and no cache is written there.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ import re
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the project
 ROOT = Path(__file__).resolve().parents[3]
 PROJECT = ROOT / "posts" / "15-devops-responder" / "snippets" / "project" / "devops-responder"
 

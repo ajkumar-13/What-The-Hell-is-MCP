@@ -172,10 +172,15 @@ async def call(fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Any:
             reason=exc.reason or "",
         ) from exc
     except urllib3.exceptions.HTTPError as exc:
-        raise ClusterError(f"Could not reach the Kubernetes API: {exc}") from exc
+        if isinstance(getattr(exc, "reason", None), _NEVER_SENT):
+            raise ClusterError(f"Could not reach the Kubernetes API: {exc}") from exc
+        raise ClusterError(
+            f"The connection to the Kubernetes API broke: {exc}. If this call was a "
+            "change, it may have been made. Look before you repeat it."
+        ) from exc
 ```
 
-Every tool in the package goes through it, so errors are translated in one place. It keeps only the status and the reason, so the API's own explanation of a 403 or a 400 is lost. And it sets no time limit: an API server that never answers keeps one thread waiting. (Older code uses `loop.run_in_executor`, which does not pass on keyword arguments.)
+Every tool in the package goes through it, so errors are translated in one place. The last branch matters for post 16: when a connection breaks after a change was sent, nobody knows whether the change was made. Of an API error it keeps only the status and the reason, so the API's own explanation of a 403 or a 400 is lost. And it sets no time limit: an API server that never answers keeps one thread waiting. (Older code uses `loop.run_in_executor`, which does not pass on keyword arguments.)
 
 > **Predict first.** Python's global interpreter lock (GIL) lets only one thread at a time run Python code. A client sends two `list_pods` calls at the same moment. Each goes through `call` to a thread of its own, and the API takes half a second to answer each. When are both answered?
 >
@@ -577,9 +582,9 @@ And if no check matches? If the pod is in phase `Running` or `Succeeded` and eac
 
 ## 9. Make it run: the project and the scripts behind this post
 
-The project serves stdio, which is what a desktop host starts, and `--context` chooses the cluster from your kubeconfig. Its 80 tests cover this post and post 16, take a few seconds, and need no Kubernetes.
+The project serves stdio, which is what a desktop host starts, and `--context` chooses the cluster from your kubeconfig. Its 110 tests cover this post and post 16, take a few seconds, and need no Kubernetes.
 
-`tests/conftest.py` holds the fake cluster, which `cluster.use()` puts in place of the real one. Two decisions make it worth having:
+`tests/conftest.py` holds the fake cluster, which `cluster.use()` puts in place of the real one. Two decisions above all make it worth having:
 
 - **It returns real `kubernetes.client` objects,** such as `V1Pod` and `CoreV1Event`. With plain dictionaries, `pod["status"]["phase"]` would pass every test and fail on a real cluster.
 - **It raises real `ApiException`s,** so the branches for 404 and 400 meet the exception that the real client throws.

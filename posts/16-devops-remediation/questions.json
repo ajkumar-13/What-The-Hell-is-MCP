@@ -18,38 +18,38 @@
         "annotations"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "A host ignores tool annotations entirely and never shows a confirmation dialog of its own. Its model calls `restart_pod` on this server for a pod a ReplicaSet owns. What keeps the pod from being deleted before a person has agreed?",
+      "updated": "2026-12-24",
+      "prompt": "A host pays no attention to tool annotations and never asks its user anything of its own accord. Its model calls `restart_pod` on this server, for a pod that a ReplicaSet owns. What keeps the pod from being deleted before somebody has answered?",
       "select": "single",
       "options": [
         {
           "key": "a",
-          "text": "The server answers the first call with an `input_required` result and deletes nothing until a retry carries the person's answer.",
+          "text": "The server answers the first call with an `input_required` result, and deletes nothing until a retry carries an answer.",
           "correct": true,
-          "feedback": "Correct. The resolved `approval` parameter makes the server ask first; the first leg makes no cluster call at all, whatever the host does with annotations."
+          "feedback": "Correct. The hidden `approval` parameter makes the server ask first. The first call reaches no cluster at all, whatever the host does with annotations."
         },
         {
           "key": "b",
-          "text": "The SDK refuses to run a tool annotated `destructiveHint: true` until the host confirms the call, so a host that ignores annotations gets an error.",
+          "text": "The SDK refuses to run a tool annotated `destructiveHint: true` until the host confirms the call.",
           "correct": false,
-          "feedback": "The SDK publishes the hint and enforces nothing with it; the Tools page calls every annotation a hint that clients must treat as untrusted."
+          "feedback": "The SDK publishes the hint and enforces nothing with it. Clients must treat annotations as untrusted unless they come from a trusted server."
         },
         {
           "key": "c",
-          "text": "The model has to pass `approved: true`, and a model will not set that field on its own.",
+          "text": "The model has to pass `approved: true`, and a model does not set that field on its own.",
           "correct": false,
-          "feedback": "The tool publishes no such field, and if it did the model would fill it in: a field in the input schema is exactly what the model writes."
+          "feedback": "The tool publishes no such field. If it did, the model would fill it in, like any other argument."
         },
         {
           "key": "d",
-          "text": "The kubelet waits for a person before it terminates any pod that a controller owns.",
+          "text": "The kubelet waits for a person before it terminates a pod that a controller owns.",
           "correct": false,
-          "feedback": "Kubernetes has no such pause; an accepted delete marks the pod for deletion at once. The gate is in the server, not in the cluster."
+          "feedback": "Kubernetes has no such pause. An accepted delete marks the pod for deletion. The gate is in the server."
         }
       ],
-      "explanation": "Section 2: annotations are hints a host may use or ignore, so the approval cannot depend on them. `Resolve` makes the server answer the call with a question, end the request, and act only when the client retries with an answer, which the transcript shows with no Kubernetes call before the person is asked.",
+      "explanation": "Section 2: a host may use or ignore the hints, so the approval cannot depend on them. `Resolve` makes the server answer the call with a question. It acts only when the client retries with an answer, and the script shows no Kubernetes call before that.",
       "hints": [
-        "Ask which party refuses to act, and when."
+        "Which party refuses to act, and until when?"
       ]
     },
     {
@@ -67,38 +67,38 @@
         "wire"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "After the user approves, the client retries `tools/call` for `scale_deployment`. Where in that retry do `inputResponses` and `requestState` appear?",
+      "updated": "2026-12-24",
+      "prompt": "The user has approved a call of `rollback_deployment`, and the client now retries `tools/call`. Where in this retry do `inputResponses` and `requestState` appear?",
       "select": "single",
       "options": [
         {
           "key": "a",
           "text": "Inside `params`, beside `name` and `arguments`, in a request with a new JSON-RPC id.",
           "correct": true,
-          "feedback": "Correct. The tapped retry shows both fields as siblings of `name` and `arguments`, and its id is 3 where the first leg's was 2."
+          "feedback": "Correct. Both are ordinary members of `params`, and the retry is a new request with an id of its own."
         },
         {
           "key": "b",
           "text": "Inside `params._meta`, next to the protocol revision and the client's capabilities.",
           "correct": false,
-          "feedback": "`_meta` carries the per-request envelope keys; the answer and the sealed state are ordinary members of `params`."
+          "feedback": "`_meta` carries the protocol revision and the capabilities. The answer and the sealed state are ordinary members of `params`."
         },
         {
           "key": "c",
-          "text": "Inside `arguments`, as two extra entries the tool receives with `deployment_name` and `replicas`.",
+          "text": "Inside `arguments`, as two extra entries beside `deployment_name` and `revision`.",
           "correct": false,
-          "feedback": "The retry's `arguments` are the same as the first call's; the tool never sees an `approval` argument from the model or the client."
+          "feedback": "The `arguments` of the retry are the same as in the first call. Neither the model nor the client sends an `approval` argument."
         },
         {
           "key": "d",
-          "text": "At the top level of the JSON-RPC message, beside `id` and `method`, under the first leg's id.",
+          "text": "At the top level of the message, beside `method`, under the id of the first call.",
           "correct": false,
-          "feedback": "Both are members of `params`, and the retry must use a new id: the first request already ended with its `input_required` result."
+          "feedback": "Both are members of `params`. And the retry must use a new id, because the first request ended with its `input_required` result."
         }
       ],
-      "explanation": "Section 2 prints the retry the client sent: `params` holds `inputResponses`, `requestState`, `name`, `arguments` and `_meta`, and the message's id differs from the first leg's, as the MRTR page requires.",
+      "explanation": "Section 2 shows such a retry: `params` holds `inputResponses`, `requestState`, `name`, `arguments` and `_meta`. The id differs from that of the first call, as the MRTR page requires.",
       "hints": [
-        "Look at the second client-to-server message in section 2, field by field."
+        "Look at the second JSON message in Section 2, field by field."
       ]
     },
     {
@@ -116,39 +116,39 @@
         "digest"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "A developer changes the preview so that its `change` line reads `scale from N to 5`, where N is read from the cluster when the question is rendered. An autoscaler moves the replica count between every two rounds, and the user approves every question. What happens to the call?",
+      "updated": "2026-12-24",
+      "prompt": "A developer changes the preview so that its `change` line reads `scale from N to 5`. N is read from the cluster when the question is built. An autoscaler moves the count between every two rounds, and the user approves every question. What happens to the call?",
       "select": "single",
       "options": [
         {
           "key": "a",
-          "text": "The server asks again every round, because each rendering differs, until the SDK client gives up after ten rounds with `InputRequiredRoundsExceededError`.",
+          "text": "The server asks again on every round, until the SDK's client gives up after ten rounds with `InputRequiredRoundsExceededError`.",
           "correct": true,
-          "feedback": "Correct. The recorded answer is matched by a digest of the rendered question; a question that changes each round never matches, as section 12's live tool shows with ten distinct questions."
+          "feedback": "Correct. The answer is matched by a digest of the question's text. A text that changes on each round never matches."
         },
         {
           "key": "b",
-          "text": "The first approval is applied with the count it showed, because `requestState` carries the recorded answer forward and the server reuses it on every later round.",
+          "text": "The first approval is applied with the count that it showed, because `requestState` carries the answer forward.",
           "correct": false,
-          "feedback": "The answer is pinned to the digest of the question it answered; when the next rendering differs, the server treats it as stale and asks again."
+          "feedback": "The answer belongs to the digest of the question it answered. When the next text differs, the server asks again."
         },
         {
           "key": "c",
-          "text": "Registration fails, because the SDK rejects a resolver that reads anything other than its arguments.",
+          "text": "Registration fails, because the SDK rejects a resolver that reads anything but its arguments.",
           "correct": false,
-          "feedback": "The SDK cannot see what a resolver reads; the tool registers and the failure only shows at call time."
+          "feedback": "The SDK cannot see what a resolver reads. The tool registers, and the fault shows only when it is called."
         },
         {
           "key": "d",
-          "text": "The call succeeds after two rounds, as it does for the unchanged preview.",
+          "text": "The call succeeds after two rounds, as it does with the unchanged preview.",
           "correct": false,
-          "feedback": "Two rounds is the stable case: the second rendering matches the first. Here the second rendering differs, so the match never happens."
+          "feedback": "Two rounds are enough when the second text equals the first. Here it differs."
         }
       ],
-      "explanation": "Section 3: the SDK re-runs the resolver every round and recognizes an answered question by its digest. With a live reading that moves, every round renders a new question, so every answer looks stale; section 12 prints the result, ten questions shown and `InputRequiredRoundsExceededError`.",
+      "explanation": "Section 3: the SDK runs the resolver again on every round and recognises an answered question by its digest. With a count that moves, each round builds a new question, so no answer counts. The script shows ten questions, and then `InputRequiredRoundsExceededError`.",
       "hints": [
-        "How does the server know that the answer it received belongs to the question it would ask now?",
-        "Count what changes between two renderings when the count moves."
+        "How does the server know that an answer belongs to the question it would ask now?",
+        "What differs between two texts when the count has moved?"
       ]
     },
     {
@@ -166,38 +166,38 @@
         "actions"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "The approval dialog for `scale_deployment(\"checkout\", 6)` has an `approve` checkbox. The user leaves it unchecked and presses submit. What does the tool return?",
+      "updated": "2026-12-24",
+      "prompt": "The model calls `restart_pod` for the pod `payments-1-ccc`, and the user sees a form with a checkbox `approve`. The user leaves the box empty and presses Submit. What does the tool return?",
       "select": "single",
       "options": [
         {
           "key": "a",
-          "text": "A complete result with `isError: false`, `approved: false`, `applied: false`, and an outcome saying the user answered no.",
+          "text": "A complete result with `isError: false`, `approved: false`, `applied: false`, and an outcome saying that the user answered no.",
           "correct": true,
-          "feedback": "Correct. The form came back, so the action is `accept` with `approve: false`, and `_refusal` maps that to its own sentence with nothing patched."
+          "feedback": "Correct. The form came back, so the action is `accept`, with `approve: false`. `_refusal` has a sentence of its own for that, and nothing is deleted."
         },
         {
           "key": "b",
-          "text": "The same result as a decline, because a form submitted with the box unchecked is sent with action `decline` rather than `accept`.",
+          "text": "The same result as for a decline, because an empty box is sent with the action `decline`.",
           "correct": false,
-          "feedback": "Submitting the form is an `accept`; `decline` is an explicit refusal of the request itself, and the project reports it with a different sentence."
+          "feedback": "Submitting the form is an `accept`. A `decline` refuses the request itself, and the project reports it with another sentence."
         },
         {
           "key": "c",
-          "text": "A result with `isError: true`, because a refused change is a tool failure.",
+          "text": "A result with `isError: true`, because a refused change is a failure of the tool.",
           "correct": false,
-          "feedback": "This server reports a user's no, whether a decline, a cancel, or an unchecked box, as a complete result without `isError`, so the model gets a sentence to relay; only the guards' policy refusals carry `isError`."
+          "feedback": "This server reports a user's no as a complete result without `isError`, so that the model has a sentence to pass on."
         },
         {
           "key": "d",
-          "text": "The deployment is scaled, because `accept` means the user agreed to the change.",
+          "text": "The pod is deleted, because `accept` means that the user agreed to the change.",
           "correct": false,
-          "feedback": "`accept` means the form was submitted, not that the answer was yes; the tool checks `approval.data.approve` before acting."
+          "feedback": "`accept` means that the form was submitted. The tool checks `approval.data.approve` before it acts."
         }
       ],
-      "explanation": "Section 3: accept means the form came back. `_refusal` checks for decline, then cancel, then an accepted form whose `approve` is false, and the four-answer transcript shows that last case as `approved=false applied=false` with the outcome 'The user answered no'.",
+      "explanation": "Section 3: accept means only that the form came back. `_refusal` checks for a decline, then a cancel, then a form whose `approve` is false. In that last case the outcome says that the user answered no.",
       "hints": [
-        "Separate whether the form was submitted from what the form said."
+        "Was the form submitted? And what did it say?"
       ]
     },
     {
@@ -215,39 +215,39 @@
         "ownership"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "In the fixture, `checkout` is at revision 3 and `checkout-canary` selects the same `app=checkout` labels. If `owned_replica_sets()` keeps every ReplicaSet the label selector returns, what does an approved `rollback_deployment(\"checkout\")` report?",
+      "updated": "2026-12-24",
+      "prompt": "The deployment `search` is at revision 6. A second deployment, `search-canary`, carries the same label. The label selector returns, in this order: `search-canary-k` (revision 5), `search-m` (revision 5), `search-p` (revision 6), `search-canary-t` (revision 11). Suppose `owned_replica_sets()` kept all four. What would an approved `rollback_deployment(\"search\")` report?",
       "select": "single",
       "options": [
         {
           "key": "a",
-          "text": "`applied: true`, revision 3 to 2, with the canary's image `registry.example.com/canary:9.9.9` restored.",
+          "text": "`applied: true`, from revision 6 to 5, with the image of `search-canary` restored.",
           "correct": true,
-          "feedback": "Correct. The canary's revision-2 ReplicaSet is first in the listing, so it is the first revision below 3, and the call succeeds at the wrong thing."
+          "feedback": "Correct. `search-canary-k` comes first in the list, so it is the first revision below 6. The call succeeds at the wrong thing."
         },
         {
           "key": "b",
-          "text": "A refusal, because two ReplicaSets claim revision 2 and the tool cannot choose between them.",
+          "text": "A refusal, because two ReplicaSets claim revision 5 and the tool cannot choose.",
           "correct": false,
-          "feedback": "Nothing in the tool checks for duplicate revisions; it sorts and takes the first revision below the current one."
+          "feedback": "Nothing in the tool looks for duplicate revisions. It sorts, and takes the first one below the current revision."
         },
         {
           "key": "c",
-          "text": "A rollback to the canary's revision 9, because it is the highest revision in the listing.",
+          "text": "A rollback to revision 11, because it is the highest number in the list.",
           "correct": false,
-          "feedback": "Revision 9 is above the current revision 3, and the default target is the newest revision below the current one."
+          "feedback": "Revision 11 is above the current one. The default target is the newest revision below it."
         },
         {
           "key": "d",
-          "text": "A correct rollback to `checkout`'s own revision 2, because sorting by revision puts its ReplicaSet first.",
+          "text": "A correct rollback to `search-m`, because sorting puts the deployment's own ReplicaSet first.",
           "correct": false,
-          "feedback": "The sort is stable and both have revision 2; the canary's ReplicaSet comes first in the listing, so it wins."
+          "feedback": "The sort keeps the order of equal numbers, and the canary's ReplicaSet came first."
         }
       ],
-      "explanation": "Section 7: the selector returns the canary's ReplicaSets too. With the filter replaced by a pass-through, `rollback.py` prints `applied=true from_revision=3 to_revision=2 restored_images=['registry.example.com/canary:9.9.9']`, and four tests of the suite fail.",
+      "explanation": "Section 7: the selector also returns the ReplicaSets of the canary. The tool sorts by revision and takes the first one below the current revision. Sorting keeps the order of equal entries, so the canary's revision 5 wins, and no error is raised.",
       "hints": [
-        "List the ReplicaSets the selector returns with their revisions, in order.",
-        "The default target is the first one below the current revision after a stable sort."
+        "Write down the four ReplicaSets with their revisions, highest first.",
+        "The default target is the first one below the current revision, and equal numbers keep their order."
       ]
     },
     {
@@ -265,38 +265,38 @@
         "resolver"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "Two versions of `scale_deployment` both refuse a scale to 500 with the same `guard_replicas`. In one the guard runs in the resolver; in the other it runs in the tool body after the approval arrives. For a user who always approves, what is the observable difference?",
+      "updated": "2026-12-24",
+      "prompt": "Two versions of `scale_deployment` refuse a scale to 60 with the same `guard_replicas`. In one, the guard runs in the resolver. In the other, it runs in the tool body, after the approval has arrived. The user approves everything. What difference can you observe?",
       "select": "single",
       "options": [
         {
           "key": "a",
-          "text": "With the guard in the body the user is shown one question before the refusal; with the guard in the resolver the user is shown none.",
+          "text": "With the guard in the body, the user sees one question before the refusal. With the guard in the resolver, the user sees none.",
           "correct": true,
-          "feedback": "Correct. `guards.py` prints `questions shown: 1` for the body placement and `questions shown: 0` for the resolver, with the same refusal text in both."
+          "feedback": "Correct. The text of the refusal is the same in both. What differs is whether a person was asked in vain."
         },
         {
           "key": "b",
-          "text": "With the guard in the body the deployment is scaled to 500 before the refusal is returned.",
+          "text": "With the guard in the body, the deployment is scaled to 60 before the refusal comes back.",
           "correct": false,
-          "feedback": "The body raises before any patch is sent, so nothing reaches the cluster in either version; the difference is who was asked."
+          "feedback": "The body raises before it sends a patch, so nothing reaches the cluster in either version."
         },
         {
           "key": "c",
-          "text": "With the guard in the resolver the model reads no message, only a `-32021` protocol error.",
+          "text": "With the guard in the resolver, the model reads only a `-32021` protocol error.",
           "correct": false,
-          "feedback": "A `ToolError` raised in a resolver comes back as an `isError` result with its message; `-32021` is the missing-capability error."
+          "feedback": "A `ToolError` raised in a resolver comes back as an `isError` result with its message. `-32021` is the error for a missing capability."
         },
         {
           "key": "d",
-          "text": "There is none: the SDK runs every guard before rendering any question, wherever in the tool it is written, so the user is never asked in either version.",
+          "text": "None, because the SDK runs every guard before it builds a question, wherever the guard is written.",
           "correct": false,
-          "feedback": "The SDK runs the resolver before the question and the tool body after the answer; a check in the body runs after the person has said yes."
+          "feedback": "The SDK runs the resolver before the question and the tool body after the answer."
         }
       ],
-      "explanation": "Section 8: the resolver runs before the question is rendered, so a guard that raises there ends the call with nobody asked. The same guard in the tool body runs after the answer, so a person approves a change the server was never going to make.",
+      "explanation": "Section 8: the resolver runs before there is a question, so a guard that raises there ends the call with nobody asked. In the tool body, the same guard runs after a person has said yes.",
       "hints": [
-        "When does the SDK run the resolver, and when does it run the tool body?"
+        "When does the SDK run the resolver, and when the tool body?"
       ]
     },
     {
@@ -314,39 +314,39 @@
         "policy"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "Suppose `PolicyError` were declared as a plain `Exception` subclass instead of a `ClusterError`. Under `mcp==2.3.0`, what would the model read when it asks `scale_deployment` for 500 replicas?",
+      "updated": "2026-12-24",
+      "prompt": "Suppose `PolicyError` were a plain `Exception` subclass and not a `ClusterError`. Under `mcp==2.3.0`, what would the model read when it asks `scale_deployment` for 80 replicas?",
       "select": "single",
       "options": [
         {
           "key": "a",
-          "text": "An `isError` result whose text is only `Error executing tool scale_deployment`, without the reason or the variable to set.",
+          "text": "An `isError` result that says only `Error executing tool scale_deployment`.",
           "correct": true,
-          "feedback": "Correct. Only a `ToolError` passes its message through; any other exception is treated as a crash, and the model reads the bare sentence."
+          "feedback": "Correct. A `ToolError` passes its message on. Any other exception counts as a crash, and the model reads the bare sentence."
         },
         {
           "key": "b",
-          "text": "The full refusal with its reason and the variable to set, because any exception raised in a resolver is reported with its message.",
+          "text": "The full refusal with its reason, because a resolver's exceptions are always reported with their message.",
           "correct": false,
-          "feedback": "A resolver gets the same contract as a tool body: a plain exception raised in a resolver also comes back as only `Error executing tool <name>`."
+          "feedback": "The same rule holds for a resolver and for a tool body: a plain exception leaves only `Error executing tool <name>`."
         },
         {
           "key": "c",
-          "text": "A question asking the user to approve 500 replicas, because the guard no longer counts as a refusal.",
+          "text": "A question that asks the user to approve 80 replicas, because the guard no longer counts.",
           "correct": false,
-          "feedback": "The exception still ends the resolver before it returns `Elicit`, so no question is rendered; only the message is lost."
+          "feedback": "The exception still ends the resolver before it returns `Elicit`, so there is no question. Only the message is lost."
         },
         {
           "key": "d",
           "text": "A `-32602` protocol error, because the argument failed validation.",
           "correct": false,
-          "feedback": "500 is a valid integer for the schema; the refusal is the server's own policy, raised as an exception, not a schema failure."
+          "feedback": "80 is a valid integer for the schema. The refusal is the server's own policy."
         }
       ],
-      "explanation": "Section 8 prints the class chain `PolicyError -> ClusterError -> ToolError`. Under 2.3.0 a `ToolError` reaches the model with its message, while any other exception, in a body or a resolver, reaches it only as `Error executing tool <name>`, which post 15 printed for `ClusterError`.",
+      "explanation": "Section 8: `PolicyError` is a `ClusterError` and so a `ToolError`. Under 2.3.0 the message of a `ToolError` reaches the model. Any other exception, in a body or a resolver, arrives only as `Error executing tool <name>`, which post 15 showed for `ClusterError`.",
       "hints": [
-        "Which base class lets an exception's message reach the model?",
-        "Post 15 printed what a plain exception subclass looks like to the model."
+        "Which base class lets the message of an exception reach the model?",
+        "Post 15 printed what a plain exception looks like to the model."
       ]
     },
     {
@@ -364,17 +364,17 @@
         "request-state"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "In the retry that carries the user's answer, the client sends one field back to the server byte for byte, exactly as it received it in the `input_required` result. Name that field.",
+      "updated": "2026-12-24",
+      "prompt": "The client's retry carries the user's answer. It also sends one field back to the server exactly as it was in the `input_required` result, byte for byte. Name that field.",
       "answer": {
-        "model": "`requestState`, the sealed token the server issued with the question.",
+        "model": "`requestState`, the sealed note that the server sent with the question.",
         "accept": [
           "^(?:(?![\\s\\S]*\\binput[_ ]?responses\\b)|(?=[\\s\\S]*\\b(?:not|never|rather than|instead of|unlike|other than)\\b[^.\\n]{0,40}\\binput[_ ]?responses\\b)|(?=[\\s\\S]*\\b(?:builds?|built|constructs?|creates?|fills?)\\s+(?:in\\s+)?(?:the\\s+)?[`\\\"']?input[_ ]?responses\\b))(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|might be|not sure|unsure|i think|i guess)\\b)(?![\\s\\S]*\\b(?:not|never|isn't|is not|doesn't|does not|don't|do not|instead of|rather than)\\s+(?:the\\s+)?(?:(?:echo|echoes|echoed|echoing|send|sends|sent|sending|return|returns|returned|returning)\\s+)?(?:back\\s+)?[`\\\"']?request[_ ]?state)(?![\\s\\S]*\\brequest[_ ]?state\\b[`\\\"']?\\s*(?:\\bor\\b|/|\\band\\b(?!\\s+(?:not|never|does|is|it|which|keeps?|removes?|strips?|drops?|echo\\w*|sends?|returns?)\\b))\\s*[`\\\"']?\\w)(?![\\s\\S]*\\b\\w+[`\\\"']?\\s*(?:\\bor\\b|/|\\band\\b)\\s*[`\\\"']?request[_ ]?state\\b)(?![\\s\\S]*\\brequest[_ ]?state\\b[`\\\"']?\\s+(?:is not|isn't|is never|need not|does not)\\b)[\\s\\S]*\\brequest[_ ]?state\\b[\\s\\S]*$"
         ]
       },
-      "explanation": "Section 2: the client retries with a new id, the same arguments, the answer under `inputResponses`, and the `requestState` from the first result echoed unchanged. The client builds `inputResponses` itself; it only echoes `requestState`.",
+      "explanation": "Section 2: the client retries with a new id, the same arguments, the answer under `inputResponses`, and the unchanged `requestState`. The client writes `inputResponses` itself. It only returns `requestState`.",
       "hints": [
-        "It begins with `v1.` in the transcript and is shortened there because it differs on every run."
+        "It begins with `v1.` in the JSON message, and is shortened there because it differs on every run."
       ]
     },
     {
@@ -392,17 +392,17 @@
         "labels"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "Before sending the old ReplicaSet's pod template back to the Deployment, the tool removes one label from it, because the Deployment controller computes that label to identify a ReplicaSet. Name the label.",
+      "updated": "2026-12-24",
+      "prompt": "Before the tool sends an old ReplicaSet's pod template to the Deployment, it removes one label from it. The Deployment controller computes that label to tell ReplicaSets apart. Name the label.",
       "answer": {
         "model": "`pod-template-hash`",
         "accept": [
           "^(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|might be|not sure|unsure|i think|i guess)\\b)(?![\\s\\S]*\\b(?:not|never|isn't|is not|keep|keeps|keeping|instead of|rather than)\\s+(?:the\\s+)?[`\\\"']?pod[-_ ]template[-_ ]hash)(?![\\s\\S]*\\bpod[-_ ]template[-_ ]hash\\b[`\\\"']?(?:\\s+label)?\\s*(?:\\bor\\b|/|\\band\\b(?!\\s+(?:not|never|does|is|it|which|keeps?|removes?|strips?|drops?|echo\\w*|sends?|returns?)\\b))\\s*[`\\\"']?\\w)(?![\\s\\S]*\\b\\w+[`\\\"']?\\s*(?:\\bor\\b|/|\\band\\b)\\s*[`\\\"']?pod[-_ ]template[-_ ]hash\\b)[\\s\\S]*\\bpod[-_ ]template[-_ ]hash\\b[\\s\\S]*$"
         ]
       },
-      "explanation": "Section 6: `pod-template-hash` is applied by the Deployment controller and identifies the ReplicaSet a template belongs to, so `template_as_dict` drops it before the template goes into the JSON Patch; the printed patch carries only `app: checkout`.",
+      "explanation": "Section 6: the Deployment controller adds `pod-template-hash`, and it identifies the ReplicaSet to which a template belongs. `template_as_dict` drops it before the template goes into the JSON Patch, so the printed patch carries only `app: checkout`.",
       "hints": [
-        "Compare the labels in the printed patch with the labels the fixture's ReplicaSets carry."
+        "Section 6 lists two details of the patch that are easy to miss."
       ]
     },
     {
@@ -420,7 +420,7 @@
         "resolver"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-24",
       "prompt": "For `scale_deployment` the `input_required` result carries its question under the key `k8s_responder.remediate:confirm_scale`. The resolver of `rollback_deployment` is the function `confirm_rollback`, defined at module level in the same module. What key does the first leg of a `rollback_deployment` call carry in `inputRequests`?",
       "answer": {
         "model": "`k8s_responder.remediate:confirm_rollback`, the resolver's `module:qualname`.",
@@ -428,10 +428,10 @@
           "^(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|might be|not sure|unsure|i think|i guess)\\b)(?![\\s\\S]*\\b(?:not|never|isn't|is not)\\s+[`\\\"']?k8s_responder\\.remediate:confirm_rollback)(?![\\s\\S]*confirm_rollback\\b[`\\\"']?\\s*(?:\\bor\\b|/)\\s*[`\\\"']?\\w)(?![\\s\\S]*\\w[`\\\"']?\\s*(?:\\bor\\b|/)\\s*[`\\\"']?k8s_responder\\.remediate:confirm_rollback)[\\s\\S]*(?<![\\w.])k8s_responder\\.remediate:confirm_rollback\\b(?!\\.\\w)[\\s\\S]*$"
         ]
       },
-      "explanation": "Section 2: the key is derived from the resolver's `module:qualname`, not from the tool's name, which is what keeps it stable across worker processes. The resolver is `confirm_rollback` in `k8s_responder.remediate`, so the key is `k8s_responder.remediate:confirm_rollback`.",
+      "explanation": "Section 2: the key is the module and the name of the resolver, not the name of the tool. So it is the same in every worker that runs this code. The resolver is `confirm_rollback` in `k8s_responder.remediate`, which gives `k8s_responder.remediate:confirm_rollback`.",
       "hints": [
         "The key names the function that asked, not the tool that was called.",
-        "Keep the module path, then a colon, then the function's qualified name."
+        "Keep the module path, then a colon, then the name of the function."
       ]
     },
     {
@@ -449,30 +449,30 @@
         "rounds"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "A tool's resolver builds its question from the arguments alone. A client whose user always approves makes one call to it. How many times does the resolver run, and how many questions does the user see?",
+      "updated": "2026-12-24",
+      "prompt": "A resolver puts a reading of the cluster into its question. The reading changes once, between the first and the second round of a call, and then holds still. The user approves every question. How many times does the resolver run until the tool body runs, and how many questions does the user see?",
       "answer": {
         "parts": [
           {
             "label": "resolver runs",
-            "value": 2,
+            "value": 3,
             "tolerance": 0,
             "unit": "runs"
           },
           {
             "label": "questions shown",
-            "value": 1,
+            "value": 2,
             "tolerance": 0,
             "unit": "questions"
           }
         ]
       },
-      "explanation": "Section 3: the first round renders the question and asks; the retry runs the resolver again, renders the same question, finds that its digest matches the answer, and lets the tool body run. Two resolver runs, one question.",
+      "explanation": "Section 3: the first run builds the first question, and the user approves it. On the retry the resolver runs again and builds another text, so the answer does not count and the user is asked a second time. The third run builds the same text as the second. The digest matches, and the tool body runs. That makes three runs and two questions.",
       "hints": [
-        "The SDK re-runs the resolver on every round of the exchange.",
-        "Count the rounds of a call whose first answer is accepted."
+        "The SDK runs the resolver again on every round.",
+        "Write down the text of the question for each run. Which answer belongs to which text?"
       ],
-      "precision_note": "snippets/preview_answers.py prints `stable  resolver runs=2 questions shown=1 distinct=1`. Counting one run per question, the nearest wrong method, gives 1 and 1."
+      "precision_note": "Measured on a throwaway server like the one in snippets/preview_answers.py, with a question whose text changes once: resolver runs=3, questions shown=2, and the tool body runs. Treating the first answer as valid, the nearest wrong reading, gives 2 and 1."
     },
     {
       "id": "mcp-016-q12",
@@ -489,8 +489,8 @@
         "limits"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "With the default limits (at most 20 replicas, `kube-system`, `kube-public` and `kube-node-lease` protected) and the fixture's `checkout` at 3 replicas in `default`, a model makes these five calls through a client whose user approves every question: scale `checkout` to 25; restart a pod in `kube-public`; scale `checkout` to 0; roll `checkout` back; scale `checkout` to -3. How many questions does the user see, and how many calls end with `isError: true`?",
+      "updated": "2026-12-24",
+      "prompt": "The default limits hold: at most 20 replicas, and `kube-system`, `kube-public` and `kube-node-lease` are protected. The deployment `checkout` in `default` has 3 replicas. A model makes five calls through a client whose user approves every question: scale `checkout` to 25; restart a pod in `kube-public`; scale `checkout` to 0; roll `checkout` back; scale `checkout` to -3. How many questions does the user see, and how many calls end with `isError: true`?",
       "answer": {
         "parts": [
           {
@@ -507,68 +507,12 @@
           }
         ]
       },
-      "explanation": "Section 8: the resolvers guard before asking. 25 is above the maximum, `kube-public` is protected, and -3 is negative, so those three end as `isError` results with no question. Scaling to 0 is allowed and differs from the current 3, and the rollback is in `default`, so those two are asked and approved.",
+      "explanation": "Section 8: the resolvers check before they ask. 25 is above the maximum, `kube-public` is protected, and -3 is negative, so these three end as `isError` results without a question. Scaling to 0 is allowed and differs from the current 3, and the rollback is in `default`. These two are asked and approved.",
       "hints": [
-        "Run each call through the guards before thinking about the human.",
-        "Zero is a legal replica count here, and it is not the current one."
+        "Take each call through the guards before you think about the person.",
+        "Zero is a legal count here, and it is not the current one."
       ],
       "precision_note": "Reproduced by calling the five tools over an in-memory client against the project's fixture: 2 questions shown, 3 isError results. Treating scale to 0 as refused, the nearest wrong reading, gives 1 and 4."
-    },
-    {
-      "id": "mcp-016-q13",
-      "type": "code",
-      "track": "run",
-      "difficulty": 3,
-      "outcomes": [
-        "o3"
-      ],
-      "section": "7",
-      "est_minutes": 12,
-      "tags": [
-        "ownership",
-        "replicasets"
-      ],
-      "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "`owned_replica_sets(replica_sets, deployment)` receives everything the label selector returned and must keep only the ReplicaSets the deployment controls. An object's owners are in `rs.metadata.owner_references`, a list (or `None`) of references with `kind`, `name`, `uid` and `controller`; the deployment has `metadata.name` and `metadata.uid`. Keep a ReplicaSet when one of its references has `controller` true and `kind` `\"Deployment\"` and matches the deployment by uid when both sides have a uid, or by name when either side lacks one. Keep the input order.",
-      "kind": "implement",
-      "language": "python",
-      "starter": "from types import SimpleNamespace as NS\n\n\ndef owned_replica_sets(replica_sets, deployment):\n    \"\"\"Keep only the ReplicaSets this Deployment controls.\"\"\"\n    return list(replica_sets)\n",
-      "solution": "from types import SimpleNamespace as NS\n\n\ndef owned_replica_sets(replica_sets, deployment):\n    \"\"\"Keep only the ReplicaSets this Deployment controls.\"\"\"\n    uid = getattr(deployment.metadata, \"uid\", None)\n    name = deployment.metadata.name\n    owned = []\n    for rs in replica_sets:\n        for ref in (rs.metadata.owner_references or []):\n            if not getattr(ref, \"controller\", False) or ref.kind != \"Deployment\":\n                continue\n            if uid and getattr(ref, \"uid\", None):\n                if ref.uid == uid:\n                    owned.append(rs)\n                    break\n            elif ref.name == name:\n                owned.append(rs)\n                break\n    return owned\n",
-      "tests": "\n\ndef ref(kind=\"Deployment\", name=\"checkout\", uid=\"uid-checkout\", controller=True):\n    return NS(kind=kind, name=name, uid=uid, controller=controller)\n\n\ndef rs(name, *refs):\n    return NS(name=name, metadata=NS(name=name, owner_references=list(refs) or None))\n\n\ncheckout = NS(metadata=NS(name=\"checkout\", uid=\"uid-checkout\"))\nlisting = [\n    rs(\"canary-2x\", ref(name=\"checkout-canary\", uid=\"uid-canary\")),\n    rs(\"checkout-1a\", ref()),\n    rs(\"stale-from-a-deleted-checkout\", ref(uid=\"uid-old-checkout\")),\n    rs(\"related-not-controller\", ref(controller=False)),\n    rs(\"statefulset-owned\", ref(kind=\"StatefulSet\")),\n    rs(\"no-owner\"),\n    rs(\"ref-without-uid\", ref(uid=None)),\n    rs(\"checkout-2b\", ref(name=\"checkout-canary\", uid=\"uid-canary\"), ref()),\n]\n\nnames = [r.name for r in owned_replica_sets(listing, checkout)]\nassert \"canary-2x\" not in names, \"a ReplicaSet owned by another deployment was kept\"\nassert \"stale-from-a-deleted-checkout\" not in names, \"a matching name with another uid was kept\"\nassert \"related-not-controller\" not in names, \"a reference without controller: true was kept\"\nassert \"statefulset-owned\" not in names, \"a controller that is not a Deployment was kept\"\nassert \"no-owner\" not in names, \"a ReplicaSet with no owner references was kept\"\nassert names == [\"checkout-1a\", \"ref-without-uid\", \"checkout-2b\"], names\n\nno_uid = NS(metadata=NS(name=\"checkout\", uid=None))\nnames = [r.name for r in owned_replica_sets(listing, no_uid)]\nassert names == [\"checkout-1a\", \"stale-from-a-deleted-checkout\", \"ref-without-uid\", \"checkout-2b\"], names\nprint(\"all ownership tests passed\")\n",
-      "explanation": "Section 7: a label selector is not an ownership test, so the filter reads the controller owner reference. The uid comparison rejects a ReplicaSet left behind by an earlier deployment of the same name, the `controller` flag rejects a merely related owner, and the kind check rejects other controllers; the name fallback covers objects without a uid.",
-      "hints": [
-        "Skip any reference that is not a controlling Deployment reference before comparing anything.",
-        "Compare uids only when both are present; otherwise compare names, and stop at the first matching reference."
-      ]
-    },
-    {
-      "id": "mcp-016-q14",
-      "type": "code",
-      "track": "run",
-      "difficulty": 3,
-      "outcomes": [
-        "o2"
-      ],
-      "section": "3",
-      "est_minutes": 10,
-      "tags": [
-        "preview",
-        "determinism"
-      ],
-      "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "`render_question()` builds the approval question for a scale, but it shows a timestamp and the live replica count, so two rounds of the same call render different text and the answer never matches. Fix it: the question must depend only on `deployment_name`, `replicas` and `namespace`, must not read the cluster, must still name the target as `deployment/<name>` and the namespace, and must describe the change as `set spec.replicas to <replicas>`. Keep the signature.",
-      "kind": "fix",
-      "language": "python",
-      "starter": "from datetime import datetime, timezone\n\n\ndef render_question(deployment_name, replicas, namespace, cluster):\n    \"\"\"The approval question for scaling a deployment.\"\"\"\n    current = cluster.read_replicas(deployment_name, namespace)\n    return \"\\n\".join([\n        \"Approve this change to the cluster?\",\n        f\"  asked at:     {datetime.now(timezone.utc).isoformat()}\",\n        f\"  target:       deployment/{deployment_name}\",\n        f\"  namespace:    {namespace}\",\n        f\"  change:       scale from {current} to {replicas}\",\n    ])\n",
-      "solution": "from datetime import datetime, timezone\n\n\ndef render_question(deployment_name, replicas, namespace, cluster):\n    \"\"\"The approval question for scaling a deployment.\"\"\"\n    return \"\\n\".join([\n        \"Approve this change to the cluster?\",\n        f\"  target:       deployment/{deployment_name}\",\n        f\"  namespace:    {namespace}\",\n        f\"  change:       set spec.replicas to {replicas}\",\n    ])\n",
-      "tests": "\nimport time\n\n\nclass MovingCluster:\n    \"\"\"A cluster whose replica count moves every time it is read, as an autoscaler's does.\"\"\"\n\n    def __init__(self):\n        self.replicas = 3\n        self.reads = 0\n\n    def read_replicas(self, name, namespace):\n        self.reads += 1\n        self.replicas += 1\n        return self.replicas\n\n\nfrom datetime import datetime as _real_datetime, timedelta as _timedelta\n\n\nclass TickingClock:\n    \"\"\"Stands in for datetime: every reading is a different day.\"\"\"\n\n    readings = 0\n\n    @classmethod\n    def now(cls, tz=None):\n        cls.readings += 1\n        return _real_datetime(2026, 1, 1, tzinfo=tz) + _timedelta(days=cls.readings)\n\n\ndatetime = TickingClock\ncluster = MovingCluster()\nfirst = render_question(\"checkout\", 5, \"default\", cluster)\ntime.sleep(0.05)\nsecond = render_question(\"checkout\", 5, \"default\", cluster)\nassert first == second, \"the same arguments rendered two different questions\"\nassert cluster.reads == 0, \"the question read the cluster\"\nassert TickingClock.readings == 0, \"the question read the clock\"\nfor part in (\"deployment/checkout\", \"default\", \"set spec.replicas to 5\"):\n    assert part in first, f\"the question no longer names {part!r}\"\nassert render_question(\"checkout\", 6, \"default\", cluster) != first, \"the question ignores replicas\"\nassert render_question(\"payments\", 5, \"default\", cluster) != first, \"the question ignores the target\"\nassert render_question(\"checkout\", 5, \"staging\", cluster) != first, \"the question ignores the namespace\"\nprint(\"all question tests passed\")\n",
-      "explanation": "Section 3: the SDK matches an answer to a digest of the rendered question and re-renders it every round, so the question must be a pure function of the arguments. Removing the timestamp alone still leaves a reading that moves; removing the read alone still leaves a clock; both have to go, and the observed counts belong in the result instead.",
-      "hints": [
-        "List every input of the starter's string that is not one of the three arguments.",
-        "The intended change, not the observed state, is what the arguments determine."
-      ]
     },
     {
       "id": "mcp-016-q15",
@@ -586,7 +530,7 @@
         "sequence"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-24",
       "prompt": "Put the steps of one approved `scale_deployment` call in order, from the model's request to the result it reads.",
       "items": [
         {
@@ -627,10 +571,10 @@
         "f",
         "g"
       ],
-      "explanation": "Section 2 and section 8: the guards are in the resolver, which runs before the question is rendered; the first request ends with `input_required`; the retry carries the answer; the resolver runs again on that round and the digest matches; only then does the body touch the cluster and read it back.",
+      "explanation": "Sections 2, 3 and 8: the guards are in the resolver, which runs before there is a question. The first request ends with `input_required`, and the retry carries the answer. Then the resolver runs again, and the digest matches. Only now does the body touch the cluster and read it back.",
       "hints": [
         "Nothing touches the cluster until the last step.",
-        "The resolver runs twice: once before the question exists and once on the retry."
+        "The resolver runs twice: once before there is a question, and once on the retry."
       ]
     },
     {
@@ -642,14 +586,14 @@
         "o2",
         "o3"
       ],
-      "section": "12",
+      "section": "7",
       "est_minutes": 4,
       "tags": [
         "symptoms",
         "diagnosis"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-24",
       "prompt": "Match each symptom to its cause.",
       "left": [
         {
@@ -662,7 +606,7 @@
         },
         {
           "key": "c",
-          "text": "The user sees ten approval dialogs, approves each one, and nothing changes."
+          "text": "The user sees ten approval questions, approves each one, and nothing changes."
         },
         {
           "key": "d",
@@ -692,7 +636,7 @@
         },
         {
           "key": "t",
-          "text": "An autoscaler or admission webhook resetting the count."
+          "text": "An admission webhook that overrides the count at once."
         },
         {
           "key": "u",
@@ -706,10 +650,10 @@
         "d": "s",
         "e": "t"
       },
-      "explanation": "Sections 5, 6, 7 and 12 print each symptom: the label-only rollback restores `canary:9.9.9`, the merged image-only patch keeps `FEATURE_NEW_CART`, the moving question ends in `InputRequiredRoundsExceededError` after ten questions, a client without `elicitation_callback` gets `-32021`, and a cluster that keeps the old count produces the read-back warning. An `approved` parameter causes none of these; its failure is that the model sets it.",
+      "explanation": "Sections 2, 3, 5, 6 and 7 show the five symptoms. The rollback by label alone restores the canary's image. The merged image-only patch keeps the new environment variable. The question that moves ends after ten rounds. A client without an `elicitation_callback` gets `-32021`. A cluster that changes the count at once shows it in the second read. An `approved` parameter causes none of these: its fault is that the model fills it in.",
       "hints": [
-        "Two of the symptoms report success; ask what was actually chosen or kept.",
-        "The leftover cause fails differently: the model fills it in."
+        "Two of the symptoms report success. What was really chosen or kept?",
+        "The cause that is left over fails in another way: the model fills it in."
       ]
     },
     {
@@ -727,15 +671,15 @@
         "change-cause"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "The project's rollback sends one JSON Patch with two `replace` operations, as `kubectl rollout undo` does: `/spec/template` with the target revision's template, and `/metadata/annotations` with the target ReplicaSet's annotations, the operator's reason set as `kubernetes.io/change-cause`. A reviewer proposes dropping the second operation and writing the reason into the restored template's annotations instead. Critique the proposal: say what it changes about the restored template and what the Deployment controller then does, explain where `kubectl rollout history` would find a change cause and when the reason would not be the one it shows, and say what else the second operation does to the Deployment.",
+      "updated": "2026-12-24",
+      "prompt": "The project's rollback sends one JSON Patch with two `replace` operations, as `kubectl rollout undo` does. `/spec/template` gets the template of the target revision. `/metadata/annotations` gets the annotations of the target ReplicaSet, with the operator's reason as `kubernetes.io/change-cause`. A reviewer proposes to drop the second operation and to write the reason into the annotations of the restored template instead. Critique the proposal. What does it change about the restored template, and what does the Deployment controller then do? Where would `kubectl rollout history` find a change cause, and when would it show another one than the operator's reason? What else does the second operation do to the Deployment?",
       "kind": "critique",
       "answer_length": "half a page",
-      "solution": "Writing the reason into `spec.template.metadata.annotations` makes it part of the pod template. The restored template is then revision 2's plus one annotation, not revision 2's, so the Deployment controller does not recognize it as the template of revision 2's ReplicaSet and creates a new ReplicaSet instead of reusing the old one. Every pod of the rollout also carries the annotation, because template metadata is copied onto the pods. With nothing added to the template, as the project sends it, the template equals revision 2's (the snippet prints `True` for that comparison) and the old ReplicaSet is reused.\n\n`kubectl rollout history` reads a revision's change cause from the ReplicaSet's own `kubernetes.io/change-cause` annotation and falls back to the pod template's only when the ReplicaSet has none (kubectl's `history.go`). The ReplicaSet's annotation is copied from the Deployment's, as the Deployment page says. Under the proposal the Deployment's annotations are untouched, so if the Deployment already carries a change cause from an earlier change, the new revision inherits that stale cause and the history shows it, not the operator's reason; the template's annotation is shown only when no cause was ever set. Setting the cause on the Deployment, as the second operation does, puts the reason where the history reads it first.\n\nThe second operation also replaces the rest of the Deployment's annotations with the target ReplicaSet's, filtered as kubectl filters them: the Deployment keeps its own `deployment.kubernetes.io/revision`, last-applied configuration and replica-count annotations, and takes the other annotations as revision 2 recorded them. Both operations travel in one request, so they apply together or not at all.",
+      "solution": "Writing the reason into `spec.template.metadata.annotations` makes it part of the pod template. The restored template is then revision 2's plus one annotation, not revision 2's, so the Deployment controller does not recognise it as the template of revision 2's ReplicaSet and creates a new ReplicaSet instead of reusing the old one. Every pod of the rollout also carries the annotation, because template metadata is copied onto the pods. With nothing added to the template, as the project sends it, the template equals revision 2's (the snippet prints `True` for that comparison) and the old ReplicaSet is reused.\n\n`kubectl rollout history` reads a revision's change cause from the ReplicaSet's own `kubernetes.io/change-cause` annotation and falls back to the pod template's only when the ReplicaSet has none (kubectl's `history.go`). The ReplicaSet's annotation is copied from the Deployment's, as the Deployment page says. Under the proposal the Deployment's annotations are untouched, so if the Deployment already carries a change cause from an earlier change, the new revision inherits that stale cause and the history shows it, not the operator's reason; the template's annotation is shown only when no cause was ever set. Setting the cause on the Deployment, as the second operation does, puts the reason where the history reads it first.\n\nThe second operation also replaces the rest of the Deployment's annotations with the target ReplicaSet's, filtered as kubectl filters them: the Deployment keeps its own `deployment.kubernetes.io/revision`, last-applied configuration and replica-count annotations, and takes the other annotations as revision 2 recorded them. Both operations travel in one request, so they apply together or not at all.",
       "rubric": [
         {
           "criterion": "States that an annotation written into the template makes it differ from revision 2's, so the controller creates a new ReplicaSet instead of reusing revision 2's, and every new pod carries it.",
-          "points": 3
+          "points": 4
         },
         {
           "criterion": "Explains that rollout history reads the ReplicaSet's change cause, copied from the Deployment, and falls back to the template's only when the ReplicaSet has none, so a stale cause on the Deployment would be shown instead of the reason.",
@@ -744,17 +688,13 @@
         {
           "criterion": "Says what else the second operation does: the Deployment's other annotations become revision 2's, while its revision, last-applied and replica-count annotations keep their current values.",
           "points": 3
-        },
-        {
-          "criterion": "Notes that both operations are in one JSON Patch request, so they apply together.",
-          "points": 1
         }
       ],
-      "explanation": "Section 6 prints the two-operation patch, the line saying the restored template equals revision 2's, and the annotations the Deployment keeps; it cites kubectl's `history.go` for where the history reads a change cause and the Deployment page for the cause being copied from the Deployment to its revisions. A cause written into the template breaks the equality that lets the old ReplicaSet be reused, and loses to any cause the Deployment already carries.",
+      "explanation": "Section 6 shows the patch, says why nothing may be added to the template, and lists the annotations that the Deployment keeps. A cause written into the template breaks the equality that lets the controller use the old ReplicaSet again. It also loses to any cause that the Deployment already carries, because the history reads that one first.",
       "hints": [
-        "Compare the template the proposal would send with revision 2's ReplicaSet template.",
-        "Ask which annotation `kubectl rollout history` reads first, and where that annotation is copied from.",
-        "List the annotations in the second operation's value and say which come from the Deployment and which from the ReplicaSet."
+        "Compare the template that the proposal would send with the one in revision 2's ReplicaSet.",
+        "Which annotation does `kubectl rollout history` read first, and from where was it copied?",
+        "Look at the second operation's value. Which annotations come from the Deployment, and which from the ReplicaSet?"
       ]
     },
     {
@@ -773,18 +713,18 @@
         "database-writes"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "Post 14 gates database writes behind an approval through MRTR, and this post gates cluster changes the same way. Compare the two designs: name what is the same in how each hides the approval from the model and builds its question, and name two ways the cluster tools differ in what they do after the approval because a cluster is not a transactional database.",
+      "updated": "2026-12-24",
+      "prompt": "Post 14 puts database writes behind an approval, and this post does the same for changes to a cluster. Compare the two designs. What is the same in how each one hides the approval from the model and builds its question? Then name two ways in which the cluster tools differ in what they do after the approval, because a cluster is not a transactional database.",
       "kind": "compare",
       "answer_length": "half a page",
-      "solution": "The same: both declare the approval as a resolved parameter, `Annotated[..., Resolve(...)]`, so `tools/list` publishes only the operational arguments and the model has no field in which to approve itself; both build the question from the tool's arguments alone (the exact statement in post 14, the seven-field preview here), so the rendered question is stable across rounds and its digest matches; and both report a declined or cancelled answer as a complete result rather than an error.\n\nThe differences come from what follows the approval. A database write runs inside a transaction with its audit row, so the change and its record commit or fail together, and a dry run can show the exact normalized statement before anyone is asked. A cluster has no transaction across calls: an accepted patch is not a finished change, so the tools read the object back and report `observed_replicas` next to `requested_replicas`, and a restart reports whether the pod is gone, terminating or unverifiable. A rollback cannot be undone by aborting; it is reversed by rolling forward, and its scope is stated in `not_restored`. And this server keeps no audit trail of its own beyond a log line, where post 14 writes an audit row inside the mutation's transaction.",
+      "solution": "The same: both declare the approval as a resolved parameter, `Annotated[..., Resolve(...)]`, so `tools/list` publishes only the operational arguments and the model has no field in which to approve itself; both keep every live reading out of the question (the exact statement in post 14, the seven-field preview here), so the rendered question is stable across rounds and its digest matches. Restart and scale build it from the arguments alone, and the rollback adds the looked-up revision with its images, which changes only when somebody deploys, rolls back or cleans up. All three report a declined or cancelled answer as a complete result and not as an error.\n\nThe differences come from what follows the approval. A database write runs inside a transaction with its audit row, so the change and its record commit or fail together, and a dry run can show the exact normalised statement before anyone is asked. A cluster has no transaction across calls: an accepted patch is not a finished change, so the tools read the object back and report `observed_replicas` next to `requested_replicas`, and a restart reports whether the pod is gone, terminating or unverifiable. A rollback cannot be undone by aborting; it is reversed by rolling forward, and its scope is stated in `not_restored`. And this server keeps no audit trail of its own beyond a log line, where post 14 writes an audit row inside the mutation's transaction.",
       "rubric": [
         {
           "criterion": "Identifies the resolved parameter hidden from the published schema in both designs.",
           "points": 2
         },
         {
-          "criterion": "Identifies the question built from arguments alone in both, and why that matters for the digest.",
+          "criterion": "Says that in both the question holds still between rounds, because it is built from the arguments and contains no live reading, and why that matters for the digest.",
           "points": 2
         },
         {
@@ -796,10 +736,10 @@
           "points": 3
         }
       ],
-      "explanation": "Section 2 builds the hidden approval and section 3 the pure preview, the same two moves post 14 makes for writes. The cluster differs after the approval: there is no transaction, so sections 4 to 6 read back and state scope, and the server's only record is its log line.",
+      "explanation": "Section 2 builds the hidden approval and Section 3 the question that holds still, the same two moves that post 14 makes for writes. What follows the approval differs. There is no transaction, so Sections 4 to 6 read back and state the scope, and the server's only record of its own is a line in its log.",
       "hints": [
-        "Line up the tool signatures and the questions of the two posts first.",
-        "Then ask what a transaction gives post 14 that a Kubernetes patch does not give this one."
+        "Put the tool signatures and the questions of the two posts side by side.",
+        "What does a transaction give post 14 that a Kubernetes patch does not give this post?"
       ],
       "connects": [
         "mcp-014",
