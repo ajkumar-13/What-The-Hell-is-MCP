@@ -1,19 +1,17 @@
 """Talking to a model, without picking one.
 
 Post 11. The loop in loop.py does not know or care which model it is driving.
-It knows one small protocol: turn a catalog into whatever shape this provider
+It knows one small protocol: turn a catalogue into whatever shape this provider
 wants, send messages, and append things to a history the provider owns.
 
-Two reasons that indirection earns its keep. The obvious one is that swapping
-providers becomes a one-line change. The less obvious one is that it makes the
-loop *testable without a network*: `ScriptedProvider` below implements the
-same protocol with a fixed plan, so every test of the tool loop, the catalog
-and the permission gate runs offline, deterministically, with no API key.
+This buys two things. A change of provider becomes a change of one line. And
+the loop can be tested without a network: `ScriptedProvider` below implements
+the same protocol with a fixed plan, so every test of the tool loop, the
+catalogue and the permission gate runs offline, with no API key.
 
-**On model ids.** There is not one in this file. Model ids are retired on a
-schedule -- anything hardcoded in a tutorial is a 404 waiting to happen, and
-this series has already outlived one -- so a real adapter reads its id from
-the environment and fails with a readable message when it is missing.
+**On model ids.** There is not one in this file. Providers retire model ids, so
+a real adapter reads its id from the environment and fails with a readable
+message when it is missing.
 """
 
 from __future__ import annotations
@@ -29,6 +27,10 @@ from .catalog import ToolCatalog
 
 class ProviderUnavailable(RuntimeError):
     """The provider cannot run: no package, no key, or no model configured."""
+
+
+class UnusableReply(RuntimeError):
+    """The model's reply is not a finished answer and not a complete tool call."""
 
 
 @dataclass(frozen=True)
@@ -65,6 +67,7 @@ class LLMProvider(Protocol):
     """The whole surface the tool loop depends on."""
 
     name: str
+    separator: str  # joins server and tool where two servers share a name
 
     def format_tools(self, catalog: ToolCatalog) -> Any:
         """Translate MCP tool schemas into this provider's tool format."""
@@ -97,10 +100,11 @@ class ScriptedProvider:
     exactly, keeps a real message history, and exercises every branch of the
     loop: parallel calls, several rounds, tool failures fed back as text. What
     it does not do is choose. That makes it useless for a demo of model
-    behavior and ideal for a test of everything around the model.
+    behaviour and ideal for a test of everything around the model.
     """
 
     name = "scripted"
+    separator = "."
 
     def __init__(self, plan: Iterable[Any], *, fallback: str = "Done.") -> None:
         self._plan = list(plan)
@@ -176,11 +180,13 @@ class AnthropicProvider:
 
     Optional in every sense: the package is an extra, the key is read from the
     environment, and the model id is configuration. `available()` answers
-    without raising so a CLI can offer the scripted provider instead of
+    without raising, so that a CLI can offer the scripted provider instead of
     crashing on import.
     """
 
     name = "anthropic"
+    # A tool name must match ^[a-zA-Z0-9_-]{1,128}$ here, so no dot.
+    separator = "_"
 
     # Env vars rather than constants. Model ids are retired on a published
     # schedule; a literal id checked into a repository has a shelf life.
@@ -210,7 +216,7 @@ class AnthropicProvider:
 
     @classmethod
     def available(cls) -> bool:
-        """True if a call would work, without making one."""
+        """True if the model id, the key and the package are there. Makes no call."""
         if not os.environ.get(cls.MODEL_ENV) or not os.environ.get(cls.KEY_ENV):
             return False
         try:
@@ -254,6 +260,15 @@ class AnthropicProvider:
         text = "\n".join(
             b.text for b in response.content if getattr(b, "type", None) == "text"
         ).strip()
+        # Two endings are usable: tool calls that are complete, and an answer
+        # that is finished. Any other stop reason (max_tokens, refusal, one
+        # that is new next year) is neither, whatever text came with it.
+        expected = "tool_use" if calls else "end_turn"
+        if response.stop_reason != expected:
+            raise UnusableReply(
+                f"the reply ended with stop reason {response.stop_reason!r}, "
+                f"not {expected!r}; nothing in it was used"
+            )
         return LLMReply(text=text or None, tool_calls=calls, raw=response.content)
 
     def append_user(self, messages: list[Any], text: str) -> None:

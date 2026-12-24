@@ -1,4 +1,4 @@
-"""Many servers, one catalog. Post 11.
+"""Many servers, one catalogue. Post 11.
 
 The first half is pure: `ToolCatalog.build` takes tool lists and produces
 names, so it can be tested without a connection. The second half opens two
@@ -86,6 +86,38 @@ def test_a_provider_with_a_narrower_charset_can_change_the_separator():
         {"docs": [tool("search")], "files": [tool("search")]}, separator="_"
     )
     assert sorted(catalog.names()) == ["docs_search", "files_search"]
+
+
+def test_with_an_underscore_no_published_name_holds_a_dot():
+    """Also not the dot of a server's key or of a tool's own name. The wire
+    name keeps it, because that is what the server answers to."""
+    catalog = ToolCatalog.build(
+        {"my.docs": [tool("search"), tool("fs.read")], "files": [tool("search")]},
+        separator="_",
+    )
+    assert catalog.names() == ["my_docs_search", "fs_read", "files_search"]
+    assert catalog.resolve("fs_read").tool_name == "fs.read"
+
+
+@pytest.mark.parametrize(
+    "separator, literal", [(".", "files.search"), ("_", "files_search")]
+)
+def test_two_tools_never_share_a_published_name(separator, literal):
+    """One would hide the other, and the model could not tell."""
+    servers = {
+        "docs": [tool("search")],
+        "files": [tool("search")],
+        "third": [tool(literal)],
+    }
+    with pytest.raises(ValueError, match="'files', one from server 'third'"):
+        ToolCatalog.build(servers, separator=separator)
+
+
+def test_names_that_become_equal_under_the_underscore_are_refused():
+    servers = {"a": [tool("fs.read")], "b": [tool("fs_read")]}
+    assert ToolCatalog.build(servers).names() == ["fs.read", "fs_read"]
+    with pytest.raises(ValueError, match="fs_read"):
+        ToolCatalog.build(servers, separator="_")
 
 
 # --------------------------------------------------------------------------
@@ -177,6 +209,16 @@ async def test_an_unknown_tool_is_a_result_not_an_exception():
         assert outcome.ok is False
         assert "no such tool" in outcome.for_model()
         assert "ping" in outcome.for_model()
+
+
+async def test_a_refresh_keeps_the_separator():
+    specs = [
+        ServerSpec.memory("system-info", system_info_server),
+        ServerSpec.memory("mini", mini),
+    ]
+    async with open_pool(specs, separator="_") as pool:
+        catalog = await pool.refresh()
+        assert "mini_find_process" in catalog.names()
 
 
 async def test_parallel_calls_across_servers_all_complete():

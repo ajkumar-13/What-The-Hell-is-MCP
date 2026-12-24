@@ -1,10 +1,10 @@
-"""Post 11, section 6: the permission gate's rules, case by case.
+"""Post 11, Section 6: the rules of the permission gate, case by case.
 
-Drives the PermissionGate of posts/10-mcp-client/snippets/project/mcp-client/ directly, with no server
-and no model: each case builds a PermissionRequest, answers any prompt from
-a scripted list, and prints the verdict, its reason, and how many times a
-human was asked. The last case runs the console prompter with standard input
-already at end of file, as an unattended host would.
+Drives the project's PermissionGate directly, with no server and no model.
+Each case builds a PermissionRequest, answers any question from a scripted
+list, and prints the verdict, its reason, and how often the user was asked.
+The last case runs the console prompter with an empty standard input, as a
+host would find it when nobody is there.
 """
 
 from __future__ import annotations
@@ -75,6 +75,9 @@ async def main() -> None:
                PermissionPolicy(allowlist=frozenset({"demo.do_thing"}), denylist=frozenset({"demo.do_thing"})))
     await case("allowlist demo.rm, destructive tool", [Decision.DENY], [request(tool="rm", annotations=DESTRUCTIVE)],
                PermissionPolicy(allowlist=frozenset({"demo.rm"})))
+    await case("allowlist docs.search, then a tool named 'docs.search' on server other", [Decision.DENY],
+               [request(tool="search", server="docs"), request(tool="docs.search", server="other")],
+               PermissionPolicy(allowlist=frozenset({"docs.search"})))
     await case("denylist bare 'rm', tool rm on server other", [Decision.ALLOW_ONCE], [request(tool="rm", server="other")],
                PermissionPolicy(denylist=frozenset({"rm"})))
 

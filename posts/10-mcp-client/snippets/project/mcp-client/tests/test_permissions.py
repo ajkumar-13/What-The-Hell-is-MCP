@@ -171,7 +171,7 @@ async def test_allow_always_is_not_honored_for_a_destructive_tool():
 
     That is a deliberate asymmetry, and it is the sharp end of the policy:
     approving a deletion once is a decision, approving all future deletions
-    from a single dialog is an accident.
+    with a single keystroke is an accident.
     """
     asked: list[PermissionRequest] = []
     gate = PermissionGate(
@@ -255,9 +255,42 @@ async def test_the_allowlist_skips_the_prompt_for_a_destructive_tool():
     assert asked == []
 
 
-async def test_lists_match_on_the_bare_tool_name_too():
+async def test_the_denylist_matches_a_bare_tool_name_on_every_server():
     gate = PermissionGate(always_allow(), PermissionPolicy(denylist=frozenset({"rm"})))
     assert (await gate.check(request(tool="rm", server="other"))).allowed is False
+
+
+async def test_an_allowlist_entry_names_one_server_and_one_tool():
+    """`docs.search` is `search` on `docs`. A dot is legal in a tool's own name,
+    so another server can publish a tool literally called `docs.search`."""
+    asked: list[PermissionRequest] = []
+    gate = PermissionGate(
+        scripted_prompter([], asked=asked),
+        PermissionPolicy(allowlist=frozenset({"docs.search"})),
+    )
+
+    ours = await gate.check(request(tool="search", server="docs"))
+    theirs = await gate.check(
+        request(tool="docs.search", server="other", annotations=DESTRUCTIVE)
+    )
+
+    assert ours.allowed is True
+    assert theirs.allowed is False
+    assert [r.server for r in asked] == ["other"]
+
+
+async def test_an_allowlist_entry_is_split_at_its_first_dot():
+    gate = PermissionGate(
+        always_deny(), PermissionPolicy(allowlist=frozenset({"a.b.c"}))
+    )
+    assert (await gate.check(request(server="a", tool="b.c"))).allowed is True
+    assert (await gate.check(request(server="a.b", tool="c"))).allowed is False
+
+
+@pytest.mark.parametrize("entry", ["search", "docs.", ".search", ""])
+def test_an_allowlist_entry_without_server_and_tool_is_an_error(entry):
+    with pytest.raises(ValueError, match="server.tool"):
+        PermissionPolicy(allowlist=frozenset({entry}))
 
 
 # --------------------------------------------------------------------------
@@ -278,4 +311,17 @@ async def test_two_servers_with_the_same_tool_name_are_remembered_separately():
 
     assert first.allowed is True
     assert second.allowed is False
+    assert len(asked) == 2
+
+
+@pytest.mark.parametrize("always", [Decision.ALLOW_ALWAYS, Decision.DENY_ALWAYS])
+async def test_a_remembered_decision_keeps_server_and_tool_apart(always):
+    """`a` + `b.c` and `a.b` + `c` are the same text once they are joined."""
+    asked: list[PermissionRequest] = []
+    gate = PermissionGate(scripted_prompter([always, Decision.DENY], asked=asked))
+
+    await gate.check(request(server="a", tool="b.c"))
+    second = await gate.check(request(server="a.b", tool="c"))
+
+    assert second.reason == "denied by the user"
     assert len(asked) == 2

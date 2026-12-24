@@ -3,7 +3,7 @@ slug: 10-mcp-client
 title: "10 - Building your own MCP client"
 summary: "Builds an MCP client that reaches a server over stdio, Streamable HTTP or in memory through one code path, reads tool failures that arrive as successful results, answers mid-call questions, and closes without leaking a subprocess."
 date: 2026-07-24
-updated: 2026-12-23
+updated: 2026-12-24
 status: complete
 part: "Part III - Clients, hosts, and testing"
 level: intermediate

@@ -1,13 +1,11 @@
-"""Post 11, section 7: one destructive call, two independent gates.
+"""Post 11, Section 7: one destructive call, two independent gates.
 
-Runs the command line of posts/10-mcp-client/snippets/project/mcp-client/ (mcp_host.cli.main) in this
-process with a temporary servers file whose one entry starts the server
-under posts/05-first-server/snippets/project/first-server/ as a stdio subprocess with this interpreter, as
-post 10's cli_run.py does. It runs `call terminate_process` for PID 999999,
-which is not running, three times, with the answers already waiting on
-standard input (so, as with piped input, they are not echoed): approve at
-both prompts; deny at the host's prompt; and nothing at all. The subprocess
-is stopped when each command returns.
+Runs the project's command line in this process, with a temporary servers
+file whose one entry starts the server of post 05 as a stdio subprocess. It
+calls terminate_process for PID 999999, which is not running, three times. The
+answers already wait on standard input, so they are not echoed: yes to both
+questions, then no to the host's question, and then nothing at all. The
+subprocess stops when each command returns.
 """
 
 from __future__ import annotations

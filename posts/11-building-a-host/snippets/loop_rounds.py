@@ -1,13 +1,12 @@
-"""Post 11, sections 2 and 4: the tool loop, one round at a time.
+"""Post 11, Sections 2 and 4: the tool loop, one round at a time.
 
-Drives the ToolLoop of posts/10-mcp-client/snippets/project/mcp-client/ against the server under
-posts/05-first-server/snippets/project/first-server/, opened in memory as that project's tests open it: no
-subprocess, no socket, the real protocol path. The model is ScriptedProvider,
-which follows a written plan, so no provider key and no network are needed.
-Part one asks for three calls in one reply (one the gate approves, one it
-denies, one that names no tool) and prints what comes back and the turn the
-loop appends to the history. Part two hits the round cap. Part three asks for
-two two-second watch_cpu calls in one reply and times the round.
+Drives the project's ToolLoop against the server of post 05, opened in memory:
+no subprocess and no socket. The model is ScriptedProvider, which follows a
+written plan, so no provider key and no network are needed. Part one asks for
+three calls in one reply (one that the gate approves, one that the user
+refuses, one that names no tool) and prints what goes back to the model. Part
+two reaches the round cap. Part three asks for two watch_cpu calls of two
+seconds each in one reply, and times the round.
 """
 
 from __future__ import annotations

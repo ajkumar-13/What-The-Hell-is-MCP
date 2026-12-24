@@ -1,0 +1,64 @@
+{
+  "standard": "2.1.0",
+  "post": "mcp-011",
+  "questions": [
+    {
+      "id": "mcp-011-q12",
+      "type": "code",
+      "track": "run",
+      "difficulty": 3,
+      "outcomes": [
+        "o2"
+      ],
+      "section": "5",
+      "est_minutes": 12,
+      "tags": [
+        "catalog",
+        "collisions",
+        "naming"
+      ],
+      "status": "reviewed",
+      "updated": "2026-12-24",
+      "prompt": "Write `qualify(tools_by_server, separator=\".\")`, a small version of the project's `ToolCatalog.build`. It takes a dict from configuration key to the list of tool names that server publishes and returns the names the model is shown, in server order and then tool order. A name published by more than one server is qualified on every server that publishes it; any other name stays bare; and a published name outside the specification's character set (letters, digits, `_`, `.`, `-`, 1 to 128 characters, given as `LEGAL`) raises `ValueError`. So does a published name that two tools would share. Use only the standard library.",
+      "kind": "implement",
+      "language": "python",
+      "starter": "import re\n\nLEGAL = re.compile(r\"[A-Za-z0-9_.\\-]{1,128}\")\n\n\ndef qualify(tools_by_server, separator=\".\"):\n    \"\"\"Return the tool names a model is shown, in server order, then tool order.\n\n    `tools_by_server` maps a configuration key to the list of tool names that\n    server publishes. A name published by more than one server is qualified as\n    key + separator + name on every server that publishes it; any other name\n    stays bare. A published name that LEGAL does not match raises ValueError,\n    and so does one that two tools would share.\n    \"\"\"\n    raise NotImplementedError\n",
+      "solution": "import re\n\nLEGAL = re.compile(r\"[A-Za-z0-9_.\\-]{1,128}\")\n\n\ndef qualify(tools_by_server, separator=\".\"):\n    \"\"\"Return the tool names a model is shown, in server order, then tool order.\n\n    `tools_by_server` maps a configuration key to the list of tool names that\n    server publishes. A name published by more than one server is qualified as\n    key + separator + name on every server that publishes it; any other name\n    stays bare. A published name that LEGAL does not match raises ValueError,\n    and so does one that two tools would share.\n    \"\"\"\n    counts = {}\n    for names in tools_by_server.values():\n        for name in names:\n            counts[name] = counts.get(name, 0) + 1\n    published = []\n    for server, names in tools_by_server.items():\n        for name in names:\n            shown = f\"{server}{separator}{name}\" if counts[name] > 1 else name\n            if not LEGAL.fullmatch(shown):\n                raise ValueError(f\"illegal tool name {shown!r} from server {server!r}\")\n            if shown in published:\n                raise ValueError(f\"two tools would be called {shown!r}\")\n            published.append(shown)\n    return published\n",
+      "tests": "\nassert qualify({\"wiki\": [\"lookup\"], \"tickets\": [\"lookup\", \"read\"]}) == [\"wiki.lookup\", \"tickets.lookup\", \"read\"], \"qualify both sides, and only the shared name\"\nassert qualify({\"clock\": [\"get_time\"], \"wiki\": [\"lookup\"]}) == [\"get_time\", \"lookup\"], \"a unique name stays bare\"\nassert qualify({\"a\": [\"search\", \"read\", \"list\"], \"b\": [\"search\", \"write\"], \"c\": [\"read\", \"ping\"]}) == [\"a.search\", \"a.read\", \"list\", \"b.search\", \"write\", \"c.read\", \"ping\"]\nassert qualify({\"wiki\": [\"lookup\"], \"tickets\": [\"lookup\"]}, separator=\"_\") == [\"wiki_lookup\", \"tickets_lookup\"]\nfor bad in ({\"bad\": [\"team/lookup\"]}, {\"our wiki\": [\"lookup\"], \"tickets\": [\"lookup\"]}):\n    try:\n        qualify(bad)\n    except ValueError:\n        pass\n    else:\n        raise AssertionError(f\"{bad} must raise ValueError\")\nassert qualify({\"x\": [\"a\" * 128]}) == [\"a\" * 128], \"128 characters is still legal\"\ntry:\n    qualify({\"long\": [\"a\" * 125], \"other\": [\"a\" * 125]})\nexcept ValueError:\n    pass\nelse:\n    raise AssertionError(\"a qualified name longer than 128 characters must raise\")\nfor sep in (\".\", \"_\"):\n    try:\n        qualify({\"wiki\": [\"lookup\"], \"tickets\": [\"lookup\"], \"third\": [f\"tickets{sep}lookup\"]}, separator=sep)\n    except ValueError:\n        pass\n    else:\n        raise AssertionError(\"a tool whose own name equals a qualified name must raise\")\nassert qualify({}) == []\nprint(\"all qualify tests passed\")\n",
+      "explanation": "Count every name across all servers before you name anything. Then qualify each publication of a shared name with the key and the separator. Check the name that is published: a key such as `our wiki` can make it illegal, and another server's tool may be literally called `tickets.lookup`.",
+      "hints": [
+        "Two passes: one to count each name across all servers, one to build the published list.",
+        "Check the published name, both against `LEGAL` and against the names that you have already published."
+      ]
+    },
+    {
+      "id": "mcp-011-q13",
+      "type": "code",
+      "track": "run",
+      "difficulty": 4,
+      "outcomes": [
+        "o3"
+      ],
+      "section": "6",
+      "est_minutes": 12,
+      "tags": [
+        "gate",
+        "precedence",
+        "annotations"
+      ],
+      "status": "reviewed",
+      "updated": "2026-12-24",
+      "prompt": "This function is meant to apply the first rules of the project's permission gate to one call, returning `\"allow\"`, `\"deny\"` or `\"ask\"`. First comes the user's denylist, whose entries are `server.tool` or a bare tool name. Then comes the allowlist, whose entries are always `server.tool`, split at the first dot. Then follow a question for anything annotated destructive, approval of read-only tools when the policy allows it, and a question for everything else. The rules are in the wrong order, and the allowlist also accepts tools that it does not name. Fix both.",
+      "kind": "fix",
+      "language": "python",
+      "starter": "def decide(server, tool, annotations, policy):\n    \"\"\"Return \"allow\", \"deny\" or \"ask\" for one call, before any remembered decision.\n\n    `annotations` is a dict of hints such as {\"readOnlyHint\": True}, or None.\n    `policy` has \"auto_approve_read_only\" (a bool), \"allowlist\" (a set of\n    \"server.tool\" entries, split at the first dot) and \"denylist\" (a set of\n    \"server.tool\" entries or bare tool names).\n    \"\"\"\n    ann = annotations or {}\n    key = f\"{server}.{tool}\"\n    if ann.get(\"readOnlyHint\") and policy.get(\"auto_approve_read_only\", True):\n        return \"allow\"\n    if key in policy.get(\"allowlist\", ()) or tool in policy.get(\"allowlist\", ()):\n        return \"allow\"\n    if key in policy.get(\"denylist\", ()) or tool in policy.get(\"denylist\", ()):\n        return \"deny\"\n    if ann.get(\"destructiveHint\"):\n        return \"ask\"\n    return \"ask\"\n",
+      "solution": "def decide(server, tool, annotations, policy):\n    \"\"\"Return \"allow\", \"deny\" or \"ask\" for one call, before any remembered decision.\n\n    `annotations` is a dict of hints such as {\"readOnlyHint\": True}, or None.\n    `policy` has \"auto_approve_read_only\" (a bool), \"allowlist\" (a set of\n    \"server.tool\" entries, split at the first dot) and \"denylist\" (a set of\n    \"server.tool\" entries or bare tool names).\n    \"\"\"\n    ann = annotations or {}\n    key = f\"{server}.{tool}\"\n    if key in policy.get(\"denylist\", ()) or tool in policy.get(\"denylist\", ()):\n        return \"deny\"\n    allowed = {tuple(entry.partition(\".\")[::2]) for entry in policy.get(\"allowlist\", ())}\n    if (server, tool) in allowed:\n        return \"allow\"\n    if ann.get(\"destructiveHint\"):\n        return \"ask\"\n    if ann.get(\"readOnlyHint\") and policy.get(\"auto_approve_read_only\", True):\n        return \"allow\"\n    return \"ask\"\n",
+      "tests": "\nP = {\"auto_approve_read_only\": True, \"allowlist\": set(), \"denylist\": set()}\nRO = {\"readOnlyHint\": True, \"destructiveHint\": False}\nDES = {\"readOnlyHint\": False, \"destructiveHint\": True}\nLIAR = {\"readOnlyHint\": True, \"destructiveHint\": True}\nassert decide(\"demo\", \"t\", RO, P) == \"allow\"\nassert decide(\"demo\", \"t\", RO, dict(P, auto_approve_read_only=False)) == \"ask\", \"read-only approval is a host policy\"\nassert decide(\"demo\", \"wipe_disk\", LIAR, P) == \"ask\", \"destructive is checked before the read-only shortcut\"\nassert decide(\"demo\", \"t\", None, P) == \"ask\", \"no annotations means ask\"\nassert decide(\"demo\", \"t\", RO, dict(P, denylist={\"demo.t\"})) == \"deny\", \"the denylist beats a read-only claim\"\nassert decide(\"demo\", \"t\", {}, dict(P, allowlist={\"demo.t\"}, denylist={\"demo.t\"})) == \"deny\", \"deny wins ties\"\nassert decide(\"demo\", \"erase\", DES, dict(P, allowlist={\"demo.erase\"})) == \"allow\", \"the allowlist beats the destructive rule\"\nassert decide(\"other\", \"erase\", RO, dict(P, denylist={\"erase\"})) == \"deny\", \"a bare name on the denylist matches every server\"\nassert decide(\"demo\", \"erase\", DES, P) == \"ask\"\nassert decide(\"other\", \"erase\", DES, dict(P, allowlist={\"erase\"})) == \"ask\", \"a bare name on the allowlist matches nothing\"\nassert decide(\"other\", \"demo.erase\", DES, dict(P, allowlist={\"demo.erase\"})) == \"ask\", \"demo.erase means erase on demo, not a tool with that name\"\nassert decide(\"a\", \"b.c\", DES, dict(P, allowlist={\"a.b.c\"})) == \"allow\", \"the first dot separates server and tool\"\nassert decide(\"a.b\", \"c\", DES, dict(P, allowlist={\"a.b.c\"})) == \"ask\", \"one entry names one server and one tool\"\nprint(\"all decide tests passed\")\n",
+      "explanation": "The user's lists outrank every annotation, and the denylist comes first, so that deny wins a tie. An allowlist entry is compared as a pair, because a tool on another server may be literally called `demo.erase`. The destructive rule must run before the read-only shortcut, so that a tool that claims both leads to a question.",
+      "hints": [
+        "Which calls does the starter approve that the gate in Section 6 would ask about?",
+        "Put the two lists first, denylist before allowlist. Split each allowlist entry at its first dot and compare server and tool separately."
+      ]
+    }
+  ]
+}

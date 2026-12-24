@@ -1,15 +1,11 @@
-"""Post 11, sections 9 and 10: the command line's demo, the whole loop with no key.
+"""Post 11, Sections 9 and 10: the command line's demo, the whole loop with no key.
 
-Runs `demo` from the command line of posts/10-mcp-client/snippets/project/mcp-client/ (mcp_host.cli.main)
-in this process, with a temporary servers file whose one entry starts the
-server under posts/05-first-server/snippets/project/first-server/ as a stdio subprocess with this
-interpreter. The demo's model is ScriptedProvider, with a plan built from
-the first two read-only tools that need no arguments, so nothing contacts a
-model provider. Inside posts/10-mcp-client/snippets/project/mcp-client/ the same command is
-`uv run python -m mcp_host demo`, against servers.example.json. The script
-prints the demo's output, with the measured values left in, and then the
-wall-clock time of the whole command. The subprocess is stopped when the
-command returns.
+Runs the project's `demo` command in this process, with a temporary servers
+file. Its one entry starts the server of post 05 as a stdio subprocess. The
+model is ScriptedProvider, whose plan comes from the first two read-only tools
+that need no arguments, so nothing contacts a model provider. The readings are
+from the machine that runs the script. The last line gives the time that the
+whole command took, and the subprocess stops when the command returns.
 """
 
 from __future__ import annotations

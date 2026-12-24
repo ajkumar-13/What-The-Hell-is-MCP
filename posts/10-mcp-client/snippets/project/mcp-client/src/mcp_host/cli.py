@@ -32,6 +32,7 @@ from .providers import (
     AnthropicProvider,
     ProviderUnavailable,
     ScriptedProvider,
+    UnusableReply,
     get_provider,
 )
 
@@ -229,7 +230,9 @@ async def cmd_chat(
         return 2
 
     gate = _gate(False)
-    async with open_pool(specs, elicitation_callback=_responder()) as pool:
+    async with open_pool(
+        specs, elicitation_callback=_responder(), separator=provider.separator
+    ) as pool:
         loop = ToolLoop(
             pool, gate, provider, max_rounds=max_rounds, on_event=on_event
         )
@@ -245,7 +248,11 @@ async def cmd_chat(
                 continue
             if text.lower() in {"quit", "exit", "q"}:
                 break
-            turn = await loop.run(text)
+            try:
+                turn = await loop.run(text)
+            except UnusableReply as exc:
+                print(f"\n[error] {exc}\n")
+                continue
             print(f"\nassistant> {turn.text}\n")
     return 0
 

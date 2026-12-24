@@ -1,13 +1,11 @@
-"""Post 11, section 5: many servers, one catalog.
+"""Post 11, Section 5: many servers, one catalogue.
 
-Builds the ToolCatalog of posts/10-mcp-client/snippets/project/mcp-client/ from plain tool lists, then
-opens two real servers in memory: the server under posts/05-first-server/snippets/project/first-server/ and
-a second server, `mini`, defined here exactly as the project's
-tests/test_catalog.py defines it, whose find_process collides with the first
-server's. Prints the merged catalog, the names a dot and an underscore
-separator produce, the refusals of illegal names, what resolves, where a
-qualified call is routed, and what an unknown name produces. Last, it opens
-the same server twice under two configuration keys.
+Builds the project's ToolCatalog from plain tool lists, then opens two
+servers in memory: the server of post 05, and a second one, `mini`, whose
+find_process shares its name with the first server's. Prints the names that a
+dot and an underscore produce, the names that are refused, the merged
+catalogue, where a qualified call goes, and what an unknown name gives. Last,
+it opens the same server twice, under two configuration keys.
 """
 
 from __future__ import annotations
@@ -59,7 +57,11 @@ def pure_catalogs() -> None:
     both = {"docs": [tool("search")], "files": [tool("search")]}
     print(f"dot:        {sorted(ToolCatalog.build(both).names())}")
     print(f"underscore: {sorted(ToolCatalog.build(both, separator='_').names())}")
-    for servers in ({"bad": [tool("group/search")]}, {"my docs": [tool("search")], "files": [tool("search")]}):
+    for servers in (
+        {"bad": [tool("group/search")]},
+        {"my docs": [tool("search")], "files": [tool("search")]},
+        {**both, "third": [tool("files.search")]},
+    ):
         try:
             ToolCatalog.build(servers)
         except ValueError as exc:

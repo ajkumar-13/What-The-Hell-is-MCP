@@ -1,29 +1,36 @@
 """The permission gate.
 
-Post 11, and the reason post 11 exists. A host is a loop around a model plus a
-gate, and the gate is the part that matters. Everything else in this project
-is plumbing; this file is the security boundary.
+Post 11. A host is a loop around a model with a gate in it, and this file is
+the gate. It decides about tool calls only. The code of a stdio server runs as
+soon as the host starts it, before there is any call to ask about.
 
-**Annotations are hints from the server, and the server is the thing you are
+**Annotations are claims, and the server that makes them is the thing you are
 containing.** `readOnlyHint`, `destructiveHint` and the rest are declared by
 whoever wrote the tool. Nothing verifies them. A tool named `read_file`
-annotated `read_only_hint=True` can delete your home directory, and the
-protocol has no opinion about that. So annotations are *input to a decision
-the host makes*, never the decision itself. Concretely, in this gate:
+annotated `read_only_hint=True` can delete your home directory. So an
+annotation is input to a decision that the host makes, and never the decision
+itself. In this gate:
 
-- `read_only_hint=True` may buy auto-approval, but only because the host's
-  own policy said read-only tools may be auto-approved, and only on servers
-  the user chose to connect. Turn `auto_approve_read_only` off and every tool
-  prompts, regardless of what any server claims.
-- `destructive_hint=True` always prompts and, by default, is never remembered.
-  "Allow always" on a tool that deletes things is a decision worth re-taking.
-- No annotation at all means prompt. Absence of a claim is not a claim of
-  safety.
+- `read_only_hint=True` may buy approval without a question, but only because
+  the host's own policy allows that, for servers the user chose to connect.
+  Turn `auto_approve_read_only` off, and the claim buys nothing.
+- `destructive_hint=True` leads to a question every time, unless the tool is on
+  one of the user's own lists. By default an "always" is not remembered.
+- No annotation at all means that the gate asks. Absence of a claim is not a
+  claim of safety.
 - The user's own allowlist and denylist outrank every annotation in both
-  directions, because those are the host's data, not the server's.
+  directions, because those are the user's own decisions.
+
+**The two lists read their entries differently.** An allowlist entry is always
+`server.tool`, split at the first dot: `docs.search` means the tool `search` of
+the server `docs`, and never a tool of another server that is literally named
+`docs.search`. A bare tool name is an error there. A server whose key contains
+a dot cannot be on the allowlist, so the gate asks about its tools. A denylist
+entry is a bare tool name, which blocks that name on every server, or
+`server.tool`. If an entry can be read in two ways, the denylist blocks both.
 
 The gate is a policy object plus a prompter, so the same rules can be driven
-by a terminal, a GUI dialog, or a test.
+by a terminal, a window, or a test.
 """
 
 from __future__ import annotations
@@ -77,14 +84,16 @@ class PermissionRequest:
         return not getattr(ann, "read_only_hint", None)
 
     @property
-    def key(self) -> str:
+    def key(self) -> tuple[str, str]:
         """What a remembered decision is stored against.
 
         Server plus tool, never the arguments: "always allow reading files"
         is a decision a user can hold in their head, "always allow reading
-        /etc/passwd" is a decision they will make once and forget.
+        /etc/passwd" is a decision they will make once and forget. The two
+        names stay apart, because both may contain a dot: joined, the tool
+        `b.c` of server `a` and the tool `c` of server `a.b` look the same.
         """
-        return f"{self.server}.{self.tool}"
+        return (self.server, self.tool)
 
 
 @dataclass(frozen=True)
@@ -101,11 +110,29 @@ class PermissionPolicy:
     auto_approve_read_only: bool = True
     # Destructive tools prompt every time, even if previously allowed.
     always_prompt_destructive: bool = True
-    # Whether "allow always" is honored for a destructive tool at all.
+    # Whether "allow always" is honoured for a destructive tool at all.
     remember_destructive: bool = False
     # The user's own lists. These beat any annotation.
     allowlist: frozenset[str] = frozenset()
     denylist: frozenset[str] = frozenset()
+
+    def __post_init__(self) -> None:
+        for entry in self.allowlist:
+            if not all(_server_and_tool(entry)):
+                raise ValueError(f"allowlist entry {entry!r} is not 'server.tool'")
+
+    def allows(self, key: tuple[str, str]) -> bool:
+        return any(_server_and_tool(entry) == key for entry in self.allowlist)
+
+    def denies(self, key: tuple[str, str]) -> bool:
+        server, tool = key
+        return tool in self.denylist or f"{server}.{tool}" in self.denylist
+
+
+def _server_and_tool(entry: str) -> tuple[str, str]:
+    """Split an allowlist entry at its first dot. A tool name may hold more."""
+    server, _, tool = entry.partition(".")
+    return (server, tool)
 
 
 class Prompter(Protocol):
@@ -154,8 +181,7 @@ def console_prompter() -> Prompter:
         print(f"\n  [permission] {request.server} wants to run {request.tool}")
         if request.description:
             # First line only. A tool docstring can be twenty lines of Args:,
-            # and a permission dialog nobody reads is a permission dialog that
-            # does not work.
+            # and a question that nobody reads protects nobody.
             print(f"    {request.description.strip().splitlines()[0]}")
         print(f"    arguments: {request.arguments}")
         if request.destructive:
@@ -192,15 +218,15 @@ class PermissionGate:
     ) -> None:
         self.prompter = prompter or console_prompter()
         self.policy = policy or PermissionPolicy()
-        self._allowed: set[str] = set()
-        self._denied: set[str] = set()
+        self._allowed: set[tuple[str, str]] = set()
+        self._denied: set[tuple[str, str]] = set()
 
     @property
     def remembered(self) -> dict[str, str]:
-        """What the gate is currently carrying. Useful to show a user."""
+        """What the gate is currently carrying. To show a user, never to decide."""
         return {
-            **{k: "allow" for k in sorted(self._allowed)},
-            **{k: "deny" for k in sorted(self._denied)},
+            **{".".join(k): "allow" for k in sorted(self._allowed)},
+            **{".".join(k): "deny" for k in sorted(self._denied)},
         }
 
     def forget(self) -> None:
@@ -217,14 +243,14 @@ class PermissionGate:
         policy = self.policy
 
         # 1. The user's explicit lists. Deny wins ties.
-        if key in policy.denylist or request.tool in policy.denylist:
+        if policy.denies(key):
             return Verdict(False, "on the denylist")
         if key in self._denied:
             return Verdict(False, "denied earlier in this session")
-        if key in policy.allowlist or request.tool in policy.allowlist:
+        if policy.allows(key):
             return Verdict(True, "on the allowlist")
 
-        # 2. Destructive. Prompt every time, and by default do not honor a
+        # 2. Destructive. Prompt every time, and by default do not honour a
         #    remembered allow. This is the rule that makes the gate worth
         #    having, so it sits above the annotation shortcuts below.
         if request.destructive and policy.always_prompt_destructive:
@@ -264,7 +290,7 @@ class PermissionGate:
 
 
 def request_for(entry: Any, arguments: dict[str, Any]) -> PermissionRequest:
-    """Build a request from a catalog entry."""
+    """Build a request from a catalogue entry."""
     return PermissionRequest(
         tool=entry.tool_name,
         server=entry.server,

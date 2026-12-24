@@ -1,12 +1,11 @@
-"""Post 11, section 3: what the loop hands a provider, and the adapter that will not guess a model.
+"""Post 11, Section 3: what a provider receives, and the adapter that will not guess a model.
 
-Opens the server under posts/05-first-server/snippets/project/first-server/ in memory, builds the catalog
-of posts/10-mcp-client/snippets/project/mcp-client/, and prints the provider-format entry that
-ScriptedProvider.format_tools makes for find_process, next to the same tool
-in its wire spelling. Then it builds AnthropicProvider with MCP_HOST_MODEL
-and ANTHROPIC_API_KEY removed from this process's environment, so it prints
-the refusal without contacting anything, and runs the command line's
-`chat --provider anthropic` the same way.
+Opens the server of post 05 in memory, builds the catalogue, and prints the
+entry that ScriptedProvider.format_tools makes for find_process, next to the
+keys of the same tool on the wire. Then it builds AnthropicProvider with
+MCP_HOST_MODEL and ANTHROPIC_API_KEY removed from this process's environment,
+so it prints the refusal and contacts nobody. The command line's
+`chat --provider anthropic` refuses in the same way.
 """
 
 from __future__ import annotations

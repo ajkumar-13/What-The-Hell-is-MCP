@@ -387,7 +387,7 @@ Once the connection is open, the client knows who it is talking to. `ServerConne
 
 `server_info` is the name and version that the server gives itself. In this revision it arrives in the `_meta` of a result, and a server may leave it out. Then the property is `None`, so do not build on it.
 
-> **Find the mistake.** All 68 tests of the project pass with this code. Remember how [post 07](mcp-007) described long lists. With which servers will `list_tools` go wrong, and what will the model notice?
+> **Find the mistake.** All 93 tests of the project pass with this code. Remember how [post 07](mcp-007) described long lists. With which servers will `list_tools` go wrong, and what will the model notice?
 
 <details>
 <summary>Show the mistake</summary>
@@ -837,18 +837,19 @@ You can build one now. Here are four reasons not to:
 
 ## 10. Make it run: the project and the scripts behind this post
 
-The project depends on the server of [post 05](mcp-005). It has 68 tests, shared with [post 11](mcp-011), and those that need a server open it in memory.
+The project depends on the server of [post 05](mcp-005). It has 93 tests, shared with [post 11](mcp-011), and those that need a server open it in memory.
 
 <details>
 <summary>Show the test run</summary>
 
 ```
-tests\test_catalog.py .............                                      [ 19%]
-tests\test_client.py ......................                              [ 51%]
-tests\test_permissions.py ..................                             [ 77%]
+tests\test_catalog.py ..................                                 [ 19%]
+tests\test_client.py ......................                              [ 43%]
+tests\test_permissions.py ..........................                     [ 70%]
+tests\test_providers.py ............                                     [ 83%]
 tests\test_results.py ...............                                    [100%]
 
-============================= 68 passed in 9.08s ==============================
+============================= 93 passed in 40.12s =============================
 ```
 
 </details>

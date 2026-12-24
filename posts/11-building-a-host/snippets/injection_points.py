@@ -1,12 +1,11 @@
-"""Post 11, section 8: the three places untrusted text enters the loop.
+"""Post 11, Section 8: the three places where untrusted text enters the loop.
 
-Opens two servers in memory with the host of posts/10-mcp-client/snippets/project/mcp-client/: the
-server under posts/05-first-server/snippets/project/first-server/, and a small `notes` server defined here
-whose tool description and tool result both carry an instruction. The model
-is ScriptedProvider, so the "injected" behavior is written into its plan: it
-reads a note, then asks to terminate PID 4242. The script prints where the
-server's text sits before any tool has run, where the result's text sits
-after one round, and exactly what the permission gate was shown.
+Opens two servers in memory: the server of post 05, and a small `notes`
+server, whose tool description and tool result both carry an instruction. The
+model is ScriptedProvider, so its obedience is written into its plan: it reads
+a note, then asks to terminate PID 4242. The script prints where the server's
+text sits before any tool has run, where the result's text sits after one
+round, and what the permission gate was shown.
 """
 
 from __future__ import annotations

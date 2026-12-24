@@ -1,7 +1,7 @@
 """The tool-execution loop.
 
-Post 11. The hero diagram of that post is this file: send, decide, gate,
-execute, feed back, repeat. Everything interesting is in the ordering.
+Post 11. The first figure of that post is this file: send, decide, gate,
+execute, feed back, repeat. What matters is the order.
 
     user text
         |
@@ -16,25 +16,22 @@ execute, feed back, repeat. Everything interesting is in the ordering.
     |   execute approved calls, all at once
     |       |
     |       v
-    +-- feed every result back, in one turn
+    +-- feed every result back, in one message
 
-Three properties are load-bearing.
+Three properties hold it together.
 
-**The gate is on the critical path, not beside it.** There is no code path
-from a model's tool call to a server that does not pass through
-`gate.check`. That is the difference between a permission system and a
-permission-shaped log line.
+**The gate is on the only path.** Nothing in this loop leads from a model's
+tool call to a server without passing through `gate.check`.
 
-**Gating is sequential, execution is parallel.** Two prompts racing for the
-same terminal is unusable, so the gate runs one call at a time; the approved
-calls then run together under `asyncio.gather`, because a host that waits for
-four servers in sequence feels four times slower than it is.
+**Deciding is sequential, and running is parallel.** Two questions that
+compete for one terminal would be unusable, so the gate takes one call at a
+time. The approved calls then run together under `asyncio.gather`, so a round
+lasts as long as its slowest call.
 
 **Every requested call gets a result.** Denied, unknown, failed: each one
-comes back with an entry, in the order the model asked, in a single turn.
-Dropping the result of a denied call leaves a dangling tool-use id that a
-provider may reject outright, and returning them in separate turns answers
-the model's parallel request as if it had been several.
+comes back with an entry, in the order in which the model asked, in a single
+message. Without its result, a denied call would leave a tool-use id that
+nothing answers, and the model would not learn that it was refused.
 """
 
 from __future__ import annotations
@@ -71,7 +68,7 @@ class Turn:
 
 
 class ToolLoop:
-    """A model, a catalog, and a gate between them."""
+    """A model, a catalogue, and a gate between them."""
 
     def __init__(
         self,
@@ -87,8 +84,8 @@ class ToolLoop:
         self.gate = gate
         self.provider = provider
         self.system = system
-        # A model that keeps calling tools forever is a real failure mode, and
-        # the bound is cheaper than the incident.
+        # A model that never stops calling tools is a real failure, and each
+        # round costs money with a paid provider. So the rounds have a cap.
         self.max_rounds = max_rounds
         self._on_event = on_event or (lambda kind, data: None)
         # Owned by the provider; the loop only passes it along.
