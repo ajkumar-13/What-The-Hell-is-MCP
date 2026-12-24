@@ -20,9 +20,14 @@ Two design decisions carry the rest of the file:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
+import struct
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any, Callable, Protocol
+
+from .guard import NO_CONNECTION, REFUSED, AddressRefused, GuardProxy
 
 log = logging.getLogger("research-browser.browser")
 
@@ -36,6 +41,9 @@ VIEWPORT_HEIGHT = 720
 DEFAULT_WAIT_UNTIL = "domcontentloaded"
 SETTLE_SECONDS = 0.5
 
+# How long a page may take to close. A page whose script never ends does not answer.
+CLOSE_SECONDS = 5
+
 
 class BrowserUnavailable(RuntimeError):
     """Raised when no fetcher is installed, or Playwright cannot be started."""
@@ -43,7 +51,11 @@ class BrowserUnavailable(RuntimeError):
 
 @dataclass
 class PageResult:
-    """One fetched page, before any extraction has happened."""
+    """One fetched page, before any extraction has happened.
+
+    `url` is the address where the browser ended up, which need not be the one
+    that was asked for.
+    """
 
     url: str
     title: str
@@ -53,12 +65,27 @@ class PageResult:
 
 @dataclass
 class ScreenshotResult:
-    """A PNG capture. Raw bytes, not base64 -- encoding is the caller's problem."""
+    """A PNG capture. Raw bytes, not base64 -- encoding is the caller's problem.
+
+    The size is read from the picture itself, so no fetcher can report another.
+    """
 
     url: str
     png: bytes
-    width: int
-    height: int
+    status: int | None = None
+
+    @property
+    def width(self) -> int:
+        return self._size()[0]
+
+    @property
+    def height(self) -> int:
+        return self._size()[1]
+
+    def _size(self) -> tuple[int, int]:
+        # A PNG starts with eight fixed bytes, then the IHDR chunk: its length,
+        # its name, and the width and the height as four bytes each.
+        return struct.unpack(">II", self.png[16:24])
 
 
 class PageFetcher(Protocol):
@@ -90,12 +117,13 @@ class PageFetcher(Protocol):
 
 
 class PlaywrightFetcher:
-    """The real thing: one Chromium, one page per call."""
+    """The real thing: one Chromium, one page per call, all traffic through the guard."""
 
     name = "playwright-chromium"
 
-    def __init__(self, headless: bool = True) -> None:
+    def __init__(self, headless: bool = True, guard: GuardProxy | None = None) -> None:
         self._headless = headless
+        self._guard = guard or GuardProxy()
         self._playwright: Any = None
         self._browser: Any = None
 
@@ -112,11 +140,18 @@ class PlaywrightFetcher:
             ) from exc
 
         try:
+            await self._guard.start()
             self._playwright = await async_playwright().start()
             self._browser = await self._playwright.chromium.launch(
-                headless=self._headless
+                headless=self._headless,
+                # Chromium leaves 127.0.0.1 out of a proxy by default. The rule
+                # "<-loopback>" takes that exception back.
+                proxy={"server": self._guard.url, "bypass": "<-loopback>"},
+                # WebRTC would otherwise send UDP past the proxy.
+                args=["--force-webrtc-ip-handling-policy=disable_non_proxied_udp"],
             )
         except Exception as exc:  # pragma: no cover - depends on the install
+            await self.close()
             raise BrowserUnavailable(
                 "could not launch Chromium. The Python package installs the "
                 "bindings, not the browser: run `playwright install chromium` "
@@ -132,12 +167,47 @@ class PlaywrightFetcher:
         if self._playwright is not None:
             await self._playwright.stop()
             self._playwright = None
+        await self._guard.close()
         log.info("chromium stopped")
 
     def _require_browser(self) -> Any:
         if self._browser is None:
             raise BrowserUnavailable("browser not started")
         return self._browser
+
+    @contextlib.asynccontextmanager
+    async def _page(self) -> AsyncIterator[tuple[Any, dict[str, Any]]]:
+        """One fresh page, and what is known of the last document it loaded."""
+        page = await self._require_browser().new_page(
+            viewport={"width": VIEWPORT_WIDTH, "height": VIEWPORT_HEIGHT}
+        )
+        last: dict[str, Any] = {}
+
+        def remember(response: Any) -> None:
+            request = response.request
+            if request.is_navigation_request() and response.frame == page.main_frame:
+                last["status"] = response.status
+                last["reason"] = response.status_text
+
+        page.on("response", remember)
+        try:
+            yield page, last
+            # The guard's own answer is neither a page nor a picture of one.
+            if last.get("reason") == REFUSED:
+                raise AddressRefused(f"{page.url} is not a public address")
+            if last.get("reason") == NO_CONNECTION:
+                raise ConnectionError(f"no connection to {page.url}")
+            # Chromium's own error page, after a script led to a dead or a
+            # refused address. The status of the page before says nothing here.
+            if page.url.startswith("chrome-error:"):
+                raise ConnectionError("the page led to an address that could not be opened")
+        finally:
+            # A page that is not closed is a tab that never goes away. In a
+            # server that runs for a long time, that is a memory leak.
+            try:
+                await asyncio.wait_for(page.close(), CLOSE_SECONDS)
+            except asyncio.TimeoutError:
+                log.warning("a page did not close within %d s", CLOSE_SECONDS)
 
     async def fetch(
         self,
@@ -146,28 +216,22 @@ class PlaywrightFetcher:
         wait_until: str = DEFAULT_WAIT_UNTIL,
         timeout_ms: int = DEFAULT_TIMEOUT_MS,
     ) -> PageResult:
-        page = await self._require_browser().new_page(
-            viewport={"width": VIEWPORT_WIDTH, "height": VIEWPORT_HEIGHT}
-        )
-        try:
-            response = await page.goto(url, wait_until=wait_until, timeout=timeout_ms)
+        async with self._page() as (page, last):
+            await page.goto(url, wait_until=wait_until, timeout=timeout_ms)
             # Client-rendered pages build their document after
             # domcontentloaded. Half a second is a guess: a page that needs
-            # longer comes back incomplete. `timeout_ms` covers goto() only.
+            # longer comes back incomplete. `timeout_ms` covers goto() only;
+            # the tools put a limit around the whole call.
             await asyncio.sleep(SETTLE_SECONDS)
             html = await page.content()
             title = await page.title()
             log.info("fetched %s (%d bytes of HTML)", url, len(html))
             return PageResult(
-                url=url,
+                url=page.url,
                 title=title,
                 html=html,
-                status=response.status if response is not None else None,
+                status=last.get("status"),
             )
-        finally:
-            # A page that is not closed is a tab that never goes away. In a
-            # server that runs for a long time, that is a memory leak.
-            await page.close()
 
     async def screenshot(
         self,
@@ -176,23 +240,12 @@ class PlaywrightFetcher:
         full_page: bool = False,
         timeout_ms: int = DEFAULT_TIMEOUT_MS,
     ) -> ScreenshotResult:
-        page = await self._require_browser().new_page(
-            viewport={"width": VIEWPORT_WIDTH, "height": VIEWPORT_HEIGHT}
-        )
-        try:
+        async with self._page() as (page, last):
             await page.goto(url, wait_until="load", timeout=timeout_ms)
             await asyncio.sleep(SETTLE_SECONDS)
             png = await page.screenshot(full_page=full_page)
-            viewport = page.viewport_size or {}
             log.info("screenshot of %s (%d bytes of PNG)", url, len(png))
-            return ScreenshotResult(
-                url=url,
-                png=png,
-                width=int(viewport.get("width", VIEWPORT_WIDTH)),
-                height=int(viewport.get("height", VIEWPORT_HEIGHT)),
-            )
-        finally:
-            await page.close()
+            return ScreenshotResult(url=page.url, png=png, status=last.get("status"))
 
 
 class BrowserSession:

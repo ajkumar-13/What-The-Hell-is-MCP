@@ -15,10 +15,11 @@ plain fetch does not.
 
 from __future__ import annotations
 
-import base64
 import json
 import pathlib
 import re
+import struct
+import zlib
 
 import pytest
 
@@ -39,12 +40,24 @@ FIXTURE_FOR_URL = {
     SPA_URL: "spa-shell.html",
 }
 
-# A real 1x1 PNG. Small enough to inline, valid enough that a client decoding
-# the image block gets an image rather than an error.
-PNG_1X1 = base64.b64decode(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAE"
-    "hQGAhKmMIQAAAABJRU5ErkJggg=="
-)
+
+
+def blank_png(width: int, height: int) -> bytes:
+    """A real, black PNG of the given size, with one bit for each pixel."""
+
+    def chunk(name: bytes, data: bytes) -> bytes:
+        body = name + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+
+    header = struct.pack(">IIBBBBB", width, height, 1, 0, 0, 0, 0)
+    rows = (b"\0" + b"\0" * ((width + 7) // 8)) * height
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", header)
+        + chunk(b"IDAT", zlib.compress(rows))
+        + chunk(b"IEND", b"")
+    )
+
 
 _DATA_BLOB = re.compile(
     r'<script type="application/json" id="__DATA__">(.*?)</script>', re.S
@@ -117,10 +130,7 @@ class FixtureFetcher:
         if url not in self.pages:
             raise RuntimeError("net::ERR_NAME_NOT_RESOLVED")
         return ScreenshotResult(
-            url=url,
-            png=PNG_1X1,
-            width=1280,
-            height=4800 if full_page else 720,
+            url=url, png=blank_png(1280, 4800 if full_page else 720), status=200
         )
 
     async def close(self) -> None:

@@ -13,6 +13,7 @@ cancel scope in a different task" on every test.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import pathlib
 
@@ -20,8 +21,9 @@ import pytest
 from mcp import Client
 
 from conftest import ARTICLE_URL, MISSING_URL, PORTAL_URL, SPA_URL, FixtureFetcher
-from research_browser import mcp
-from research_browser.browser import browser
+from research_browser import mcp, tools
+from research_browser.browser import PageResult, browser
+from research_browser.cache import cache
 from research_browser.research import (
     Budget,
     CitationLog,
@@ -171,6 +173,72 @@ async def test_a_page_that_will_not_load_is_an_error_not_a_success() -> None:
     assert "could not load" in result.content[0].text
 
 
+class OnePage(FixtureFetcher):
+    """Answers every address with the same page, status, and final address."""
+
+    def __init__(self, html: str, *, status: int = 200, lands_on: str = "") -> None:
+        super().__init__()
+        self.html, self.status, self.lands_on = html, status, lands_on
+
+    async def fetch(self, url: str, **_: object) -> PageResult:
+        self.fetched.append(url)
+        return PageResult(self.lands_on or url, "Title", self.html, self.status)
+
+
+@pytest.mark.parametrize("tool", ["browse_url", "screenshot_page", "search_in_page"])
+@pytest.mark.parametrize(
+    "url", ["file:///C:/notes.txt", "data:text/html,hello", "chrome://version", "notes"]
+)
+async def test_only_web_addresses_reach_the_browser(tool: str, url: str) -> None:
+    arguments = {"url": url} | ({"query": "a"} if tool == "search_in_page" else {})
+    async with Client(mcp) as c:
+        result = await c.call_tool(tool, arguments)
+
+    assert result.is_error is True
+    assert "only http and https" in result.content[0].text
+    assert browser.require().fetched == browser.require().screenshotted == []
+
+
+async def test_an_error_page_is_an_error_and_is_not_cached(article_html: str) -> None:
+    browser.use(OnePage(article_html, status=404))
+    async with Client(mcp) as c:
+        result = await c.call_tool("browse_url", {"url": ARTICLE_URL})
+
+    assert result.is_error is True
+    assert "HTTP status 404" in result.content[0].text
+    assert cache.stats().entries == 0
+
+
+async def test_the_result_names_the_address_where_the_browser_ended_up(
+    article_html: str,
+) -> None:
+    browser.use(OnePage(article_html, lands_on="https://example.com/moved"))
+    async with Client(mcp) as c:
+        result = await c.call_tool("browse_url", {"url": ARTICLE_URL})
+
+    assert result.structured_content["url"] == "https://example.com/moved"
+
+
+@pytest.mark.parametrize("tool", ["browse_url", "screenshot_page"])
+async def test_a_page_that_never_finishes_is_given_up(
+    tool: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Endless(FixtureFetcher):
+        async def fetch(self, url: str, **_: object) -> PageResult:
+            await asyncio.sleep(3600)
+
+        async def screenshot(self, url: str, **_: object):
+            await asyncio.sleep(3600)
+
+    monkeypatch.setattr(tools, "PAGE_SECONDS", 0.05)
+    browser.use(Endless())
+    async with Client(mcp) as c:
+        result = await asyncio.wait_for(c.call_tool(tool, {"url": ARTICLE_URL}), 10)
+
+    assert result.is_error is True
+    assert "not finished after" in result.content[0].text
+
+
 async def test_a_javascript_page_is_worth_a_browser() -> None:
     """The same URL, fetched two ways, through the real tool.
 
@@ -204,6 +272,53 @@ async def test_search_in_page_returns_only_matching_paragraphs() -> None:
     assert data["total_matches"] >= 1
     for match in data["matches"]:
         assert "extractor" in match["text"].lower()
+    # "Contains the word" is true of the whole article as well. Its size is not.
+    returned = sum(len(match["text"].split()) for match in data["matches"])
+    assert returned < data["word_count"] / 2
+    assert data["truncated"] is False
+
+
+async def test_search_in_page_has_a_limit_that_spaces_do_not_matter_to() -> None:
+    html = (
+        "<html><body><article>"
+        + "".join(f"<p>{'会場は一九一一年に建てられました。' * 40}{n}</p>" for n in range(200))
+        + "</article></body></html>"
+    )
+    browser.use(OnePage(html))
+    async with Client(mcp) as c:
+        result = await c.call_tool(
+            "search_in_page", {"url": ARTICLE_URL, "query": "会場", "max_matches": 50}
+        )
+
+    data = result.structured_content
+    assert sum(len(match["text"]) for match in data["matches"]) <= tools.MAX_MATCH_CHARS
+    assert data["truncated"] is True
+    assert data["returned"] == len(data["matches"]) < data["total_matches"]
+
+
+async def test_a_match_that_is_cut_still_shows_the_phrase() -> None:
+    filler = "会場は一九一一年に建てられました。" * 1500
+    browser.use(OnePage(f"<html><body><article><p>{filler}楽屋{filler}</p></article></body></html>"))
+    async with Client(mcp) as c:
+        result = await c.call_tool("search_in_page", {"url": ARTICLE_URL, "query": "楽屋"})
+
+    data = result.structured_content
+    assert data["truncated"] is True
+    assert [len(match["text"]) for match in data["matches"]] == [tools.MAX_MATCH_CHARS]
+    assert "楽屋" in data["matches"][0]["text"]
+
+
+async def test_search_in_page_keeps_a_wrapped_paragraph_together() -> None:
+    """The fallback extractor keeps line breaks that the HTML had inside a paragraph."""
+    browser.use(OnePage("<html><body><p>First line,\nsecond line.</p><p>Other.</p></body></html>"))
+    async with Client(mcp) as c:
+        result = await c.call_tool(
+            "search_in_page", {"url": ARTICLE_URL, "query": "second"}
+        )
+
+    assert [m["text"] for m in result.structured_content["matches"]] == [
+        "First line,\nsecond line."
+    ]
 
 
 async def test_search_in_page_reports_a_clean_miss() -> None:
@@ -253,7 +368,9 @@ async def test_screenshot_also_publishes_structured_metadata() -> None:
 
     data = result.structured_content
     assert data["url"] == ARTICLE_URL
-    assert data["width"] == 1280
+    # The size is that of the picture, and not of the browser's window.
+    assert (data["width"], data["height"]) == (1280, 4800)
+    assert data["status"] == 200
     assert data["full_page"] is True
     assert data["png_bytes"] > 0
     # The pixels are not duplicated into the structured result.

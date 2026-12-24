@@ -1,7 +1,7 @@
 """Post 17, sections 7 and 8: a screenshot as an image block, and two alternatives.
 
 Calls the project's `screenshot_page` with a stand-in for the browser, whose picture
-is a real PNG of one pixel. Then a throwaway server repeats the mistake of the first
+is a real PNG, all black. Then a throwaway server repeats the mistake of the first
 edition, a list of dictionaries: compare the content block types of the two. Last
 comes a `resource_link` block, which the project does not use.
 """

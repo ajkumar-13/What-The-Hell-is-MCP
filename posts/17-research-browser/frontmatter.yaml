@@ -7,7 +7,7 @@ updated: 2026-12-24
 status: complete
 part: "Part IV - Projects"
 level: intermediate
-reading_time: 19
+reading_time: 20
 tags: [mcp, project, playwright, extraction, context, caching]
 hero: diagrams/01-html-to-article.svg
 prerequisites: [mcp-006]

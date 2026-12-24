@@ -14,9 +14,9 @@ Reading the full post? Leave this closed, because it gives away the answers.
 - **The value lies in the discard.** On our two article pages, extraction removes 94.6 and 99.6 percent of the bytes.
 - **A high percentage is no proof of quality.** A page whose script had not run lost 99.9 percent. Six words were left: its title.
 - **The tests need no browser.** Behind a small protocol, saved files take its place.
-- **The server checks no address.** It opened a file on our own disk, and it followed a redirect to an internal address.
+- **Checking the first address is not enough.** Redirects, scripts and frames lead further. So all traffic of our browser goes through a small guard.
 - **Text that no visitor sees can reach the model.** A sentence hidden by a style sheet came through.
-- **Limits have holes.** The word cap covers `browse_url`. A search in a page can still return the whole article.
+- **Limits have holes.** A cap on words let 204,099 bytes of Japanese through, because Japanese has no spaces to count.
 - **A screenshot is a content block of type `image`.** As a dictionary in a list, it arrives as text.
 
 **Have ten minutes?** Read [Section 2](#2-why-a-plain-fetch-is-not-enough) for the empty page, [Section 3](#3-driving-a-headless-browser) for where the browser may go, and [Section 4](#4-extracting-the-article) for the text that nobody saw.
@@ -189,7 +189,7 @@ Each call opens a page of its own and closes it in a `finally`, because a page t
 
 Playwright can wait for `"networkidle"`, until the network has been quiet for half a second. Its documentation discourages that, and a page that keeps sending measurements may never be quiet. So `fetch` waits for `"domcontentloaded"`, and then 0.5 seconds for the scripts. `screenshot` waits for `"load"` and the same half second. That half second is a guess. In our trial, a paragraph that arrived after two seconds was missing from the result, and nothing said so.
 
-> **Watch out.** The time limit of 30 seconds covers only the navigation. In our trial, a page with a script that never ends loaded at once, and then its content could not be read. After 50 seconds we gave up waiting. A limit around the whole of `fetch` is missing.
+> **Watch out.** Playwright's own time limit covers only the navigation. In our trial, a page with a script that never ends loaded at once, and then its content could not be read, not even after 50 seconds. So [`tools.py`](codebox) puts a limit of 45 seconds around the whole call. Now such a page is an error, and the next call works.
 
 ### When a page does not load
 
@@ -197,7 +197,8 @@ Playwright can wait for `"networkidle"`, until the network has been quiet for ha
 
 ```python
     try:
-        page = await browser.require().fetch(url)
+        require_web_address(url)
+        page = await within_limit(browser.require().fetch(url))
     except Exception as exc:
         # The SDK turns this into an error result the model can read and react
         # to, which beats a stack trace or a success-shaped result with an
@@ -205,7 +206,7 @@ Playwright can wait for `"networkidle"`, until the network has been quiet for ha
         raise ToolError(f"could not load {url}: {exc}") from exc
 ```
 
-`ToolError` belongs to MCP's software development kit (SDK), and its message reaches the model ([post 06](mcp-006)). For a dead link the client receives:
+`ToolError` belongs to MCP's software development kit (SDK), and its message reaches the model ([post 06](mcp-006)). For a dead link, with the tests' stand-in for a browser, the client receives:
 
 ```
    resultType=complete  isError=True  structuredContent=None
@@ -214,36 +215,42 @@ Playwright can wait for `"networkidle"`, until the network has been quiet for ha
 
 Read `isError` as well as `resultType`. `"complete"` says only that the call has finished ([post 12](mcp-012)).
 
-> **Watch out.** A website that answers "404, page not found" has loaded perfectly well. Our fetcher records the status, and no tool passes it on. So the error page arrives like an article, with `isError=False`. The same goes for "Verify that you are human". If a result is short, read its text before you believe it.
+> **Watch out.** A website that answers "404, page not found" has loaded perfectly well. So `load_page()` also turns every status from 400 upwards into an error. That does not catch everything. Some sites send "Page not found" or "Verify that you are human" with status 200, which means success. If a result is short, read its text before you believe it.
 
 ### Where may the browser go?
 
 The address usually comes from the model, and the model may have it from a page that it has just read.
 
-> **Predict first.** The model asks for `file:///C:/Users/you/notes.txt`, a file on the machine where the server runs. What does `browse_url` return?
+> **Predict first.** Suppose that a server hands every address to Chromium as it comes. The model asks for `file:///C:/Users/you/notes.txt`, a file on the machine where the server runs. What comes back?
 >
-> - **A.** An error from our tool, because this is no web address.
+> - **A.** An error from Playwright, because this is no web address.
 > - **B.** An error from Chromium, which keeps a headless browser away from local files.
 > - **C.** The text of the file.
 
 <details>
 <summary>Check your prediction</summary>
 
-**C.** We tried it with a text file that held an invented key, and the key came back. Our code does not check the address at all, and Chromium opens local files as any browser does.
+**C.** We tried it with a text file that held an invented key, and the key came back. Playwright passes the address on, and Chromium opens local files as any browser does.
 
 </details>
 
-So the server goes wherever its machine can go, also to a router's settings, an internal wiki, or a service on `127.0.0.1`. When attackers make a server fetch what they cannot reach themselves, that is called **server-side request forgery** (SSRF). A sentence on a public page may be enough, if the model follows it.
+Such a server goes wherever its machine can go, also to a router's settings, an internal wiki, or a service on `127.0.0.1`. When attackers make a server fetch what they cannot reach themselves, that is called **server-side request forgery** (SSRF). A sentence on a public page may be enough, if the model follows it.
 
-Checking the address first helps, and it is not enough. In our trial, one local address redirected to another. The browser followed, and the result held the second page's text under the *first* page's address. A page's own script can do the same without a redirect, and an embedded frame can bring an internal page into a screenshot. A harmless name can also point to an internal machine, because its owner decides what it resolves to. The browser looks the name up again, so it may get another answer than your check did.
+Checking the address first helps, and it is not enough. In our trials without any protection, one address redirected to another, and the browser followed. A page's own script did the same without a redirect, and an embedded frame brought an internal page into a screenshot. A harmless name can also point to an internal machine, because its owner decides what it resolves to. If the browser looks the name up again, it may get another answer than your check did.
 
-The [Tools page](https://modelcontextprotocol.io/specification/2026-07-28/server/tools) says that servers **must** "Validate all tool inputs". For this server that means:
+So our server has two layers. `require_web_address()` lets `http` and `https` through, and nothing else. After that, all of Chromium's traffic goes through [`guard.py`](codebox), a small proxy inside the server:
 
-- Allow `http` and `https`, and nothing else.
-- Refuse loopback, private and link-local addresses for every request that the page makes, and check the address that is really connected to.
-- Run the browser where the network itself lets it reach only the public web. This layer still holds when a check is wrong.
+```python
+    async def _connect(self, host: str, port: int):
+        addresses = await self._resolve(host, port)
+        # One internal address is enough to refuse the name.
+        if not addresses or not all(self._allow(a) for a in addresses):
+            raise AddressRefused(f"{host} is not a public address")
+```
 
-None of this is in the project. Your own laptop counts as internal too: it has your files, your router, and whatever listens on `127.0.0.1`. So give the server only addresses that you have chosen yourself. And even a public address can carry data *out*, if the model writes a secret into it. [Post 19](mcp-019) treats security in general.
+The guard looks the name up itself, lets Python's `ipaddress` module judge the answer, and connects to an address that it has just checked. There is no second lookup. We gave real Chromium pages whose redirect, script, frame, picture and WebSocket led to an internal server, and no request arrived there. The result also names the address where the browser ended up, and not the one that was asked for.
+
+> **Watch out.** The guard judges the address and not the machine. An internal server with a public address passes, which is common with IPv6. It connects directly, so it is no use where the web is reached only through another proxy. For a refused https address, the model sees only `ERR_TUNNEL_CONNECTION_FAILED`, and the reason is in the server's log. And it is our own code, which has mistakes. If you can, run the browser where the network itself lets it reach only the public web. And even a public address can carry data *out*, if the model writes a secret into it. [Post 19](mcp-019) treats security in general.
 
 ## 4. Extracting the article
 
@@ -515,18 +522,18 @@ The first part says that the function builds its own content blocks. The second 
 <details>
 <summary>Show the published schema and one call</summary>
 
-The test fetcher returns a real image in Portable Network Graphics (PNG) format, one pixel in size.
+The test fetcher returns a real image in Portable Network Graphics (PNG) format, all black.
 
 ```
 1. screenshot_page, as tools/list publishes it
-   outputSchema: title=ScreenshotMeta  properties=['url', 'width', 'height', 'png_bytes', 'full_page']
+   outputSchema: title=ScreenshotMeta  properties=['url', 'width', 'height', 'status', 'png_bytes', 'full_page']
 
 2. one call
    content block types: ['text', 'image']
    text block:  {"type": "text", "text": "Screenshot of https://example.com/blog/what-a-page-costs at 1280x720."}
    image block: {"type": "image", "data": "iVBORw0KGgoAAAANSUhEUgAA...", "mimeType": "image/png"}
    data decodes to a PNG: True; base64 in the text block: False
-   structuredContent: {"url": "https://example.com/blog/what-a-page-costs", "width": 1280, "height": 720, "png_bytes": 70, "full_page": false}
+   structuredContent: {"url": "https://example.com/blog/what-a-page-costs", "width": 1280, "height": 720, "status": 200, "png_bytes": 192, "full_page": false}
    pixels in structuredContent: False
 ```
 
@@ -534,7 +541,7 @@ The test fetcher returns a real image in Portable Network Graphics (PNG) format,
 
 The pixels are in the image block only, because a second copy in `structuredContent` would cost much and add nothing. The tests decode the data and look for the PNG signature, because a string can be valid base64 and still be no picture.
 
-> **Watch out.** With `full_page=True`, the reported height is wrong. The real fetcher reports the size of the window: in our trial the picture was 5,154 pixels high, and the metadata said 720. The tests cannot notice, because the stand-in says 4,800. A stand-in behaves as its author imagined.
+> **Watch out.** Read the size from the picture itself, as this server does. An earlier version reported the size of the window: for a full page of 5,154 pixels, the metadata said 720. The tests did not notice, because the stand-in said 4,800. A stand-in behaves as its author imagined.
 
 A screenshot also shows everything on the page, names and faces included, and it goes to the host and its model.
 
@@ -562,7 +569,7 @@ Neither request is an error, so read `truncated` and `returned_words` to see wha
 
 A second tool, `search_in_page`, returns the paragraphs that contain a certain phrase. Its description tells the model that this is cheaper than reading the page.
 
-> **Predict first.** In our article, one paragraph contains the word "extractor". It has 71 words. We call `search_in_page` with that word. How many words come back?
+> **Predict first.** An earlier version split the extracted text at empty lines, and returned each part that contained the phrase. In our article, one paragraph of 71 words contains the word "extractor". How many words came back?
 >
 > - **A.** 71, the one paragraph.
 > - **B.** About 100, because of the lower limit on words.
@@ -571,13 +578,13 @@ A second tool, `search_in_page`, returns the paragraphs that contain a certain p
 <details>
 <summary>Check your prediction</summary>
 
-**C.** The tool splits the text at empty lines. `trafilatura` starts each paragraph on a new line, and leaves no line empty between them. So for this tool the whole article is one paragraph, and the result says `total_matches: 1`.
+**C.** `trafilatura` starts each paragraph on a new line, and leaves no line empty between them. So for that version the whole article was one paragraph, and the result said `total_matches: 1`.
 
 </details>
 
-The same holds for all three of our pages. The tool saves something only where the text has empty lines, as `markdownify` produces them. The tests did not catch this: they check that each match contains the word, and the whole article does.
+Its test passed, because it checked that each match contains the word, and the whole article does. Now the tool splits at every line, or at empty lines when the text comes from `markdownify`, and the test also looks at the size.
 
-> **Watch out.** `search_in_page` has no word limit, so it gets around the one of `browse_url`. And that limit counts what stands between spaces. Japanese is usually written without them: on a page that we invented, a cap of 100 words let through 204,099 bytes. A limit that has to hold counts bytes or characters, in every tool.
+> **Watch out.** The limit of `browse_url` counts what stands between spaces. Japanese is usually written without them: on a page that we invented, a cap of 100 words let through 204,099 bytes. So `search_in_page` stops at 20,000 characters, and says `truncated`. `browse_url` still has the gap.
 
 For a long page there is also `summarize_page`, which returns a summary. [Post 18](mcp-018) builds it.
 
@@ -597,7 +604,7 @@ An optional `size` in bytes lets a host estimate the cost before it reads. Our p
 
 **You need many pages at once.** The research loop of [post 18](mcp-018) visits one page after another. Hundreds of pages want a queue, several workers, and probably the Tasks extension of [post 09](mcp-009).
 
-**The server stands inside a network that matters.** Its HTTP transport listens on `127.0.0.1` by default. That limits who can call it. Its browser still goes anywhere (Section 3).
+**The server stands inside a network that matters.** Its HTTP transport listens on `127.0.0.1` by default, which limits who can call it. The guard limits where the browser goes (Section 3). A machine that cannot reach the internal network is safer than both.
 
 **The website does not want it.** A site can publish its wishes for automatic visitors in a file called `robots.txt`. [RFC 9309](https://www.rfc-editor.org/rfc/rfc9309) defines it: rules that crawlers "are requested to honor", and "not a form of access authorization". A tool that opens a single page for a user is a borderline case.
 
@@ -605,7 +612,7 @@ An optional `size` in bytes lets a host estimate the cost before it reads. Our p
 
 ## 10. Make it run: the project and the scripts behind this post
 
-The project serves stdio, or Streamable HTTP on `127.0.0.1:8000` with `--http`. It publishes five tools from this post and two from [post 18](mcp-018), one resource, and one prompt. Its 76 tests cover both posts, and they need no network, no key, and no browser.
+The project serves stdio, or Streamable HTTP on `127.0.0.1:8000` with `--http`. It publishes five tools from this post and two from [post 18](mcp-018), one resource, and one prompt. Its 146 tests cover both posts, and they need no network, no key, and no browser.
 
 <details>
 <summary>Show the published tools and the test run</summary>
@@ -622,12 +629,14 @@ The project serves stdio, or Streamable HTTP on `127.0.0.1:8000` with `--http`. 
 ```
 
 ```
-tests\test_cache.py ..........                                           [ 13%]
-tests\test_extract.py .............                                      [ 30%]
-tests\test_server.py ...................................                 [ 76%]
+tests\test_cache.py ..........                                           [  6%]
+tests\test_extract.py .............                                      [ 15%]
+tests\test_guard.py ...................................................  [ 50%]
+tests\test_server.py ................................................... [ 85%]
+...                                                                      [ 87%]
 tests\test_summarize.py ................s.                               [100%]
 
-======================== 75 passed, 1 skipped in 2.77s ========================
+======================= 145 passed, 1 skipped in 5.44s ========================
 ```
 
 The skipped test needs an optional package of post 18.
@@ -677,11 +686,11 @@ About the second town, the report says: "The Guildhall is no longer available. I
 <details>
 <summary>Check your answer</summary>
 
-**B.** The *page* no longer exists. The website answered, probably with status 404, and our server does not pass that number on. So an error page was read as an article. The site did answer, so C is wrong, and waiting does not correct an old address.
+**B.** The *page* no longer exists. The site sent its error page with status 200, as some do, so the server took it for an article. The site did answer, so C is wrong, and waiting does not correct an old address.
 
 </details>
 
-The committee wants to share the server. It is to run on the office computer, so that all forty singers can send it addresses. The same network holds the member list with bank details, on an internal page without a password. Tobias proposes that the tool refuses any address that names an internal machine.
+The committee wants to share the server. It is to run on the office computer, so that all forty singers can send it addresses. The same network holds the member list with bank details, on an internal page without a password. Their copy of the server has no guard any more: the office reaches the web only through a proxy of its own, so somebody took it out. Tobias proposes that the tool refuses any address that names an internal machine.
 
 > **Case question 3.** Is that enough to go ahead?
 >
@@ -692,7 +701,7 @@ The committee wants to share the server. It is to run on the office computer, so
 <details>
 <summary>Check your answer</summary>
 
-**C.** The check sees the first address. Afterwards the browser follows redirects, and a page's own script can send it on. A public name can also resolve to an internal machine. B is about changing data, and the danger here is reading it. The server belongs on a machine that cannot reach the member list at all.
+**C.** The check sees the first address. Afterwards the browser follows redirects, and a page's own script can send it on. A public name can also resolve to an internal machine. B is about changing data, and the danger here is reading it. The guard of Section 3 closes both ways, as long as the member list has no public address. Better still, the server runs on a machine that cannot reach the member list at all.
 
 </details>
 
@@ -712,7 +721,7 @@ A last look at the traps, each of which you have now met:
 3. Taking an error page for an article.
 4. Checking the address, and forgetting where a redirect leads.
 5. Trusting a sentence because it was in the page.
-6. Putting a limit on one tool, while another returns the same text without it.
+6. Counting words in a limit that has to hold for every language.
 
 ## Further reading
 

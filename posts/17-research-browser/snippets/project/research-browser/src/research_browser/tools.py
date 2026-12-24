@@ -15,10 +15,12 @@ blocks you want and the structured metadata is still published and validated.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
+from collections.abc import Awaitable
 from dataclasses import asdict, dataclass
-from typing import Annotated
+from typing import Annotated, TypeVar
 
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.mcpserver.prompts.base import Message, UserMessage
@@ -28,12 +30,24 @@ from .app import mcp
 from .browser import browser
 from .cache import CacheStats, cache
 from .extract import Extraction, extract
+from .guard import require_web_address
 
 # The default ceiling on how much text one `browse_url` call may return. Post 17
 # spends its whole length on why the page had to shrink; handing back a 15,000
 # word article would undo that.
 DEFAULT_MAX_WORDS = 4_000
 MAX_MAX_WORDS = 20_000
+
+# The ceiling for `search_in_page`, in characters: a cap on words lets a text
+# through that is written without spaces.
+MAX_MATCH_CHARS = 20_000
+
+# The longest that one page may take, from the first request to the last byte of
+# HTML. Playwright's own limit ends with the navigation, and a script that never
+# ends begins after it.
+PAGE_SECONDS = 45
+
+T = TypeVar("T")
 
 READ_ONLY = ToolAnnotations(
     read_only_hint=True,
@@ -78,6 +92,7 @@ class ScreenshotMeta:
     url: str
     width: int
     height: int
+    status: int | None
     png_bytes: int
     full_page: bool
 
@@ -99,6 +114,7 @@ class SearchResult:
     query: str
     total_matches: int
     returned: int
+    truncated: bool
     matches: list[SearchMatch]
     word_count: int
     from_cache: bool
@@ -109,6 +125,14 @@ class CacheCleared:
     """What `clear_cache` removed."""
 
     entries_removed: int
+
+
+async def within_limit(work: Awaitable[T]) -> T:
+    """Wait for the browser, but not for ever."""
+    try:
+        return await asyncio.wait_for(work, PAGE_SECONDS)
+    except asyncio.TimeoutError as exc:
+        raise RuntimeError(f"not finished after {PAGE_SECONDS} seconds") from exc
 
 
 async def load_page(url: str, *, use_cache: bool = True) -> tuple[Extraction, bool]:
@@ -122,12 +146,20 @@ async def load_page(url: str, *, use_cache: bool = True) -> tuple[Extraction, bo
             return cached, True
 
     try:
-        page = await browser.require().fetch(url)
+        require_web_address(url)
+        page = await within_limit(browser.require().fetch(url))
     except Exception as exc:
         # The SDK turns this into an error result the model can read and react
         # to, which beats a stack trace or a success-shaped result with an
         # error message hidden in a text field.
         raise ToolError(f"could not load {url}: {exc}") from exc
+
+    # A website that answers "404, not found" has loaded perfectly well. Its
+    # error page must not pass for the article.
+    if page.status is not None and page.status >= 400:
+        raise ToolError(
+            f"could not load {url}: {page.url} answered with HTTP status {page.status}"
+        )
 
     extraction = extract(page.html, url=page.url, title=page.title)
     cache.put(url, extraction)
@@ -195,7 +227,10 @@ async def screenshot_page(
         full_page: Capture the whole scrollable page instead of the viewport.
     """
     try:
-        shot = await browser.require().screenshot(url, full_page=full_page)
+        require_web_address(url)
+        shot = await within_limit(
+            browser.require().screenshot(url, full_page=full_page)
+        )
     except Exception as exc:
         raise ToolError(f"could not screenshot {url}: {exc}") from exc
 
@@ -203,6 +238,7 @@ async def screenshot_page(
         url=shot.url,
         width=shot.width,
         height=shot.height,
+        status=shot.status,
         png_bytes=len(shot.png),
         full_page=full_page,
     )
@@ -235,7 +271,8 @@ async def search_in_page(
     """Find paragraphs on a page that mention a phrase.
 
     Cheaper than reading the whole page when you already know what you are
-    looking for. Uses the cached extraction when one is available.
+    looking for. Uses the cached extraction when one is available. `truncated`
+    says that matches were left out or cut.
 
     Args:
         url: The page to search.
@@ -246,20 +283,39 @@ async def search_in_page(
     extraction, from_cache = await load_page(url)
 
     needle = query.strip().lower()
-    paragraphs = [p.strip() for p in extraction.text.split("\n\n") if p.strip()]
-    matches = [
+    # trafilatura puts each paragraph on a line of its own. markdownify keeps
+    # line breaks inside a paragraph and leaves an empty line between two.
+    separator = "\n" if extraction.method == "trafilatura" else "\n\n"
+    paragraphs = [p.strip() for p in extraction.text.split(separator) if p.strip()]
+    found = [
         SearchMatch(paragraph_index=index, text=paragraph)
         for index, paragraph in enumerate(paragraphs)
         if needle and needle in paragraph.lower()
     ]
 
+    matches: list[SearchMatch] = []
+    room = MAX_MATCH_CHARS
+    truncated = len(found) > max_matches
+    for match in found[:max_matches]:
+        if len(match.text) > room:
+            truncated = True
+            if room < len(needle):
+                break
+            # Cut around the phrase, so that a match always shows it.
+            before = (room - len(needle)) // 2
+            start = max(0, match.text.lower().find(needle) - before)
+            match.text = match.text[start : start + room]
+        matches.append(match)
+        room -= len(match.text)
+
     return SearchResult(
         url=extraction.url or url,
         title=extraction.title,
         query=query,
-        total_matches=len(matches),
-        returned=min(len(matches), max_matches),
-        matches=matches[:max_matches],
+        total_matches=len(found),
+        returned=len(matches),
+        truncated=truncated,
+        matches=matches,
         word_count=extraction.word_count,
         from_cache=from_cache,
     )
