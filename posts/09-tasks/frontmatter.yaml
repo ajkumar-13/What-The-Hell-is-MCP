@@ -1,13 +1,13 @@
 id: mcp-009
 slug: 09-tasks
 title: "09 - Tasks: work that outlives a single request"
-summary: "The tasks extension turns a long tool call into a task that the server creates at its own discretion and the client polls and cancels by its identifier. The post reads it on the wire and builds it on the Python SDK's extension seams."
+summary: "How a server answers a slow tool call with a task that the client polls, answers and cancels by its id. The post reads the tasks extension message by message, and builds a small version with the hooks of the Python SDK."
 date: 2026-07-23
-updated: 2026-10-09
+updated: 2026-12-23
 status: complete
 part: "Part II - Building servers"
 level: intermediate
-reading_time: 35
+reading_time: 23
 tags: [mcp, servers, tasks, extensions, progress, async]
 hero: diagrams/01-task-state-machine.svg
 prerequisites: [mcp-008]

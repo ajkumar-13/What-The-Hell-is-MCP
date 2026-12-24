@@ -1,0 +1,64 @@
+{
+  "standard": "2.1.0",
+  "post": "mcp-009",
+  "questions": [
+    {
+      "id": "mcp-009-q12",
+      "type": "code",
+      "track": "run",
+      "difficulty": 3,
+      "outcomes": [
+        "o2"
+      ],
+      "section": "12",
+      "est_minutes": 10,
+      "tags": [
+        "polling",
+        "client"
+      ],
+      "status": "reviewed",
+      "updated": "2026-12-23",
+      "prompt": "Write `drive(call, get, sleep)` for a client that has declared the tasks extension. It receives three functions. `call()` sends the `tools/call` and returns its result as a dict. `get(task_id)` sends `tasks/get` and returns its result as a dict. `sleep(seconds)` waits. If the result of the call is not a task, return it unchanged. If it is a task, poll until the task has ended, and wait `pollIntervalMs` between two polls (1,000 ms if the field is missing). For `completed`, return the tool's own result. For `failed` or `cancelled`, raise `RuntimeError`. Use only the standard library.",
+      "kind": "implement",
+      "language": "python",
+      "starter": "def drive(call, get, sleep):\n    \"\"\"Return the tools/call result, polling a task to completion if one comes back.\"\"\"\n    raise NotImplementedError\n",
+      "solution": "def drive(call, get, sleep):\n    \"\"\"Return the tools/call result, polling a task to completion if one comes back.\"\"\"\n    first = call()\n    if first.get(\"resultType\") != \"task\":\n        return first\n    task_id = first[\"taskId\"]\n    interval = first.get(\"pollIntervalMs\", 1000)\n    while True:\n        sleep(interval / 1000)\n        task = get(task_id)\n        interval = task.get(\"pollIntervalMs\", interval)\n        if task[\"status\"] == \"completed\":\n            return task[\"result\"]\n        if task[\"status\"] in (\"failed\", \"cancelled\"):\n            raise RuntimeError(f\"task {task_id} ended {task['status']}\")\n",
+      "tests": "\ndef script(first, polls):\n    events = []\n    queue = list(polls)\n    def call():\n        events.append(('call',))\n        return first\n    def get(task_id):\n        events.append(('get', task_id))\n        return queue.pop(0)\n    def sleep(seconds):\n        events.append(('sleep', seconds))\n    return call, get, sleep, events, queue\n\n\ndef check_waits(first, polls, events):\n    \"\"\"Every pair of polls has exactly one wait between them, and each wait uses the\n    interval of the latest result received (1,000 ms when none carried one).\"\"\"\n    assert events[0] == ('call',), events\n    results = [first] + list(polls)\n    interval, received, gap = first.get('pollIntervalMs', 1000), 0, 0\n    for event in events[1:]:\n        if event[0] == 'sleep':\n            assert event[1] == interval / 1000, f'wait {event[1]} s, expected {interval / 1000} s: {events}'\n            gap += 1\n        else:\n            assert gap == 1 or (received == 0 and gap == 0), f'one wait between polls: {events}'\n            received += 1\n            interval = results[received].get('pollIntervalMs', interval)\n            gap = 0\n    assert received == len(polls), events\n\n\ndirect = {'resultType': 'complete', 'content': [{'type': 'text', 'text': 'done'}], 'isError': False}\ncall, get, sleep, events, queue = script(direct, [])\nassert drive(call, get, sleep) is direct, 'a complete result is returned unchanged'\nassert events == [('call',)], 'no polling and no waiting without a task'\n\ncreated = {'resultType': 'task', 'taskId': 't-1', 'status': 'working', 'pollIntervalMs': 500}\nbad_news = {'content': [{'type': 'text', 'text': 'disk full'}], 'isError': True}\npolls = [\n    {'resultType': 'complete', 'taskId': 't-1', 'status': 'working', 'pollIntervalMs': 500},\n    {'resultType': 'complete', 'taskId': 't-1', 'status': 'input_required', 'pollIntervalMs': 2000,\n     'inputRequests': {'ok': {'method': 'elicitation/create', 'params': {}}}},\n    {'resultType': 'complete', 'taskId': 't-1', 'status': 'working', 'pollIntervalMs': 2000},\n    {'resultType': 'complete', 'taskId': 't-1', 'status': 'completed', 'result': bad_news},\n]\ncall, get, sleep, events, queue = script(created, polls)\ngot = drive(call, get, sleep)\nassert got == bad_news, 'completed returns the inner result, even when isError is true'\nassert queue == [], 'input_required is not terminal: keep polling until completed'\nassert [e for e in events if e[0] == 'get'] == [('get', 't-1')] * 4, events\ncheck_waits(created, polls, events)\n\nno_interval = {'resultType': 'task', 'taskId': 't-2', 'status': 'working'}\npolls = [{'resultType': 'complete', 'taskId': 't-2', 'status': 'working'},\n         {'resultType': 'complete', 'taskId': 't-2', 'status': 'completed', 'result': direct}]\ncall, get, sleep, events, queue = script(no_interval, polls)\nassert drive(call, get, sleep) == direct\nassert ('sleep', 1.0) in events, f'default 1,000 ms when no pollIntervalMs: {events}'\ncheck_waits(no_interval, polls, events)\n\nfor status in ('failed', 'cancelled'):\n    call, get, sleep, events, queue = script(created, [{'resultType': 'complete', 'taskId': 't-1', 'status': status, 'pollIntervalMs': 500}])\n    try:\n        drive(call, get, sleep)\n    except RuntimeError:\n        pass\n    else:\n        raise AssertionError(f'{status} must raise RuntimeError')\nprint('all drive tests passed')\n",
+      "explanation": "A client that has declared the extension must accept either kind of result for any `tools/call`, so the function looks at `resultType` first. After that it needs only the `taskId`. It polls, keeps to `pollIntervalMs`, which may change on the way, and stops when the task has ended. An error reported by the tool arrives as `completed` with `isError: true` inside `result`, so the function returns it. Only `failed` and `cancelled` raise an exception.",
+      "hints": [
+        "Use `resultType` to decide whether there is anything to poll.",
+        "Read the interval from each poll, and not only from the first result. Then remember which statuses are final.",
+        "For a completed task, return its `result`, whatever `isError` says."
+      ]
+    },
+    {
+      "id": "mcp-009-q13",
+      "type": "code",
+      "track": "run",
+      "difficulty": 3,
+      "outcomes": [
+        "o1",
+        "o2"
+      ],
+      "section": "9",
+      "est_minutes": 8,
+      "tags": [
+        "headers",
+        "capabilities"
+      ],
+      "status": "reviewed",
+      "updated": "2026-12-23",
+      "prompt": "The function `poll_request` below builds the body and the headers of a `tasks/get` that is sent over Streamable HTTP. A server that follows the specification refuses every poll that it builds. Repair it without changing its signature. The body must carry both required `_meta` keys and declare the tasks extension. The headers must allow a load balancer to send the poll to the copy of the server that holds the task.",
+      "kind": "fix",
+      "language": "python",
+      "starter": "TASKS = \"io.modelcontextprotocol/tasks\"\nREVISION = \"2026-07-28\"\n\n\ndef poll_request(request_id, task_id):\n    \"\"\"Return (body, headers) for one tasks/get over Streamable HTTP.\"\"\"\n    body = {\n        \"jsonrpc\": \"2.0\",\n        \"id\": request_id,\n        \"method\": \"tasks/get\",\n        \"params\": {\n            \"taskId\": task_id,\n            \"_meta\": {\n                \"io.modelcontextprotocol/protocolVersion\": REVISION,\n                \"io.modelcontextprotocol/clientCapabilities\": {},\n            },\n        },\n    }\n    headers = {\n        \"Content-Type\": \"application/json\",\n        \"Accept\": \"application/json, text/event-stream\",\n        \"MCP-Protocol-Version\": REVISION,\n        \"Mcp-Method\": \"tasks/get\",\n        \"Mcp-Name\": \"tasks/get\",\n    }\n    return body, headers\n",
+      "solution": "TASKS = \"io.modelcontextprotocol/tasks\"\nREVISION = \"2026-07-28\"\n\n\ndef poll_request(request_id, task_id):\n    \"\"\"Return (body, headers) for one tasks/get over Streamable HTTP.\"\"\"\n    body = {\n        \"jsonrpc\": \"2.0\",\n        \"id\": request_id,\n        \"method\": \"tasks/get\",\n        \"params\": {\n            \"taskId\": task_id,\n            \"_meta\": {\n                \"io.modelcontextprotocol/protocolVersion\": REVISION,\n                \"io.modelcontextprotocol/clientCapabilities\": {\"extensions\": {TASKS: {}}},\n            },\n        },\n    }\n    headers = {\n        \"Content-Type\": \"application/json\",\n        \"Accept\": \"application/json, text/event-stream\",\n        \"MCP-Protocol-Version\": REVISION,\n        \"Mcp-Method\": \"tasks/get\",\n        \"Mcp-Name\": task_id,\n    }\n    return body, headers\n",
+      "tests": "\nimport json\n\ntid = '786512e2-9e0d-44bd-8f29-789f320fe840'\nbody, headers = poll_request(3, tid)\nassert body['jsonrpc'] == '2.0' and body['id'] == 3 and body['method'] == 'tasks/get'\nassert body['params']['taskId'] == tid\nmeta = body['params']['_meta']\nassert meta['io.modelcontextprotocol/protocolVersion'] == '2026-07-28'\ncaps = meta['io.modelcontextprotocol/clientCapabilities']\nassert caps.get('extensions', {}).get('io.modelcontextprotocol/tasks') == {}, 'declare the extension on the poll itself'\nassert 'io.modelcontextprotocol/tasks' not in meta, 'the extension goes inside clientCapabilities.extensions, not at the top of _meta'\nh = {k.lower(): v for k, v in headers.items()}\nassert h['mcp-method'] == 'tasks/get'\nassert h['mcp-name'] == tid, 'Mcp-Name mirrors params.taskId on tasks/*'\nassert h['mcp-protocol-version'] == meta['io.modelcontextprotocol/protocolVersion']\naccept = [part.strip() for part in h['accept'].split(',')]\nassert 'application/json' in accept and 'text/event-stream' in accept, 'Accept lists both types'\nother, other_headers = poll_request(4, 'another-id')\nassert {k.lower(): v for k, v in other_headers.items()}['mcp-name'] == 'another-id', 'the header follows the task id'\njson.dumps(body)\nprint('all poll_request tests passed')\n",
+      "explanation": "Two things are wrong. The poll does not declare the extension, and a server must answer such a `tasks/get` with Missing Required Client Capability (`-32021`), whatever earlier requests declared. And on the `tasks/*` methods, `Mcp-Name` must repeat `params.taskId`, so that a load balancer can find the copy that holds the task. The name of the method, which stood there, is of no help for that.",
+      "hints": [
+        "Look at this one poll on its own. What does it say about the client's abilities?",
+        "Which field of `params` does `Mcp-Name` repeat on a `tasks/get`?"
+      ]
+    }
+  ]
+}

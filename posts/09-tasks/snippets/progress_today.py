@@ -1,10 +1,12 @@
-"""Post 09, section 2: progress from a slow tool, with no extension at all.
+"""Post 09, Section 2: progress from a slow tool, with no extension at all.
 
-Imports the project under posts/05-first-server/snippets/project/first-server/ and connects an in-memory
-client to it, as that project's tests/test_server.py does. Prints what
-tools/list publishes for watch_cpu, then calls it for three seconds with a
-progress callback (which makes the client put a progressToken in the request's
-_meta) and prints every notifications/progress that arrives before the result.
+The script connects a client to the server of post 05, in memory and without a
+second process. It prints what tools/list publishes for the slow tool
+watch_cpu. Then it calls the tool for three seconds with a progress callback,
+which makes the client put a progressToken into the request's _meta.
+
+Look at the order of the lines: each notifications/progress arrives while the
+call is still open, and the result comes last.
 """
 
 from __future__ import annotations
@@ -16,7 +18,7 @@ import time
 from importlib.metadata import version
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
+sys.dont_write_bytecode = True  # leave no cache folders behind
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"))
 

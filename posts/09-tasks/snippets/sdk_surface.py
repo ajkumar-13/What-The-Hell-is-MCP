@@ -1,12 +1,13 @@
-"""Post 09, section 10: what the Python SDK ships for tasks, read from itself.
+"""Post 09, Sections 1, 10 and 12: what the Python SDK ships for tasks.
 
-Prints, from the installed mcp and mcp-types packages: the parameters of
-MCPServer.tool, the task types mcp_types carries and the revision their own
-docstrings assign them to, the fields of ClientCapabilities, the code of the
-missing-capability error, how often the per-tool `taskSupport` field
-appears in the wire models the SDK generates from each revision's schema, and
-the docstrings of the extension seams that mention tasks. Nothing is started;
-this only imports.
+The script starts nothing. It imports the installed packages mcp and mcp-types
+and lets them speak for themselves: the parameters of the tool decorator, the
+task types and the revision that their own docstrings name, and the parts on
+which an extension can be built.
+
+Look at two things. The per-tool field `taskSupport` is counted once in the
+models of 2025-11-25 and not at all in those of 2026-07-28. And every task type
+that exists is marked "2025-11-25 only".
 """
 
 from __future__ import annotations

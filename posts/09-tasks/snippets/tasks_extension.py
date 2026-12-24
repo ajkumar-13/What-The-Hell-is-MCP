@@ -1,22 +1,23 @@
-"""Post 09, section 10: the tasks extension, hand-built on the SDK's seams.
+"""Post 09, Section 10: a small part of the tasks extension, built by hand.
 
-This is not the tasks extension. It is the smallest program that shows the
-mcp 2.3.0 SDK can carry one: a server that decides per request whether to hand
-back a task, `tasks/get` and `tasks/cancel` methods that did not exist until
-this file defined them, and a client that resolves `resultType: "task"` back
-into an ordinary `CallToolResult` without its caller learning a task happened.
+The Python SDK mcp 2.3.0 has no tasks. It does have the hooks for building
+them, and this file uses them:
 
-The slow work is the real `watch_cpu` from posts/05-first-server/snippets/project/first-server/, registered a
-second time on a demonstration server that carries the extension. Everything
-runs in memory in one process, as that project's tests do: no subprocess, no
-socket. tasks_by_hand.py imports this module and drives the same server one
-request at a time.
+- a server that decides for each request whether to answer with a task;
+- the methods tasks/get and tasks/cancel, which the SDK does not know;
+- a client that polls a task to its end and hands its caller an ordinary
+  CallToolResult.
 
-Two shortcuts keep the file readable, and a real server can afford neither.
-The store is a dict in this process, and the work runs as an asyncio task in
-the same process. The specification forbids returning a task before a
-`tasks/get` for it would resolve, which a dict satisfies only because nothing
-else ever reads it.
+The slow work is watch_cpu, the tool from post 05's project that measures the
+processor once a second. Everything runs in one process, in memory.
+
+Look at the three calls at the end. The same tool on the same server is
+answered directly, then as a task, then directly again.
+
+This is a demonstration and not a complete implementation. The store is a
+dictionary, and the work runs inside the server's own process, so a restart
+loses both. There is no tasks/update, no notification, no expiry, and no check
+of who is asking.
 """
 
 from __future__ import annotations
@@ -30,7 +31,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
+sys.dont_write_bytecode = True  # leave no cache folders behind
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server" / "src"))
 
@@ -46,8 +47,8 @@ from system_info.progress import watch_cpu  # noqa: E402
 
 TASKS = "io.modelcontextprotocol/tasks"
 
-# Stand-in for durable storage, keyed by taskId: the only handle there is. No
-# session, no connection, no per-caller scope.
+# This dictionary stands in for a database. The key is the taskId, because no
+# session and no connection could tell us which task a poll is about.
 STORE: dict[str, dict[str, Any]] = {}
 RUNNING: dict[str, asyncio.Task[None]] = {}
 
@@ -63,9 +64,9 @@ class GetTaskRequest(Request[TaskIdParams, Literal["tasks/get"]]):
     method: Literal["tasks/get"] = "tasks/get"
     params: TaskIdParams
 
-    # The SDK mirrors this params key into the Mcp-Name header on every send,
-    # which is what lets an intermediary route the poll to the instance holding
-    # the state. Its own docstring credits SEP-2663 for the requirement.
+    # Over HTTP, the SDK copies this field of params into the Mcp-Name header.
+    # A load balancer can then send the poll to the copy of the server that
+    # holds the task, without reading the body.
     name_param = "taskId"
 
 
@@ -76,7 +77,8 @@ class CancelTaskRequest(Request[TaskIdParams, Literal["tasks/cancel"]]):
 
 
 class GetTaskResult(Result):
-    # Literal["complete"]: a tasks/get result that said "task" would fail here.
+    # Only "complete" is accepted here. A tasks/get result that said "task" would
+    # fail validation.
     result_type: Literal["complete"]
     task_id: str
     status: str
@@ -89,7 +91,7 @@ class GetTaskResult(Result):
 
 
 class AckResult(Result):
-    """The empty acknowledgment of tasks/cancel (and tasks/update)."""
+    """The empty acknowledgement that answers tasks/cancel."""
 
     result_type: Literal["complete"]
 
@@ -108,7 +110,7 @@ class CreateTaskResult(Result):
 
 
 def declared_tasks(ctx: Any) -> bool:
-    """Did the client put the extension in the capabilities of THIS request?"""
+    """Did the client declare the extension on this very request?"""
     caps = ctx.session.client_capabilities
     return bool(caps and caps.extensions and TASKS in caps.extensions)
 
@@ -124,23 +126,23 @@ def lookup(task_id: str) -> dict[str, Any]:
 
 
 def public(task: dict[str, Any]) -> dict[str, Any]:
-    """The task's wire fields, minus the final result."""
+    """The fields of a task that are sent in every status, so without the result."""
     return {k: v for k, v in task.items() if k != "result"}
 
 
 class TasksExtension(Extension):
-    """Adds two methods and one interceptor. Adds no tools."""
+    """Two new methods, and an interceptor that sees each tools/call first."""
 
     identifier = TASKS
 
     def methods(self) -> tuple[MethodBinding, ...]:
         async def get_task(ctx: Any, params: TaskIdParams) -> dict[str, Any]:
-            # Re-checked here, not only on the tools/call. A capability the
-            # client did not assert on *this* request does not exist.
+            # Check again. What the client declared on its tools/call does not
+            # count here, because each request stands on its own.
             require_client_extension(ctx, TASKS)
             task = lookup(params.task_id)
-            # resultType is "complete", not "task": "task" appears exactly once
-            # per task, on the CreateTaskResult that minted it.
+            # The poll itself is finished, so its resultType is "complete". Only the
+            # result that creates the task says "task".
             body = {"resultType": "complete", **public(task)}
             if task["status"] == "completed":
                 body["result"] = task["result"]
@@ -151,7 +153,7 @@ class TasksExtension(Extension):
             lookup(params.task_id)
             running = RUNNING.get(params.task_id)
             if running is not None and not running.done():
-                running.cancel()  # this server chooses to stop; the spec only asks it to acknowledge
+                running.cancel()  # our choice: the specification only asks for an answer
             return {"resultType": "complete"}
 
         return (
@@ -161,14 +163,14 @@ class TasksExtension(Extension):
 
     async def intercept_tool_call(self, params: Any, ctx: Any, call_next: Any) -> Any:
         if not declared_tasks(ctx):
-            return await call_next(ctx)  # core behavior, as SEP-2133 requires
+            return await call_next(ctx)  # no declaration, so an ordinary call
         if params.name != "watch_cpu":
             return await call_next(ctx)  # only the slow tool becomes a task
         arguments = dict(params.arguments or {})
         if arguments.get("seconds", 5) < 2:
-            return await call_next(ctx)  # the server's choice: short work is answered directly
+            return await call_next(ctx)  # our choice: short work is answered directly
 
-        task_id = str(uuid.uuid4())  # random, because the id is the access boundary
+        task_id = str(uuid.uuid4())  # random, so that nobody can guess it
         stamp = now()
         STORE[task_id] = {
             "taskId": task_id,
@@ -182,23 +184,36 @@ class TasksExtension(Extension):
         return {"resultType": "task", **STORE[task_id]}
 
 
+async def call_tool(arguments: dict[str, Any]) -> dict[str, Any]:
+    """The CallToolResult that an ordinary call would have returned.
+
+    The original request has been answered, so there is nothing left to report
+    progress on. We call the function without a ctx, and it reports none.
+    """
+    try:
+        data = asdict(await watch_cpu(**arguments))
+    except Exception:
+        # In an ordinary call, the SDK turns a crash of the tool into a result
+        # with isError true. A task has to report the same result.
+        text = "Error executing tool watch_cpu"
+        return {"content": [{"type": "text", "text": text}], "isError": True}
+    return {
+        "content": [{"type": "text", "text": json.dumps(data)}],
+        "structuredContent": data,
+        "isError": False,
+    }
+
+
 async def run(task_id: str, arguments: dict[str, Any]) -> None:
-    """The work, out of band. There is no request to report progress on, so
-    watch_cpu runs with ctx=None, the branch that skips report_progress."""
+    """Do the work in the background, and record how it ended in every case."""
     task = STORE[task_id]
     try:
-        watch = await watch_cpu(**arguments)
-        data = asdict(watch)
-        task["result"] = {
-            "content": [{"type": "text", "text": json.dumps(data)}],
-            "structuredContent": data,
-            "isError": False,
-        }
-        task["status"] = "completed"
+        task["result"] = await call_tool(arguments)
+        task["status"] = "completed"  # also when the result has isError true
     except asyncio.CancelledError:
         task["status"] = "cancelled"
-    except Exception as exc:  # a fault in the machinery, not a tool error
-        task["error"] = {"code": -32603, "message": str(exc)}
+    except Exception:  # a fault outside the tool
+        task["error"] = {"code": -32603, "message": "Internal error"}
         task["status"] = "failed"
     task["lastUpdatedAt"] = now()
 
@@ -211,7 +226,7 @@ server.add_tool(watch_cpu, title="Watch CPU over time")
 
 
 async def resolve(created: CreateTaskResult, ctx: ClaimContext) -> CallToolResult:
-    """Turn a task back into the result the caller asked for."""
+    """Poll the task to its end, and return the result that the caller asked for."""
     seen: list[str] = []
     while True:
         got = await ctx.session.send_request(
@@ -252,8 +267,8 @@ async def main() -> None:
         result = await tasks_client.call_tool("watch_cpu", {"seconds": 3})
         print("  got", summary(result))
 
-    # Same server, same process, same registered tool. This client never
-    # declares the extension, so the interceptor falls through to core.
+    # The same server and the same tool. This client does not declare the
+    # extension, so the interceptor lets its call through.
     async with Client(server) as plain_client:
         print("plain client, watch_cpu seconds=3:")
         result = await plain_client.call_tool("watch_cpu", {"seconds": 3})

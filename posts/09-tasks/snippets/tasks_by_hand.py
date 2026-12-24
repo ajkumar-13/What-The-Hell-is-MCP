@@ -1,11 +1,15 @@
-"""Post 09, sections 5 to 9: drive one task at a time, by hand.
+"""Post 09, Sections 5 to 9 and 12: one task at a time, with every request sent by hand.
 
-Uses the demonstration server of tasks_extension.py (the real watch_cpu behind
-a hand-built tasks extension) and sends every request itself through the
-client's session, so nothing is resolved behind its back. It prints each
-result in its wire spelling: the CreateTaskResult, the polls to a terminal
-status, a run cancelled mid-flight, a poll for a task id the server never
-minted, and a poll from a client that did not declare the extension.
+The server is the one from tasks_extension.py. This time no client extension
+polls behind our back. The script sends each request itself and prints each
+result with the field names that travel over the wire. The random taskId and
+the times are replaced by <uuid4> and <UTC timestamp>, so that two runs print
+the same text.
+
+There are four parts: a task that completes, one that is cancelled, a taskId
+that the server never issued, and a client that forgot to declare the
+extension. Compare resultType with status in the first part. They answer
+different questions.
 """
 
 from __future__ import annotations
@@ -17,7 +21,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in snippets/ or code/
+sys.dont_write_bytecode = True  # leave no cache folders behind
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from tasks_extension import (  # noqa: E402
@@ -37,13 +41,13 @@ from mcp_types import CallToolRequest, CallToolRequestParams, Result  # noqa: E4
 
 
 def wire(result: Result, hide: tuple[str, ...] = ("_meta",)) -> dict[str, Any]:
-    """A result as the wire carries it, minus keys that vary or do not matter here."""
+    """A result with the field names of the wire, without the keys in `hide`."""
     body = result.model_dump(by_alias=True, mode="json", exclude_none=True)
     return {k: v for k, v in body.items() if k not in hide}
 
 
 def masked(body: dict[str, Any]) -> str:
-    """One line of JSON with the random id and the clock replaced by their kinds."""
+    """One line of JSON, with the random id and the times replaced by placeholders."""
     shown = dict(body)
     if "taskId" in shown:
         assert uuid.UUID(shown["taskId"]).version == 4
