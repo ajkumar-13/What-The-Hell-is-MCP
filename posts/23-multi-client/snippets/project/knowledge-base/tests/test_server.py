@@ -18,11 +18,14 @@ rather than asserting the claim.
 
 from __future__ import annotations
 
+from importlib.metadata import PackageNotFoundError, version
+
 import pytest
 from mcp import Client
 from mcp_types import PromptReference
 
 from knowledge_base import mcp
+from knowledge_base._version import __version__
 
 
 # --------------------------------------------------------------------------
@@ -58,6 +61,18 @@ async def test_the_server_ships_instructions():
         instructions = c.instructions or ""
         for name in ("search_docs", "get_doc", "list_topics"):
             assert name in instructions
+
+
+async def test_the_server_sends_its_version():
+    """The first thing to ask a colleague whose server behaves differently."""
+    async with Client(mcp) as c:
+        assert __version__
+        assert c.server_info.version == __version__
+    try:
+        installed = version("mcp-knowledge-base")
+    except PackageNotFoundError:
+        return  # run from the source folder, where no package is installed
+    assert installed == __version__
 
 
 async def test_no_emoji_anywhere_in_the_published_surface():

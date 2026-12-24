@@ -1,34 +1,32 @@
 {
-  "inputs": [
-    {
-      "type": "promptString",
-      "id": "kb-token",
-      "description": "Knowledge base bearer token",
-      "password": true
-    }
-  ],
-  "servers": {
+  "mcpServers": {
     "knowledge-base": {
       "type": "stdio",
       "command": "uv",
       "args": [
         "--directory",
-        "${workspaceFolder}/posts/23-multi-client/snippets/project/knowledge-base",
+        "${KNOWLEDGE_BASE_DIR:-/absolute/path/to/23-knowledge-base}",
         "run",
         "python",
         "-m",
         "knowledge_base"
       ],
       "env": {
-        "KNOWLEDGE_DIR": "${workspaceFolder}/posts/23-multi-client/snippets/project/knowledge-base/knowledge"
-      }
+        "KNOWLEDGE_DIR": "${KNOWLEDGE_BASE_DIR:-/absolute/path/to/23-knowledge-base}/knowledge"
+      },
+      "tools": [
+        "*"
+      ]
     },
     "knowledge-base-remote": {
       "type": "http",
       "url": "http://127.0.0.1:8000/mcp",
       "headers": {
-        "Authorization": "Bearer ${input:kb-token}"
-      }
+        "Authorization": "Bearer ${KNOWLEDGE_BASE_TOKEN}"
+      },
+      "tools": [
+        "*"
+      ]
     }
   }
 }

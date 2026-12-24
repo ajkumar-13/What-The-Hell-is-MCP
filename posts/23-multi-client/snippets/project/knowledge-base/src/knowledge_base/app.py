@@ -11,10 +11,7 @@ hosts show it to the user, some feed it to the model, some ignore it. What none
 of them do is guess: if the ordering of your tools matters, say so here, because
 the tool descriptions alone cannot express "start with this one".
 
-Note what the text below does *not* claim. It does not mention resources or
-prompts, because a client that supports neither must still be able to read these
-instructions and use this server correctly. That is the whole degradation
-strategy in one paragraph, and `tools.py` explains the rest.
+Section 6 of post 23 explains what the text below leaves out, and why.
 """
 
 from __future__ import annotations
@@ -24,12 +21,13 @@ import sys
 
 from mcp.server.mcpserver import MCPServer
 
+from ._version import __version__
 from .index import KnowledgeIndex, load_corpus
 
 # Under the stdio transport, stdout IS the protocol channel. Anything printed
 # there is parsed as a JSON-RPC frame, and a stray print() breaks the connection
 # in a way that is genuinely hard to diagnose from the host's error message.
-# Logging goes to stderr, which every host in `clients/` collects for you.
+# Logging goes to stderr, which a host is free to keep in a log of its own.
 logging.basicConfig(
     stream=sys.stderr,
     level=logging.INFO,
@@ -63,6 +61,8 @@ if not documents:
 mcp = MCPServer(
     "knowledge-base",
     title="Team Knowledge Base",
+    # Without this, SDK 2.3.0 sends an empty string.
+    version=__version__,
     instructions=(
         "A searchable copy of one team's engineering handbook: onboarding, "
         "runbooks, architecture notes, frequently asked questions, and code "

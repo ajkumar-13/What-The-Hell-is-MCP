@@ -1,0 +1,34 @@
+{
+  "standard": "2.1.0",
+  "post": "mcp-023",
+  "questions": [
+    {
+      "id": "mcp-023-q13",
+      "type": "code",
+      "track": "run",
+      "difficulty": 3,
+      "outcomes": [
+        "o1"
+      ],
+      "section": "3",
+      "est_minutes": 10,
+      "tags": [
+        "configuration",
+        "python"
+      ],
+      "status": "reviewed",
+      "updated": "2026-12-24",
+      "prompt": "`server_entry(host, name, command, args)` returns the content of a host's configuration file, as a dict, with one local server in it. `host` is one of `claude-desktop`, `claude-code`, `cursor`, `vscode`, `gemini` and `zed`. Here `cursor` stands for Grok Build, which keeps the old file name, and `vscode` for the older file `.vscode/mcp.json`. The starter writes the same shape for every host. Fix it so that each host gets its own top-level key. Add `\"type\": \"stdio\"` for `vscode` and `cursor`, whose documentation lists it as required. Leave `type` out for `gemini`, `claude-desktop` and `zed`, whose pages show none. For `claude-code` both are fine.",
+      "kind": "fix",
+      "language": "python",
+      "starter": "def server_entry(host, name, command, args):\n    \"\"\"Return the whole configuration file content, as a dict, for one stdio server.\"\"\"\n    entry = {\"command\": command, \"args\": list(args)}\n    return {\"mcpServers\": {name: entry}}\n",
+      "solution": "def server_entry(host, name, command, args):\n    \"\"\"Return the whole configuration file content, as a dict, for one stdio server.\"\"\"\n    entry = {\"command\": command, \"args\": list(args)}\n    if host in (\"vscode\", \"cursor\"):\n        entry = {\"type\": \"stdio\", **entry}\n    key = {\"vscode\": \"servers\", \"zed\": \"context_servers\"}.get(host, \"mcpServers\")\n    return {key: {name: entry}}\n",
+      "tests": "import json\n\nARGS = [\"--directory\", \"/abs/kb\", \"run\", \"python\", \"-m\", \"knowledge_base\"]\nHOSTS = [\"claude-desktop\", \"claude-code\", \"cursor\", \"vscode\", \"gemini\", \"zed\"]\nfiles = {h: server_entry(h, \"kb\", \"uv\", ARGS) for h in HOSTS}\nfor h, f in files.items():\n    assert isinstance(f, dict) and len(f) == 1, (h, f)\n    json.dumps(f)\nexpected_key = {\"claude-desktop\": \"mcpServers\", \"claude-code\": \"mcpServers\", \"cursor\": \"mcpServers\",\n                \"vscode\": \"servers\", \"gemini\": \"mcpServers\", \"zed\": \"context_servers\"}\nfor h in HOSTS:\n    key = next(iter(files[h]))\n    assert key == expected_key[h], (h, key)\n    entry = files[h][key][\"kb\"]\n    assert entry[\"command\"] == \"uv\" and entry[\"args\"] == ARGS, (h, entry)\n    assert not any(k in entry for k in (\"url\", \"httpUrl\")), (h, entry)\nfor h in (\"vscode\", \"cursor\"):\n    assert files[h][expected_key[h]][\"kb\"].get(\"type\") == \"stdio\", h\nfor h in (\"gemini\", \"claude-desktop\", \"zed\"):\n    assert \"type\" not in files[h][expected_key[h]][\"kb\"], h\nassert files[\"claude-code\"][\"mcpServers\"][\"kb\"].get(\"type\", \"stdio\") == \"stdio\"\nprint(\"ok\")\n",
+      "explanation": "`vscode` needs `servers`, `zed` needs `context_servers`, and the four others share `mcpServers`. `type` goes into the entry for `vscode` and `cursor` only. Everything else in the entry is the same for all six, which is why the function can build it once.",
+      "hints": [
+        "Two hosts need another top-level key, and two need a `type`.",
+        "Build the entry first and add `type` where it is needed. Then choose the key from a small dict that falls back to `mcpServers`."
+      ]
+    }
+  ]
+}

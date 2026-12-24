@@ -1,15 +1,13 @@
-"""Post 23, sections 4, 5 and 7: the seventh client, over stdio and over Streamable HTTP.
+"""Does a client get the same answers over both transports? (Post 23, Sections 4, 5
+and 7)
 
-Imports `probe()`, `stdio_transport()` and `http_transport()` from
-posts/23-multi-client/snippets/project/knowledge-base/clients/programmatic_client.py and runs the same probe
-twice: once over stdio, where the client spawns the server as a subprocess
-exactly as `programmatic_client.py` with no flag does, and once over
-Streamable HTTP, against `python -m knowledge_base --http` started here on a
-free loopback port. Prints the stdio transcript, whether the HTTP transcript
-is identical, and the server's startup log lines; then imports the package in
-a child process with `KNOWLEDGE_DIR` naming an empty directory and prints what
-it writes to stdout and stderr. Every process it starts has exited before the
-script does.
+The script runs the project's Python client twice. The first time, the client starts
+the server itself and talks to it over stdio. The second time, it connects over
+Streamable HTTP to a server that this script starts on a free local port. The first
+transcript is printed in full, and then compared with the second.
+
+The last part starts the server with an empty handbook. Look at what it says, and
+where it says it. Everything that the script starts is stopped before it ends.
 """
 
 from __future__ import annotations
@@ -25,7 +23,7 @@ import tempfile
 import time
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the project
 ROOT = Path(__file__).resolve().parents[3]
 PROJECT = ROOT / "posts" / "23-multi-client" / "snippets" / "project" / "knowledge-base"
 sys.path.insert(0, str(PROJECT / "clients"))
@@ -92,9 +90,8 @@ async def main() -> None:
             print("server log: " + line.split("knowledge-base: ", 1)[1].replace(str(port), "<port>"))
     print()
 
-    # The failure section 10 lists first among the quiet ones: a KNOWLEDGE_DIR
-    # that names a directory with no Markdown in it. Import the package in a
-    # child process with that setting and keep what it writes to stderr.
+    # A quiet failure: KNOWLEDGE_DIR names a directory with no Markdown in it.
+    # Load the server in a process of its own and keep what it writes to stderr.
     with tempfile.TemporaryDirectory() as empty:
         env = dict(os.environ, PYTHONPATH=str(PROJECT / "src"), PYTHONDONTWRITEBYTECODE="1",
                    KNOWLEDGE_DIR=empty)

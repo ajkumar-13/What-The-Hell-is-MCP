@@ -1,13 +1,14 @@
-"""Post 23, sections 1, 2, 5 and 6: the knowledge base as an in-memory client sees it.
+"""What does a client see of the knowledge base? (Post 23, Sections 1, 5 and 6)
 
-Imports the server object from posts/23-multi-client/snippets/project/knowledge-base/src and connects to it in
-memory with `Client(mcp)`, as the project's tests do: no subprocess, no socket.
-Prints the server's identity and instructions, the three tools with their
-annotations and output schemas, the resources, templates and prompts, then the
-degradation mapping checked resource by resource (including the section
-template, which the project's test does not walk), an error result from a tool,
-the error a resource read gets, and what a server with tools and nothing else
-answers to `resources/list` and `prompts/list`.
+The script connects a client to the server object in memory, without a second
+process and without a network. It prints:
+- the server's identity, its tools with their hints, its resources and prompts
+- each resource next to the tool that should return the same content
+- what a client gets when it asks for a document that does not exist
+- what a server with one tool and nothing else says about resources and prompts
+
+Look at the second part: "True" means that a client with tools only can read the
+same text. The section template at its end needs a comparison of its own.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ import logging
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the project
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "posts" / "23-multi-client" / "snippets" / "project" / "knowledge-base" / "src"))
 

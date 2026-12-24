@@ -1,10 +1,11 @@
-"""Post 23, section 2: what the heading boost changes in the knowledge base's ranking.
+"""What does it change when a heading counts three times? (Post 23, Section 2)
 
-Imports the retrieval layer from posts/23-multi-client/snippets/project/knowledge-base/src (no MCP is involved:
-`index.py` imports nothing from the SDK), prints the size of the committed
-corpus and of the ranking code, then ranks the query "database failover" three
-times: with the heading counted once (raw BM25 over heading and body), with the
-project's `_HEADING_WEIGHT` of 3, and with a weight of 30. Nothing is written.
+The script ranks the sections of the handbook for the query "database failover".
+It does so three times: with the heading counted once, three times as in the
+project, and thirty times. Before that it prints the size of the handbook.
+
+Look at which section stands in first place, and at how the scores move. No MCP is
+involved: the ranking is ordinary Python and can be examined by itself.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ import inspect
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
+sys.dont_write_bytecode = True  # leave no __pycache__ behind in the project
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "posts" / "23-multi-client" / "snippets" / "project" / "knowledge-base" / "src"))
 

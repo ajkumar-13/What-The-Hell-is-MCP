@@ -4,7 +4,7 @@
     python clients/programmatic_client.py --http          # connects to a running server
     python clients/programmatic_client.py --http --url http://127.0.0.1:8000/mcp
 
-The six JSON files beside this one describe a server to a host that already
+The six JSON files next to this one describe a server to a host that already
 knows how to be an MCP client. This file *is* the client. It is the version you
 reach for in continuous integration, in a chat bot, or in a batch job, and it is
 also the fastest way to find out whether a server works before you spend twenty
@@ -25,8 +25,8 @@ with it is not to unpack it at all: hand the context manager straight to
 unpacking bug.
 
 **3. The endpoint path is `/mcp`, with no trailing slash.** That is the SDK's
-`streamable_http_path` default. `/mcp/` is a different path and this server does
-not serve it.
+`streamable_http_path` default. `/mcp/` is a different path, and this server
+answers it with a redirect.
 
 ## What the run actually demonstrates
 

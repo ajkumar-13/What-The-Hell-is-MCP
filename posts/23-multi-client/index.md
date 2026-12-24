@@ -1,44 +1,65 @@
 # 23 - Project 4: One server, every client
 
-> **TL;DR.** The Model Context Protocol (MCP) promises that one server works in every host, and the wire format keeps that promise: the knowledge base built here answers its probe identically over stdio and over Streamable HTTP. The six hosts in this post disagree instead about their configuration files, about the top-level key, whether a `type` field exists, which key names the transport, and how a variable is written, and they disagree about which primitives they read. The server is built once, configured for all six and connected to a plain Python client without a line of server code changing, and tested so that a host which reads only tools loses presentation and keeps every capability.
+> **TL;DR.** Six applications speak the Model Context Protocol (MCP), and each of them wants to hear about your server in a file of its own. In this post we build one searchable team handbook, write the entry that each of the six needs, and connect a Python script, without changing the server on the way. What differs lies around the protocol, and much of it goes wrong without a useful message. So the second thing to build is a way to find out which side is at fault.
+
+![One knowledge-base server with search_docs, get_doc and list_topics in the middle, and seven clients around it. Six are host applications, each labelled with its configuration file and the top-level key in it: mcpServers for Claude Desktop, Claude Code, Grok Build, VS Code and Gemini CLI, and context_servers for Zed. VS Code uses mcpServers in its new file, and servers in the older one. The seventh, a Python script, has no configuration file.](diagrams/01-one-server-five-hosts.svg)
+
+*One server for all seven. What differs is the file at the far end.*
+
+<details>
+<summary>In a hurry? The whole post in one minute</summary>
+
+Reading the full post? Leave this closed, because it gives away the answers.
+
+- **One server is enough.** Our client printed the same transcript over both transports, and the server also answered two older revisions of the protocol.
+- **The files disagree.** Six hosts have two top-level keys, a third in an older file of VS Code, different rules for `type`, and several ways to write a variable.
+- **A variable that nobody set can travel as text.** Claude Code then sends the characters `${NAME}` themselves.
+- **A connector in Claude Desktop does not start from your computer.** It comes from Anthropic's cloud, so it cannot reach your own network without further steps.
+- **Local hosts do not share a server.** Each starts a process with a copy of the handbook, as old as the process.
+- **Put every capability into a tool.** Two of the six hosts do not offer a server's resources to the user.
+- **Try the server with your own client first.** If that works, look at the host's side, and read the host's log.
+
+**Have ten minutes?** Read [Section 3](#3-six-hosts-six-files) for the tables, [Section 6](#6-graceful-degradation-asserted-rather-than-claimed) for the design rule, and [Section 7](#7-verifying-on-each-client) for the diagnosis.
+
+</details>
+
+> **Before you start.** Hosts change quickly. Every fact about them was read in their own documentation on 24 December 2026. The application that was called Cursor is now Grok Build, and its files keep the old name.
 >
 > **Prerequisites:** [Post 22 - Publishing: the registry, server.json, and MCPB bundles](mcp-022).
-> **Safe to skip?** Skip it if the reader can already write a server entry for each of the six hosts from memory, explain why `POST /mcp/` and a forwarded `Host` header each break a working server, and point to the test that proves a tools-only host loses nothing.
+>
+> **Safe to skip?** You can skip this post if you can write a server entry for each of the six hosts, say from where a remote connector connects, and point to the test which shows that a host with tools only loses nothing.
 >
 > **After reading, you will be able to:**
 >
-> - Write a correct server entry for Claude Desktop, Claude Code, Cursor, VS Code, Gemini CLI, and Zed, and say where each host keeps its file.
+> - Write a correct server entry for Claude Desktop, Claude Code, Grok Build (formerly Cursor), VS Code, Gemini CLI, and Zed, and say where each host keeps its file.
 > - Design a server that loses presentation but never capability on a host that supports only tools, and assert that with a test.
 > - Serve the same server locally over stdio and remotely over Streamable HTTP from one code base, at the path `/mcp`.
 > - Diagnose an "it will not connect" report by separating configuration faults from transport faults, using the symptom each one prints.
-
-![One knowledge-base server box in the center offering search_docs, get_doc and list_topics. Six host cards surround it, each naming its configuration file and the top-level JSON key that file uses: mcpServers for Claude Desktop, Claude Code, Cursor and Gemini CLI, servers for VS Code, and context_servers for Zed. A seventh client, a Python script, sits below the server with no configuration file at all.](diagrams/01-one-server-five-hosts.svg)
-
-*The same messages run down every arrow; what differs is the first line of each host's file.*
 
 ---
 
 ## 1. The question: does one server really work in every host?
 
-A team's engineering handbook is five Markdown documents in a repository: onboarding, runbooks, architecture notes, frequently asked questions, and code snippets. Everybody knows the answers are in there. Nobody can find them, because finding them means remembering which file and then scrolling.
+A hairdresser travels across Europe from wedding to wedding, with one good hairdryer and a bag of plug adapters. The dryer is the same in every country. Only the holes in the wall differ. One morning in Zurich the dryer stays silent, with a bride in the chair. Is it the dryer, or is it the adapter? The hairdresser does not open the dryer. They plug it into a socket that they know to work.
 
-That makes a good fourth project for one reason above all others: **it is the kind of server every member of a team wants in a different application.** The engineer on call wants it in a terminal, the one writing code wants it in an editor, the one writing an incident review wants it in a chat window, and the engineer who automates the weekly report wants it in a script with no user interface at all.
+An MCP server is in the same position. The **host**, the application that a person uses, is the wall. The configuration file is the adapter. And when nothing happens, everybody suspects the dryer.
 
-The **host** is the application the user runs, the **client** is the protocol-speaking object inside it, one per connected server, and the **server** is what this post builds. If MCP works, this is one server and six configuration files; when a host fails to use it, the question is whether the wire format or the configuration is to blame.
+Our dryer is a team's engineering handbook: five Markdown files about onboarding, incidents, architecture, common questions and code. Everybody knows that the answers are in there, and nobody finds them. One colleague wants to ask it from the terminal, one from the editor, one from a chat window, and one from a script that writes the weekly report. So this server really has to work everywhere.
 
-The complete project is this post's project in the [code panel](codebox), and every path below that starts with `src/`, `tests/` or `clients/` is relative to it. Its suite has 51 tests, 23 in [`test_index.py`](codebox) and 28 in [`test_server.py`](codebox); two of the 28, in section 6, are the real subject of this post.
-
-### What the server does
-
-Three tools, designed the way [post 06](mcp-006) designs tools: typed arguments, dataclass results with an output schema, and annotations.
+It offers three tools, built by the rules of [post 06](mcp-006):
 
 | Tool | What it does |
 |---|---|
-| `search_docs(query, limit)` | Ranks handbook **sections** against a query, with excerpts. |
-| `get_doc(slug, section)` | Returns one document, or one section of one. |
-| `list_topics()` | Names every document with a one-line summary. |
+| `search_docs(query, limit)` | Ranks the handbook's **sections** for a query, with excerpts. |
+| `get_doc(slug, section)` | Returns one document, or one section of it. |
+| `list_topics()` | Names every document, with a one-line summary. |
 
-All three are annotated `read_only_hint=True`, `destructive_hint=False`, `idempotent_hint=True`, `open_world_hint=False`, and all three publish an output schema. [`server_surface.py`](codebox) connects to the server in memory and prints what a client sees:
+Six resources, two resource templates and three prompts come on top ([post 07](mcp-007)). Section 6 explains why they only come on top.
+
+<details>
+<summary>Show what a client sees of the three tools</summary>
+
+[`server_surface.py`](codebox) connects to the server in memory and prints:
 
 ```text
   search_docs  inputs=['query', 'limit']   outputSchema=yes  readOnly=True destructive=False idempotent=True openWorld=False
@@ -46,26 +67,43 @@ All three are annotated `read_only_hint=True`, `destructive_hint=False`, `idempo
   list_topics  inputs=[]                   outputSchema=yes  readOnly=True destructive=False idempotent=True openWorld=False
 ```
 
-Annotations are hints: the [Tools page](https://modelcontextprotocol.io/specification/2026-07-28/server/tools) says clients must consider them untrusted unless they come from trusted servers, so a host may still ask before every call. A host that trusts this server can skip the confirmation for a read.
+These annotations are hints. The [Tools page](https://modelcontextprotocol.io/specification/2026-07-28/server/tools) says that clients must consider them untrusted unless they come from a trusted server.
 
-On top of the tools sit six concrete resources, two resource templates, and three prompts, the primitives of [post 07](mcp-007). Those are additive, and section 6 is about why that word is doing real work.
+</details>
+
+If a host cannot use this server, **is it the server, the transport between them, or the file?** By the end you can tell the three apart.
 
 ## 2. Building it once
 
-The retrieval layer, [`index.py`](codebox), imports nothing from MCP and nothing from outside the standard library. No MCP means a bad search result can be bisected without opening a client; no dependencies means the only thing installed before this server starts is the MCP software development kit (SDK).
+The search lives in [`index.py`](codebox). Indexing and ranking are one class of 114 lines. The file imports nothing from MCP, and nothing from outside Python's standard library. That already helps the diagnosis: we can examine a bad search result without any client.
 
-The ranking is Okapi BM25 (BM for best matching, the ranking function of Robertson and Zaragoza's probabilistic relevance framework), written out by hand: indexing and ranking together are one class, `KnowledgeIndex`, of 114 source lines with its docstrings. The retrieval unit is a **section**, split on `##` headings, not a document. A section match tells a model that "Database failover" is the part of `runbooks.md` to read, and hands back an excerpt that proves it. [`heading_boost.py`](codebox) prints the size of what is being ranked:
+It ranks with **BM25**, a classic formula, described by Robertson and Zaragoza. A section scores high if it contains the words of the query often, and if those words are rare elsewhere. We rank sections and not whole files, so that a hit says which part to read. The corpus is small: 5 documents, 36 sections, 3,478 words. Words are runs of letters in any script, so a Greek or Hindi handbook works too. A language without spaces, such as Chinese, would need more.
 
-```text
-corpus: 5 documents, 36 sections, 931 distinct terms, 3,478 words
-documents: architecture, faq, onboarding, runbooks, snippets
-class KnowledgeIndex (indexing and BM25 ranking): 114 source lines
-project _HEADING_WEIGHT = 3, k1 = 1.5, b = 0.75
-```
+One more property matters. BM25 marks long texts down, so that they cannot win by their length alone.
+
+> **Predict first.** Somebody searches for "database failover". The runbooks have a thorough section with exactly that title. The architecture notes have a shorter section, "Data stores", which mentions both words only in passing. BM25 counts a title like any other text. Which section comes first?
+>
+> - **A.** "Database failover", because its title is the query.
+> - **B.** "Data stores", because it is short.
+> - **C.** Neither: both contain both words, so they get the same score.
+
+<details>
+<summary>Check your prediction</summary>
+
+**B.** It is close, 3.86 against 3.82, and it is the wrong way round. To the formula, a title is two more words in a long text. That it sums up the whole section is something we know and BM25 does not.
+
+</details>
 
 ### The heading boost, and why it exists
 
-Raw BM25 ranks the wrong thing first for the most obvious query in the handbook. BM25's `b` parameter normalizes for length, so that a long section cannot out-score a short one merely by containing more words, and the consequence is that a short passage containing the query terms scores very well. The "Data stores" section of `architecture.md` is short and mentions "managed failover" in passing. The runbook section titled "Database failover" is thorough. With the heading counted into its section's terms once, as raw BM25 over heading and body would count it, the snippet prints:
+The repair is to count the heading more than once:
+
+```python
+        for position, section in enumerate(self.sections):
+            tokens = tokenize(section.heading) * _HEADING_WEIGHT + tokenize(section.text)
+```
+
+[`heading_boost.py`](codebox) shows the effect of a weight of 3:
 
 ```text
 query: "database failover"
@@ -79,163 +117,88 @@ heading weight 3:
   3. [  2.13] faq / How do I get a database connection string?
 ```
 
-The fix is field boosting. A section's heading is the most deliberate summary that section has, so `KnowledgeIndex` counts it into the section's term frequencies `_HEADING_WEIGHT` times, three in the project:
+Why not 30? For this query the winner stays the same, with 9.12 points. But with a large weight, a section begins to match its title whatever its text says. A test in [`test_index.py`](codebox) keeps the right answer in first place.
 
-```python
-        for position, section in enumerate(self.sections):
-            tokens = tokenize(section.heading) * _HEADING_WEIGHT + tokenize(section.text)
-```
-
-Three, not thirty. On this query a weight of 30 keeps the same leader, at a score of 9.12, but the project's comment gives the reason not to go there: past a point a section matches its own title whatever its body says, which is a different wrong answer. A regression test in [`test_index.py`](codebox), `test_the_heading_boost_beats_a_short_passing_mention`, holds the line:
-
-```python
-    hits = index.search("database failover", limit=5)
-    assert hits[0].heading == "Database failover"
-    assert hits[0].slug == "runbooks"
-```
-
-This belongs in a post about interoperability because **it is invisible from the protocol layer**: every host in section 3 would have shown the wrong answer, identically and without complaint.
+This belongs in a post about hosts, because **no host could have shown the fault as a fault**. All six would have passed on the same wrong answer, politely and without an error.
 
 ### The server object
 
-[`app.py`](codebox) holds the one server instance, the logger, and the one loaded copy of the corpus. The corpus is read and indexed at import time, because it is a few tens of kilobytes and re-reading it per request would only make results depend on when a file was last saved. Its `instructions`, the middle of the `MCPServer(...)` call in that file, tell the model the order to use the tools in:
+[`app.py`](codebox) creates the server and **reads the handbook once, when the program starts**. It looks in the project's `knowledge` folder, or in the folder that the environment variable `KNOWLEDGE_DIR` names. Every answer comes from that copy in memory. The log goes to standard error, because over **stdio**, where host and server talk through standard input and output, the output belongs to the protocol.
 
-```python
-        "Three tools, and they are meant to be used in this order:\n"
-        "1. search_docs(query) ranks handbook sections against a query and "
-        "returns short excerpts. Start here for anything open-ended.\n"
-        "2. get_doc(slug, section) returns the full text of a document, or of "
-        "one section of it. Use it after search_docs to read a promising hit in "
-        "full; the slug and section come straight from the search result.\n"
-        "3. list_topics() names every document. Use it when you need to know "
-        "what the handbook covers before you can form a query.\n"
-```
-
-`instructions` is the closest thing MCP has to a README aimed at the model. Note what it does not mention: resources and prompts. A client that supports neither must still read these instructions and use this server correctly, and that constraint is the whole degradation strategy compressed into one paragraph. [`server_surface.py`](codebox) prints what a client receives:
-
-```text
-serverInfo: name='knowledge-base' title='Team Knowledge Base' version=''
-protocol:   2026-07-28
-instructions: 812 characters; names resources: False, names prompts: False
-```
-
-The empty `version` is the SDK's behavior at 2.3.0: `serverInfo` arrives in the result's `_meta` and carries the server's own version string, which is empty because the constructor above passes no `version=`.
-
-Logging goes to standard error, set up once in [`app.py`](codebox). Under stdio, standard output **is** the protocol channel. The SDK points file descriptor 1 at standard error while it serves, so a flushed `print()` inside a handler lands harmlessly in the log, but an unflushed one waits in Python's buffer and reaches the pipe at exit, and a flushed `print()` at import time, which is exactly where this package loads its corpus, reaches the pipe before serving starts. Either way the client reads a line that is not a frame. [Post 04](mcp-004) measures all three cases.
+> **Watch out.** Loading at the start is just where a stray `print()` does harm. A `print()` with `flush=True` goes into the pipe ahead of the first message, and the client reads a line that is not MCP. Without the flush, the text waits and arrives when the program ends. Once the server serves, the SDK (software development kit) sends flushed text to the log. [Post 04](mcp-004) measures the cases.
 
 ## 3. Six hosts, six files
 
-Every host stores its servers in a JavaScript Object Notation (JSON) file, and for a remote server it needs a Uniform Resource Locator (URL) for Streamable HTTP, MCP's transport over the Hypertext Transfer Protocol (HTTP). Here is the whole disagreement in one table, read from each host's own configuration documentation (the six pages are in Further reading).
+The specification describes the messages between client and server. It does not say how a host keeps its list of servers, so each host decided for itself. The two tables here are for looking things up. Read the row of your host and leave the rest.
 
-| | Top-level key | `type` field | stdio | Streamable HTTP | Variables |
-|---|---|---|---|---|---|
-| **Claude Desktop** | `mcpServers` | none | `command` + `args` | not in this file | none documented |
-| **Claude Code** | `mcpServers` | optional for stdio, **required** for remote | `command` + `args` | `"type": "http"` + `url` | `${VAR}`, `${VAR:-default}` |
-| **Cursor** | `mcpServers` | `"stdio"` marked required for stdio; none on the remote example | `command` + `args` | `url` | `${env:NAME}`, `${workspaceFolder}`, `${userHome}`, ... |
-| **VS Code** | `servers` | **required on every entry** | `"type": "stdio"` | `"type": "http"` + `url` | `${workspaceFolder}`, `${input:id}` |
-| **Gemini CLI** | `mcpServers` | **no such field** | `command` | `httpUrl` | `$VAR`, `${VAR}`, `%VAR%` on Windows |
-| **Zed** | `context_servers` | none | `command` + `args` | `url` | none documented |
+### Where the file is, and its top-level key
 
-Six rows, four disagreements. Take them one at a time.
+| Host | File for one project | File for all projects | Key |
+|---|---|---|---|
+| **Claude Desktop** | none | macOS `~/Library/Application Support/Claude/claude_desktop_config.json`; Windows `%APPDATA%\Claude\claude_desktop_config.json`; Linux `~/.config/Claude/claude_desktop_config.json` | `mcpServers` |
+| **Claude Code** | `.mcp.json` | `~/.claude.json` | `mcpServers` |
+| **Grok Build** (formerly Cursor) | `.cursor/mcp.json` | `~/.cursor/mcp.json` | `mcpServers` |
+| **VS Code** | `.mcp.json` | `~/.copilot/mcp-config.json` | `mcpServers` |
+| **VS Code**, older format | `.vscode/mcp.json` | opened by **MCP: Open User Configuration** | `servers` |
+| **Gemini CLI** | `.gemini/settings.json` | `~/.gemini/settings.json` | `mcpServers` |
+| **Zed** | `.zed/settings.json` exists, but not documented for servers | macOS and Linux `~/.config/zed/settings.json`; Windows `%APPDATA%\Zed\settings.json` | `context_servers` |
 
-### The top-level key
+`~` is your home directory, `%USERPROFILE%` on Windows. In Claude Desktop, **Settings > Developer > Edit Config** opens the file, and creates it if there is none. The older format of VS Code belongs to a part of the program that is to be removed in February 2027. Grok Build also has a terminal interface with a file of its own, `~/.grok/config.toml`, and that one reads `.cursor/mcp.json` too. Its page writes variables as `${NAME}`. In this post, Grok Build means the Agents Window.
 
-`mcpServers` for Claude Desktop, Claude Code, Cursor, and Gemini CLI. **`servers` for VS Code's `.vscode/mcp.json`. `context_servers` for Zed.**
+The files for one project are the useful ones for a team: commit the file, and everybody who clones the repository has the entry. But a local entry is a command that runs on your colleague's computer. So Claude Code asks for approval before it uses a server from `.mcp.json`, and Gemini CLI shows a local server as disconnected until you trust the folder. Read the command before you say yes.
 
-There is no protocol reason for this. The specification defines the messages between a client and a server and says nothing about how a host stores its list of servers, so each host chose its own key, and none can change it now without breaking every installation that already exists. VS Code shows how hosts cope: its documentation describes a second, "portable" format, a `.mcp.json` at the workspace root with a top-level `mcpServers` object, beside its own `servers` format in `.vscode/mcp.json`.
+> **Watch out.** A wrong key is a quiet mistake. An `mcpServers` block in `.vscode/mcp.json` is valid JSON, and the file still has no `servers`, so there is nothing to start. None of the pages we read promises a message for this. If no server from the file shows up at all, look at the key first.
 
-The failure is quiet. A `mcpServers` block pasted into `.vscode/mcp.json` leaves that file with no `servers` key, so there is no server in it to start, and no host documentation promises an error message for a key it does not recognize.
+### What goes into an entry
 
-### The `type` field: three different rules
+A local server needs `command` and `args` everywhere. The rest differs:
 
-**VS Code requires it on every entry**, stdio included: `"type": "stdio"`, or `"type": "http"` (or `"sse"`) for a remote server.
+| Host | `type` | Remote server | Variables |
+|---|---|---|---|
+| **Claude Desktop** | not in the documented examples | through Connectors, see below | none documented |
+| **Claude Code** | optional for a local server, required for a remote one | `"type": "http"` and `url` | `${NAME}`, `${NAME:-default}` |
+| **Grok Build**, Agents Window | `"stdio"`, listed as required for a local server | `url` | `${env:NAME}`, `${workspaceFolder}`, `${userHome}` and others |
+| **VS Code** | listed for all servers | `"type": "http"` and `url` | `${NAME}`, `${NAME:-default}` |
+| **VS Code**, older format | required on every entry | `"type": "http"` and `url` | `${env:NAME}`, `${input:id}`, `${workspaceFolder}` |
+| **Gemini CLI** | optional | `url` with `"type": "http"`, or the older `httpUrl` | `$NAME`, `${NAME}`, `${NAME:-default}`; in `env` on Windows also `%NAME%` |
+| **Zed** | not in the documented examples | `url` | none documented |
 
-**Claude Code makes it optional for stdio and mandatory for remote.** Its documentation says an entry with a `url` and no `type` is a configuration error, because Claude Code reads an entry with no `type` as a stdio server. It skips that server and reports:
+**Claude Code takes an entry without `type` for a local server.** So a `url` alone is an error there, although Grok Build and Zed accept it. Claude Code skips the server and says what is missing (it also accepts `"streamable-http"` for `"http"`):
 
-```
+```text
 MCP server "<name>" has a "url" but no "type"; add "type": "http" (or "sse" / "ws") to this entry
 ```
 
-Releases before v2.1.202 reported it as `command: expected string, received undefined`. Claude Code also accepts `"streamable-http"` as an alias for `"http"`, the name the specification uses.
+**In Gemini CLI, page and program disagree.** Its [MCP page](https://github.com/google-gemini/gemini-cli/blob/main/docs/tools/mcp-server.md) says that `url` means Server-Sent Events (SSE), the older transport, and that `httpUrl` means Streamable HTTP. The program, which we read in version 0.74.1, tries Streamable HTTP first for a bare `url` and SSE only if that fails. It calls `httpUrl` deprecated. Write `url` with `"type": "http"`, and nobody has to guess.
 
-**Cursor's stdio field table marks `"type": "stdio"` as required, and its remote example has no `type` at all**, only `url` and `headers`.
+> **Good to know.** Since June 2026, Gemini CLI has been meant for companies with a Code Assist licence. Google moved the free and personal plans to Antigravity CLI. The README still lists older paid API keys as supported.
 
-**Gemini CLI has no `type` field.** It infers the transport from *which key carries the address*:
+### Remote servers in Claude Desktop
 
-| Key | Transport |
-|---|---|
-| `command` | stdio |
-| `url` | Server-Sent Events (SSE), the deprecated HTTP+SSE transport of earlier revisions |
-| `httpUrl` | Streamable HTTP |
+`claude_desktop_config.json` is for servers that run on your computer. You add a remote one in the application: **Settings > Connectors**, then **Add**, then **Add custom connector**, and paste the complete address.
 
-This is the most expensive trap in the table. Put a Streamable HTTP endpoint under `url` and Gemini CLI will faithfully try to speak SSE to it. Nothing in the file looks wrong: the key that carries the meaning is the one nobody thinks about. Use `httpUrl`, as the committed file does:
+This changes the way that the messages take. Anthropic's [help page](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) says: "When you add a custom connector, Claude connects to your remote MCP server from Anthropic's cloud infrastructure, rather than from your local device." The server has to be reachable from there, over HTTPS and on port 443. `http://127.0.0.1:8000/mcp` in a connector would mean the cloud's own `127.0.0.1`, and not yours.
 
-```json
-    "knowledge-base-remote": {
-      "httpUrl": "http://127.0.0.1:8000/mcp",
-      "headers": {
-        "Authorization": "Bearer $KNOWLEDGE_BASE_TOKEN"
-      },
-      "timeout": 30000
-    }
-```
+### Variables: one idea, several meanings
 
-### Remote servers in Claude Desktop are not in the file at all
+A file that you commit must not contain a password. So most hosts let you write the name of a variable instead.
 
-**Neither guide puts a `url` entry in [`claude_desktop_config.json`](codebox).** The MCP site's guide to connecting local servers documents that file for servers Claude Desktop launches itself, with `command` and `args`. Its guide to remote servers adds them as Custom Connectors, through the interface:
+> **Predict first.** Your team's `.mcp.json` for Claude Code contains the header `"Authorization": "Bearer ${KNOWLEDGE_BASE_TOKEN}"`. A new colleague clones the repository and has never set that variable. What does the server receive?
+>
+> - **A.** Nothing, because Claude Code leaves an incomplete entry out.
+> - **B.** `Bearer ` with nothing after it.
+> - **C.** The text `Bearer ${KNOWLEDGE_BASE_TOKEN}`, as it stands in the file.
 
-1. **Settings > Connectors** (`Ctrl+Comma`, or the menu icon, then **File**, then **Settings**).
-2. **Add** at the top right, then **Add custom connector**.
-3. Paste the server's complete URL, with its `https://` scheme and its path, and complete whatever authentication the server asks for.
+<details>
+<summary>Check your prediction</summary>
 
-That guide describes remote servers as hosted on the internet, so a connector wants an address Claude can reach, which a loopback `http://127.0.0.1:8000/mcp` is not. [`claude_desktop_config.json`](codebox) in this project therefore has one stdio entry and nothing else, which is the honest shape of that file.
+**C.** The [documentation](https://code.claude.com/docs/en/mcp) says that Claude Code "uses the unexpanded `${VAR}` text as-is". It also shows a warning in `claude mcp list`, which only helps if somebody looks there. B happens too, for certain names: Claude Code reads credentials such as `ANTHROPIC_API_KEY` as empty, so that a project's file cannot send them away.
 
-### Variables: five syntaxes for one idea
+</details>
 
-| Host | Syntax | Notes |
-|---|---|---|
-| Claude Desktop | none documented | Absolute paths. For an `ENOENT` on Windows whose log names `${APPDATA}` in a path, the local-server guide's troubleshooting adds the expanded `%APPDATA%` to the entry's `env`. |
-| Claude Code | `${VAR}`, `${VAR:-default}` | Expands in `command`, `args`, `env`, `url`, and `headers`. |
-| Cursor | `${env:NAME}` | Plus `${userHome}`, `${workspaceFolder}`, `${workspaceFolderBasename}`, `${pathSeparator}`, `${/}`, in the same five fields. |
-| VS Code | `${input:id}` | Plus predefined variables such as `${workspaceFolder}`. Declare secrets under `inputs`. |
-| Gemini CLI | `$VAR` or `${VAR}` | Documented for the `env` block only. `%VAR%` also works on Windows. An undefined variable resolves to the empty string. |
-| Zed | none documented | Write the value out. |
+The other hosts answer the same question differently. In the `env` block of Gemini CLI, a variable that is not set becomes an empty string. The older format of VS Code has `${input:id}`, which does not read a variable at all: it asks the user, and stores the answer. So a line that you copy from one file to another can be valid in both and mean something else.
 
-The disagreement is not just spelling. Claude Code's `${VAR}` reads a **process** environment variable. VS Code's `${input:id}` asks the **user**, through an input the file declares. Cursor's `${env:NAME}` reads the environment behind an `env:` namespace. A string copied between two of these files can parse cleanly in both and mean something different in each. Every file can also pass the server its own environment through an `env` object, which is where a credential for a stdio server belongs.
-
-Gemini CLI's rule deserves its own line: **in the `env` block, an undefined variable resolves to the empty string.** Not an error, not the literal text: a missing credential reaches the server as an empty value. The page documents expansion nowhere else, so the `$KNOWLEDGE_BASE_TOKEN` in the committed remote entry's `headers` relies on behavior the page does not describe.
-
-[`config_files.py`](codebox) reads the six committed files with a plain `json.load` and prints what each one actually uses. The Gemini CLI rows:
-
-```text
-Gemini CLI (gemini-settings.json): top-level key 'mcpServers'
-  knowledge-base         type=(none)  transport key=command  variables=none
-                         command: uv --directory <path> run python -m knowledge_base: True
-  knowledge-base-remote  type=(none)  transport key=httpUrl  variables=['$KNOWLEDGE_BASE_TOKEN']
-```
-
-### Where the files go
-
-| Host | Scope | Location |
-|---|---|---|
-| **Claude Desktop** | global | macOS `~/Library/Application Support/Claude/claude_desktop_config.json`; Windows `%APPDATA%\Claude\claude_desktop_config.json`; or **Settings > Developer > Edit Config** |
-| **Claude Code** | project | `.mcp.json` in the project root |
-| **Claude Code** | user | `~/.claude.json` |
-| **Cursor** | project | `.cursor/mcp.json` in the project root |
-| **Cursor** | global | `~/.cursor/mcp.json` |
-| **VS Code** | workspace | `.vscode/mcp.json` (or the portable `.mcp.json`) |
-| **VS Code** | user profile | the command palette's **MCP: Open User Configuration** |
-| **Gemini CLI** | project | `.gemini/settings.json` |
-| **Gemini CLI** | user | `~/.gemini/settings.json` |
-| **Zed** | user settings | the command palette's **zed: open settings file** |
-
-A `~` is the home directory on every operating system: `$HOME` on macOS and Linux, `%USERPROFILE%` on Windows. Three rows need a note.
-
-- **Claude Desktop is documented for macOS and Windows**, with those two paths and no Linux one, and this post does not guess at one. **Settings > Developer > Edit Config** opens the file, creating it if it does not exist.
-- **VS Code documents the user configuration by command, not by path**, because the file lives in the user's profile.
-- **Zed's page gives the command and the `context_servers` key**, but no path.
-
-Project-scoped files are the useful ones for a team. Commit `.mcp.json`, `.cursor/mcp.json`, or `.vscode/mcp.json` and everybody who clones the repository gets the server.
+> **Tip.** If a server answers `401 Unauthorized` for one colleague only, do not begin with the token. Ask whether the variable is set for the program that starts the host. An application that is opened from the desktop need not have read the same settings as your terminal.
 
 ### The one command they all run
 
@@ -246,28 +209,58 @@ Project-scoped files are the useful ones for a team. Commit `.mcp.json`, `.curso
 }
 ```
 
-`uv --directory <path> run` is what makes this survive a host that launches the server from an arbitrary working directory: `uv` resolves the project and its virtual environment from the path given, not from the current directory. [`config_files.py`](codebox) checks that every stdio entry in `clients/` is that command with a different wrapper around it, and all six are.
+`--directory` tells `uv` where the project is, because the host starts the server from a folder that you do not choose. The MCP documentation says that this folder "may be undefined (like `/` on macOS)". So every path in the entry is absolute ([post 05](mcp-005)). A local server also inherits "only a limited subset" of the environment. What it needs goes into the entry's `env` object.
 
-Every hard-coded path in those files is a placeholder like `/absolute/path/to/23-knowledge-base`, to be replaced with a real absolute path. The Cursor and VS Code files use `${workspaceFolder}` instead, which the host expands, and the Claude Code file uses `${KNOWLEDGE_BASE_DIR:-...}` with the placeholder as its default. Relative paths fail because a host's working directory is rarely the one the author assumed, and the Claude Desktop guide's troubleshooting asks for absolute paths.
+Six complete files belong to the project, one for each host. None contains a comment, so each parses as plain JSON. The one for VS Code has a line of its own, `"tools": ["*"]`, as in the examples of its documentation. If you still have entries in the older format: when VS Code passes them on to a Copilot session, it rejects those with `${input:...}`.
 
-### One deliberate omission
+<details>
+<summary>Show what two of the six files contain</summary>
 
-None of the six committed files contains a `//` comment, so each parses with a plain `json.load`, as the snippet's first line confirms, and an entry pastes from one into another without surprise. The locations are in the table above instead.
+[`config_files.py`](codebox) reads all six and checks the shared command. For VS Code and Gemini CLI it prints:
+
+```text
+VS Code (vscode.mcp.json): top-level key 'mcpServers'
+  knowledge-base         type=stdio   transport key=command  variables=['${KNOWLEDGE_BASE_DIR:-/absolute/path/to/23-knowledge-base}']
+                         command: uv --directory <path> run python -m knowledge_base: True
+  knowledge-base-remote  type=http    transport key=url      variables=['${KNOWLEDGE_BASE_TOKEN}']
+
+Gemini CLI (gemini-settings.json): top-level key 'mcpServers'
+  knowledge-base         type=(none)  transport key=command  variables=none
+                         command: uv --directory <path> run python -m knowledge_base: True
+  knowledge-base-remote  type=http    transport key=url      variables=['$KNOWLEDGE_BASE_TOKEN']
+```
+
+</details>
 
 ## 4. Local against remote, from one process
 
-The same code serves both transports. [Post 04](mcp-004) explained the choice; here is what it costs, which is one command-line flag:
+So far each host starts the server itself. The same code can also run once and wait for all of them:
 
 ```bash lesson
-uv run python -m knowledge_base           # stdio, what a desktop host spawns
+uv run python -m knowledge_base           # stdio, started by the host
 uv run python -m knowledge_base --http    # Streamable HTTP on 127.0.0.1:8000/mcp
 ```
 
-![Two columns comparing the same server run two ways. On the left, stdio: Claude Desktop, Cursor and Zed each spawn their own process with its own index, configured by an absolute path with no network. On the right, Streamable HTTP: Claude Code, VS Code and Gemini CLI share one process and one index at POST http://127.0.0.1:8000/mcp, with the measured 200 for /mcp and 307 for /mcp/. A band at the bottom holds the identical source files.](diagrams/03-local-vs-remote.svg)
+[Post 04](mcp-004) compared the two transports. Here is a consequence that you meet in daily work.
 
-*The same code, the same tools, the same schemas. Only who owns the process changes.*
+> **Predict first.** Claude Desktop, Grok Build and Zed use the handbook over stdio. Claude Code and Gemini CLI use it over HTTP, from one running server. You correct a wrong command in `runbooks.md`. How many server processes have to start again before all five hosts give the right answer?
+>
+> - **A.** Four.
+> - **B.** One, the server that runs over HTTP.
+> - **C.** None, because all of them read the same file.
 
-Under stdio each host spawns its own copy: six hosts, six processes, six copies of the index. Over Streamable HTTP one process serves them all, the only shape that makes sense once the corpus is large or lives behind credentials. [`both_transports.py`](codebox) runs the project's own Python client against both and compares the output byte for byte:
+<details>
+<summary>Check your prediction</summary>
+
+**A.** Three hosts have started three processes, and the two others share a fourth. Each process read the handbook when it started (Section 2). C is right about the file and wrong about the moment: no process opens it a second time.
+
+</details>
+
+![Two columns compare the same server run two ways. On the left, over stdio, Claude Desktop, Grok Build and Zed each start a process with an index of its own. On the right, over Streamable HTTP, Claude Code, VS Code and Gemini CLI share one process and one index at http://127.0.0.1:8000/mcp, where /mcp answers 200 and /mcp/ answers 307. A band at the bottom holds the source files, which are the same for both.](diagrams/03-local-vs-remote.svg)
+
+*The same code on both sides. The difference is who starts the process, and how many there are.*
+
+One process is easier to keep up to date, and it is the natural shape once the handbook is large or needs a password. Is it really the same server, though? [`both_transports.py`](codebox) sends the same series of requests over both transports and compares the transcripts:
 
 ```text
 == over Streamable HTTP (python -m knowledge_base --http --port <a free port>) ==
@@ -276,35 +269,25 @@ server log: indexed 5 document(s), 36 section(s), 931 distinct term(s)
 server log: serving Streamable HTTP on http://127.0.0.1:<port>/mcp
 ```
 
-That is this post's central result in its smallest form: the same requests over two transports get the same answers.
+This is the central result of the post: our client got the same answers, character for character. It speaks revision 2026-07-28. A host may still speak an older one ([post 03](mcp-003)). The server answers those too: we opened it with `initialize` for 2025-11-25 and for 2025-06-18, and got the same three tools.
 
-### The trailing slash, measured
+### Two addresses that go wrong
 
-**The path is `/mcp`, with no trailing slash.** The [Streamable HTTP page](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http) requires a server to provide a single HTTP endpoint path, the MCP endpoint, and leaves the path to the server; `/mcp` is `streamable_http_path`'s default in the SDK, and it is the only path served. [`http_paths.py`](codebox) builds the same Starlette application that `--http` serves and sends it a hand-composed `tools/list` in process, with no socket:
+**`/mcp/` is not `/mcp`.** The server answers the slash with a redirect, `307`. On our local address the SDK's client follows it, and its two messages cost four requests. A client that follows no redirects gets no result. Behind an HTTPS proxy that does not pass the scheme on, the redirect points to plain `http://`, and the SDK's client refuses it ([post 21](mcp-021)).
+
+**A public name needs permission.** On `127.0.0.1`, the SDK accepts only local names in the `Host` header. Behind a proxy that forwards `kb.example.com`, every request ends in `421 Invalid Host header`. You name the allowed hosts in `TransportSecuritySettings`, in the code, because our `--http` has no option for it. Your list replaces the default, so `127.0.0.1:8000` has to be on it as well if local clients remain.
+
+> **Watch out.** Binding to `0.0.0.0` makes the `421` go away too, because it switches the checks of `Host` and `Origin` off, and opens the port to your network. This server only reads, but it shows its text to everybody who can reach it, and [post 19](mcp-019) explains why that matters. [Post 21](mcp-021) measures both cases and shows the settings.
+
+<details>
+<summary>Show the script's output</summary>
+
+[`http_paths.py`](codebox) speaks to the server's web application in one process, without a network:
 
 ```text
 bound to 127.0.0.1 (the default):
   POST /mcp                          -> 200  tools: ['search_docs', 'get_doc', 'list_topics']
   POST /mcp/                         -> 307  Location: http://127.0.0.1:8000/mcp
-```
-
-Not a 404. Starlette answers the trailing-slash form with a `307 Temporary Redirect` to the absolute URL of `/mcp`, and a client that does not follow redirects stops there with no result. The SDK's client follows a redirect only when it stays within the endpoint's origin and keeps the method, which this one does, so it connects, but the snippet also counts what it sent:
-
-```text
-SDK Client at /mcp  tools=['search_docs', 'get_doc', 'list_topics']
-  2 requests: POST /mcp, POST /mcp
-SDK Client at /mcp/ tools=['search_docs', 'get_doc', 'list_topics']
-  4 requests: POST /mcp/, POST /mcp, POST /mcp/, POST /mcp
-```
-
-Two messages, `server/discover` and `tools/list`, cost four requests at the wrong path: **every message pays a wasted round trip**, and every proxy in front of the server is one more place for that redirect to go wrong. Write `/mcp`.
-
-### Two more things before leaving loopback
-
-The SDK checks the `Host` and `Origin` headers of every request, its protection against Domain Name System (DNS) rebinding, when the server binds a loopback address (`127.0.0.1`, `localhost`, or `::1`), which is the knowledge base's default. A reverse proxy that forwards the public hostname to a server bound to loopback therefore gets `421` on every request, until `transport_security=TransportSecuritySettings(...)` names that host. The same snippet:
-
-```text
-bound to 127.0.0.1 (the default):
   POST /mcp, Host: kb.example.com    -> 421  Invalid Host header
   POST /mcp, Origin: evil.example    -> 403  Invalid Origin header
 
@@ -315,19 +298,18 @@ bound to 0.0.0.0, no transport_security:
 bound to 127.0.0.1, transport_security allows kb.example.com:
   POST /mcp, Host: kb.example.com    -> 200  tools: ['search_docs', 'get_doc', 'list_topics']
   POST /mcp, Host: 127.0.0.1:8000    -> 421  Invalid Host header
+
+SDK Client at /mcp  tools=['search_docs', 'get_doc', 'list_topics']
+  2 requests: POST /mcp, POST /mcp
+SDK Client at /mcp/ tools=['search_docs', 'get_doc', 'list_topics']
+  4 requests: POST /mcp/, POST /mcp, POST /mcp/, POST /mcp
 ```
 
-Two consequences follow. First, `--host 0.0.0.0` makes the server reachable from the whole network **and** switches both checks off, so a request with a foreign `Origin` is served; the Streamable HTTP page says servers must validate `Origin` on all incoming connections and, running locally, should bind only to `127.0.0.1`. This server is read-only, but "read-only" and "safe to publish" are different claims, and [post 19](mcp-019) is about the gap between them. Second, an explicit `allowed_hosts` list replaces the loopback defaults rather than adding to them, so a configuration that names the public hostname must name `127.0.0.1:8000` as well if anything still connects locally.
+</details>
 
 ## 5. The seventh client, which has no configuration file
 
-[`programmatic_client.py`](codebox) is the client to reach for in continuous integration, in a chat bot, or in a batch job. It is also the fastest way to find out whether a server works at all, before debugging a desktop application.
-
-Three things in it correct a widely copied older version.
-
-**One `Client`, not a `ClientSession` plus a manual `initialize()`.** In SDK 2.x, `mcp.Client` is the whole client: transport, request correlation, and the multi round-trip retry loop. There is no `initialize` to call, because revision 2026-07-28 removed it, as [post 03](mcp-003) shows on the wire.
-
-**`streamable_http_client(url)` is a transport, not a set of streams to unpack.** The version 1 helper was `streamablehttp_client()`, and it yielded a third value, a `get_session_id` callback, beside the two streams, and the third value was easy to drop when unpacking. The replacement yields a `TransportStreams` 2-tuple, and the right thing to do with it is not to unpack it at all. The project's `http_transport(url)` returns `streamable_http_client(url)` unchanged, and `main()` in the same file hands either transport straight to `Client`:
+Now for the socket that you know to work. [`programmatic_client.py`](codebox) is a small client of our own. It is good for a nightly job or a chat bot, and it is the quickest way to learn whether a server works at all. Its core is short:
 
 ```python
     transport = http_transport(args.url) if args.http else stdio_transport()
@@ -338,29 +320,26 @@ Three things in it correct a widely copied older version.
         await probe(client)
 ```
 
-**The endpoint is `/mcp`.** Same rule as section 4, from the other side of the wire.
+`Client` does the rest. There is no `initialize` to call, because revision 2026-07-28 removed that handshake ([post 03](mcp-003)).
 
-The body of the script is capability probing, which is what a careful host does. It lists the tools, calls them, and only then **tries** resources and prompts, carrying on without them:
+<details>
+<summary>If you have an older script</summary>
+
+Version 1 of the SDK had a helper named `streamablehttp_client()`. It returned two streams and a third thing, a function `get_session_id`, which was easy to forget. The new `streamable_http_client(url)` returns only the two streams. You need not unpack them: hand the whole object to `Client`, as above.
+
+</details>
+
+The function `probe` behaves like a careful host. It lists the tools and calls them. Then it *tries* the resources and the prompts, and goes on without them if the server has none:
 
 ```python
-    # ---- resources: additive. Absence is not an error. --------------------
     try:
         resources = (await client.list_resources()).resources
     except MCPError as error:
-        # An MCPServer with no resources answers an empty list; a server that
-        # does not implement the method, or did not advertise the capability,
-        # answers -32601 (Method not found), and a well-behaved client keeps
-        # going. Everything above still worked.
-        print(f"resources: unavailable ({error.message})")
-    else:
-        print(f"resources ({len(resources)}):")
-        for resource in resources:
-            print(f"  {resource.uri}")
 ```
 
-An `MCPServer` that registers no resources answers `resources/list` with an empty list: [`server_surface.py`](codebox) builds a one-tool server and prints `resources/list -> []`. The `except` branch is for the other case, which the Base protocol page maps to `-32601` (Method not found), with HTTP status `404` on Streamable HTTP.
+What counts as "none"? A server built with `MCPServer` answers with an empty list. A server that does not know the method answers with the error `-32601` (Method not found), which [Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http) sends with status `404`. Neither means that something is broken.
 
-Over stdio the script spawns the server exactly as a desktop host would. Its first line, as [`both_transports.py`](codebox) prints it, is `connected to: knowledge-base ` with a trailing space, the empty version string of section 2. Then comes the question the handbook should answer:
+And here is the question that the handbook should answer:
 
 ```text
 search_docs("what do I do when the reconciler falls behind") -> 5 match(es)
@@ -373,25 +352,81 @@ search_docs("what do I do when the reconciler falls behind") -> 5 match(es)
 get_doc('faq', 'why-does-the-reconciler-run-behind') -> 50 words
 ```
 
+> **Good to know.** The first line of the transcript is `connected to: knowledge-base 0.1.0`. A server has to be told its version: without `version=`, `mcp==2.3.0` sends an empty string. Ours stands in one small file, [`_version.py`](codebox), which the package reads too. So when two colleagues get different answers, you can ask which version each one runs.
+
 ## 6. Graceful degradation, asserted rather than claimed
 
-"Works with every client" is a marketing sentence. The engineering sentence underneath it is testable:
+The server offers the same things to every host. What a host *does* with them differs.
 
-> A client that supports only tools must lose presentation, not capability.
+> **Find the mistake.** A server can send `instructions`, a text that explains to the model how to use it. A colleague adds a helpful line to ours: "Start with the resource `knowledge://index` to see what the handbook covers. Then call `get_doc`." In their own host it works well. What can go wrong in another one?
 
-Hosts differ in which primitives they read. Zed's documentation, for one, says it "currently supports MCP's Tools and Prompts features", which leaves resources out. There is no central table of core-primitive support to consult: the Extension Support Matrix on the MCP site, kept up by community pull requests, is the one cross-host table, and it tracks extensions (on 2026-10-09: MCP Apps, two authorization extensions, and Skills over MCP), not tools, resources, or prompts. So the server is built in three layers, most-supported first.
+<details>
+<summary>Show the mistake</summary>
 
-![Three stacked layers. The bottom layer, tools.py, is drawn solid, labeled universal and load-bearing, and holds search_docs, get_doc and list_topics. Above it, resources.py, labeled common, and prompts.py, labeled patchy, are drawn dashed and marked additive. Arrows from both upper layers end inside the tools box, and a side panel names the two tests that assert the mapping.](diagrams/02-capability-matrix.svg)
+**In some hosts the first step does not exist.** Zed, for one, "currently supports MCP's Tools and Prompts features", and resources are not among them. There the model is told to begin with something that it cannot reach. It may skip the step, give up, or guess. Nobody gets an error. Instructions have to work for the host that can do least, so they should name tools only.
 
-*Capability goes in the bottom layer. The upper two make it easier to reach, and nothing else.*
+</details>
 
-| Layer | Assumed support | What a client without it loses |
+Every host here uses tools. For the other two building blocks of [post 07](mcp-007), this is what the six manuals say:
+
+| Host | Resources | Prompts |
 |---|---|---|
-| `tools.py` | universal | everything: there is no server without it |
-| `resources.py` | common | a menu of attachable documents |
-| `prompts.py` | patchy | three slash-command shortcuts |
+| **Claude Desktop** | yes, in a menu (described for connectors) | yes, in the same menu |
+| **Claude Code** | yes, with `@` | yes, as commands |
+| **Grok Build** | yes | yes |
+| **VS Code** | only for MCP Apps ([post 24](mcp-024)) | not in Copilot sessions |
+| **Gemini CLI** | yes, with `@` | yes, as commands |
+| **Zed** | not among its supported features | yes |
 
-Every resource maps to a tool call that reaches the same text. [`server_surface.py`](codebox) checks each one:
+The MCP site has one table for many clients, the [Extension Support Matrix](https://modelcontextprotocol.io/extensions/client-matrix). It covers extensions only: MCP Apps, two for authorisation, Skills, Tasks and Events.
+
+Our server's real instructions name tools only. Their middle part reads:
+
+```python
+        "Three tools, and they are meant to be used in this order:\n"
+        "1. search_docs(query) ranks handbook sections against a query and "
+        "returns short excerpts. Start here for anything open-ended.\n"
+        "2. get_doc(slug, section) returns the full text of a document, or of "
+        "one section of it. Use it after search_docs to read a promising hit in "
+        "full; the slug and section come straight from the search result.\n"
+        "3. list_topics() names every document. Use it when you need to know "
+        "what the handbook covers before you can form a query.\n"
+```
+
+Behind this stands the rule for the whole server. A client that supports only tools may lose **presentation**, the comfortable ways to reach something. It must not lose **capability**, the thing itself. In one line: **put the capability into a tool, and let richer clients present it more nicely.**
+
+![Three stacked layers. The bottom layer, tools.py, is solid and labelled every host has these. It holds search_docs, get_doc and list_topics. Above it stand resources.py, offered by 4 of our 6 hosts, and prompts.py, offered by 5 of our 6 hosts, both dashed and marked additive. Arrows from both upper layers end in the tools layer. A panel on the right describes the two tests that check the promise.](diagrams/02-capability-matrix.svg)
+
+*The counts come from the table above. The dashed layers make things easier to reach, and add nothing that the tools do not have.*
+
+| Resource | The tool that covers it |
+|---|---|
+| `knowledge://index` | `list_topics()`: the same documents and headings, as data. The short names of the sections come from `search_docs` |
+| `knowledge://doc/{slug}` | `get_doc(slug)`: identical text |
+| `knowledge://section/{slug}/{anchor}` | `get_doc(slug, section)`: the same body, without the heading line, which comes in a separate field |
+
+The three prompts are shortcuts. Each starts a search and tells the model which tool to call next, and the model could have done the same.
+
+If you build it the other way round, the server does less in some hosts, and nobody can say why. The host never promised to read resources, and the server correctly published one.
+
+### The two tests that make this a claim instead of a hope
+
+A table in a comment grows old. A test complains. In [`test_server.py`](codebox), `test_every_resource_is_reachable_through_a_tool` reads each resource that `resources/list` returns, and compares:
+
+```python
+            slug = uri.rsplit("/", 1)[-1]
+            via_tool = (
+                await c.call_tool("get_doc", {"slug": slug})
+            ).structured_content["text"]
+            assert via_tool == via_resource, f"{uri} is not reachable through get_doc"
+```
+
+The text has to be identical, and not just similar. (Why these tests open their client inside the test itself is a story of [post 12](mcp-012).) Only the index is compared by content, because `list_topics()` returns data. The second test, `test_a_tools_only_client_can_still_answer_a_real_question`, asks what to do after leaking a secret, and uses nothing but `tools/list` and `tools/call`.
+
+> **Watch out.** The first test sees only what `resources/list` returns, and templates are not in it. We added a template with no tool behind it, and the test still passed. For the section template, [`server_surface.py`](codebox) makes the comparison instead. If you add a template, write its check by hand.
+
+<details>
+<summary>Show the comparison for every resource</summary>
 
 ```text
 every resource against the tool that covers it:
@@ -405,127 +440,135 @@ every resource against the tool that covers it:
     get_doc text identical: False; resource = '# ' + heading + blank line + get_doc text + newline: True
 ```
 
-| Resource | Tool call that covers it |
-|---|---|
-| `knowledge://index` | `list_topics()`, the same facts as data rather than Markdown |
-| `knowledge://doc/{slug}` | `get_doc(slug)`, identical text |
-| `knowledge://section/{slug}/{anchor}` | `get_doc(slug, section)`, the same body; the resource adds a `# heading` line, which `get_doc` returns in its `section` field |
-
-And every prompt is a shortcut for a sequence of tool calls the model could have made itself, which is why each prompt body ends by naming the tools it expects to be used next.
-
-### The two tests that make this a claim instead of a hope
-
-A table in a docstring rots. A test does not. `test_every_resource_is_reachable_through_a_tool` in [`test_server.py`](codebox) opens an in-memory client, reads every resource `resources/list` returns into `via_resource`, and ends:
-
-```python
-            slug = uri.rsplit("/", 1)[-1]
-            via_tool = (
-                await c.call_tool("get_doc", {"slug": slug})
-            ).structured_content["text"]
-            assert via_tool == via_resource, f"{uri} is not reachable through get_doc"
-```
-
-For every document URI it asserts that a tool call returns **identical** text. Not equivalent text, not text containing the same facts. The index is the one exception, checked on content in an earlier branch because `list_topics()` returns data. Add a concrete resource without a tool path to it and the suite fails, with the URI in the message. The test walks only what `resources/list` returns, so the section template is outside it; the snippet's last line is the check that covers that row of the table.
-
-The second test, `test_a_tools_only_client_can_still_answer_a_real_question`, answers a real handbook question (what to do after leaking a secret) using nothing but `tools/list` and `tools/call`, which is what the server looks like to the least capable host.
-
-Every test in that file opens its client with `async with` inside the test body, never from a yield fixture; section 4 of [post 12](mcp-012) shows why.
-
-### The rule, stated once
-
-**Put the capability in a tool, then let richer clients present it more nicely.**
-
-Doing it the other way round produces a server that quietly does less on a host without resources than on a host with them, and nobody can say why. The failure is silent because neither side is broken: the host correctly does not implement a primitive it never claimed, and the server correctly published one.
+</details>
 
 ## 7. Verifying on each client
 
-Each step rules out a class of problem before the next can be confused by it.
+"It will not connect." Five steps lead from this sentence to a cause. Each one rules something out before the next begins.
 
-**1. Run the tests.** `uv run --extra dev pytest` inside the project. If the 51 tests pass, the server is fine and everything after this is configuration.
+1. **Run the tests.** `uv run --extra dev pytest` in the project. If all 62 pass, the server does what the tests ask of it.
+2. **Run our client over stdio.** `uv run python clients/programmatic_client.py`. If it prints its transcript, the server starts and talks.
+3. **Run it over HTTP.** Start the server with `--http`, and in a second terminal run the client with `--http`. The transcript should be the same. If only this step fails, look at the transport: address, port, `Host`.
+4. **Only now, edit one host's file.** Then quit the host completely and start it again.
+5. **Ask a question whose answer you know.** For the reconciler, the `faq` entry should come first and the `runbooks` section second. This finds the server that connects well and has nothing to say.
 
-**2. Run the programmatic client over stdio.** `uv run python clients/programmatic_client.py` spawns the server as a desktop host would and prints what it found. If this works and a host does not, the difference is the host's environment, not the server.
+> **Watch out.** Step 2 does not test your entry. Our client starts the server with its own Python and in the right folder. The host uses the words in the file: `uv`, the path, `env`. So if step 2 works and step 4 does not, one of those words is the first suspect.
 
-**3. Run it over HTTP.** Start `uv run python -m knowledge_base --http` in one terminal and `uv run python clients/programmatic_client.py --http` in another. This separates transport problems from configuration problems; section 4's comparison says the two transcripts should be identical.
+Then read what the host wrote down.
 
-**4. Then, and only then, edit a host's configuration file.** One host at a time, and restart the host completely afterward: the Claude Desktop guide, for one, says to quit the application completely and restart it to load a new configuration.
+| Host | Where to look |
+|---|---|
+| **Claude Desktop** | `mcp.log` and `mcp-server-NAME.log`, in `~/Library/Logs/Claude` on macOS. On Windows, Anthropic's help page names `%LOCALAPPDATA%\Claude\logs`, and the MCP documentation `%APPDATA%\Claude\logs`. On Linux, `~/.config/Claude/logs` |
+| **Claude Code** | `claude mcp get <name>`, or `/mcp` in a session |
+| **Grok Build** | the Output panel, entry **MCP Logs** |
+| **VS Code** | **MCP: List Servers**, then **Show Output** |
+| **Gemini CLI** | `/mcp`, or start it with `--debug` |
+| **Zed** | the coloured dot in **Settings > AI > MCP Servers**, with a message when you point at it |
 
-**5. Ask a question with a known answer.** "What do I do when the reconciler falls behind?" should come back with the `faq` entry on why the reconciler runs behind first and the `runbooks` section on the reconciliation backlog second, as section 5's transcript shows. A host that connects and finds nothing may have pointed `KNOWLEDGE_DIR` at a directory with no Markdown in it, which the server reports in its log (section 10).
+### Look up the symptom
+
+| What you see | Likely cause, and what to do |
+|---|---|
+| None of the file's servers appears | Wrong top-level key, or the host has not read the file yet. Compare with Section 3, then quit and restart. |
+| The same, or a parse error that names the file | Not valid JSON: a comment, a comma too many, a single backslash ([post 05](mcp-005)). |
+| The server is "pending" or "disconnected" | The project is not approved in Claude Code, or the folder is not trusted in Gemini CLI. |
+| One entry is skipped or refused, and `type` is missing | Claude Code needs `"type": "http"` for a remote server. Grok Build and the older format of VS Code list `"type": "stdio"` as required for a local one. |
+| It works in the terminal and not from the host | A relative path, or `uv` is not on the host's `PATH`. Write absolute paths, also for the command. |
+| Claude Desktop logs `ENOENT` on Windows, with `${APPDATA}` in a path | Add `APPDATA` with its full value to the entry's `env`, as the MCP guide advises. |
+| `401`, or an empty credential | The variable is not set, or it is written in another host's syntax. |
+| A connector cannot reach a server that you can reach | The connector comes from Anthropic's cloud (Section 3). |
+| Connection refused | Nothing listens at this address. Start the server with `--http` and compare the port. |
+| `307`, a refused redirect, or every call arrives twice | The address ends in `/mcp/`. Remove the slash. |
+| `421 Invalid Host header` | A public name reaches a server on loopback. Allow the name in the code (Section 4). |
+| The host cannot read a message, or drops the server | Something other than MCP was written to standard output. Send logs to standard error. |
+| Every search finds nothing | The handbook was not found. The log says `no documents found`. Give `KNOWLEDGE_DIR` an absolute path. |
+| Resources or prompts are missing | Expected in some hosts (Section 6). Nothing is lost. |
 
 ## 8. When this shape is the wrong one
 
-**When only one host will ever use it.** A server written for one host can use that host's specific features without apology.
-
-**When the capability genuinely requires a primitive some hosts lack.** A server whose entire point is an interactive interface cannot degrade to tools, and should not pretend to. [Post 24](mcp-024) is about that case, and about the extension that addresses it.
-
-**When the corpus is large.** An in-memory BM25 index suits five documents. Over fifty thousand the interesting problems move to the retrieval layer, where MCP has no opinion at all.
-
-**When the data is per-user.** This server serves the same corpus to everyone, which is why it needs no authorization; the `Authorization` headers in the committed remote entries show where a token goes, and the server checks none. The moment the answer depends on who is asking, [post 20](mcp-020) comes first.
+- **Only one host will ever use the server.** Then use everything that this host can do.
+- **The interface is the point.** A map to click on loses much when it becomes text. [Post 24](mcp-024) shows a tool that brings its own page, and still answers in words.
+- **There is far more text.** Our index in memory suits five documents. With fifty thousand, the hard part is the search, and MCP has no opinion about it.
+- **The answer depends on who asks.** This server shows the same text to everybody and checks no token. The `Authorization` headers in our files only show where one would go. With personal data, [post 20](mcp-020) comes first.
 
 ## 9. Make it run: the project, the clients, and the scripts behind this post
 
-The project is the post's code, in the [code panel](codebox), and its 51 tests need no network and no host. Its [`programmatic_client.py`](codebox) is the seventh client, over stdio, or with `--http` against the server started with the same flag.
+The project is in the [code panel](codebox). It needs only `mcp[cli]==2.3.0`, and `pytest` for its 62 tests, 33 in [`test_index.py`](codebox) and 29 in [`test_server.py`](codebox). The five scripts behind the printed results are linked where the post uses them. Press Run on any of them: each takes a few seconds, needs no host and no internet, and stops what it started.
 
-```text
-tests\test_index.py .......................                              [ 45%]
-tests\test_server.py ............................                        [100%]
-============================= 51 passed in 2.32s ==============================
-```
+We ran no host for this post. What it says about hosts comes from their documentation, and for Gemini CLI also from its source. The last step is therefore yours: connect the server to two of the six, ask both the question about the reconciler, and compare.
 
-The count is the result; the seconds vary by machine. The project pins `mcp[cli]==2.3.0` exactly and depends on nothing else; the `dev` extra adds only the test tools.
+## Case file: the sixth colleague
 
-Five scripts under `snippets/` produce every transcript quoted in this post. Each runs with no arguments in a few seconds, in an environment that pins the same SDK, and imports the package from the project's `src/` (and, for [`both_transports.py`](codebox), the client from `clients/`). None needs a host or the network, and each stops whatever it started before it exits.
+This veterinary practice is invented, and the rules that it runs into are the ones above.
 
-- [`heading_boost.py`](codebox): section 2: corpus size and the three rankings.
-- [`server_surface.py`](codebox): sections 1, 2, 5 and 6: tools, identity, the mapping, errors.
-- [`config_files.py`](codebox): section 3: what the six committed files contain.
-- [`http_paths.py`](codebox): section 4: the trailing slash, Host and Origin, in process.
-- [`both_transports.py`](codebox): sections 4, 5, 7 and 10: the client over stdio and HTTP.
+Six people work in the practice, and each has a favourite application. Their handbook server holds opening hours, emergency numbers and the steps for a night call. It runs over HTTPS on a small computer in the back room, at `https://handbook.vets.example/mcp`. That name leads to an address inside the practice's own network. The server checks no token. Claude Code, Grok Build, VS Code, Gemini CLI and Zed all reach it. Noa uses Claude Desktop, has pasted the same address into a custom connector, and gets no connection. You are asked to help.
 
-[`both_transports.py`](codebox) is the only one that opens a port: it starts `python -m knowledge_base --http` on a free loopback port, runs the probe against it, and stops it. [`http_paths.py`](codebox) speaks to the application over an ASGI (Asynchronous Server Gateway Interface) transport and binds nothing.
+> **Case question 1.** You run the Python client from Section 5 on Noa's laptop, with that same address. It prints the whole transcript. What do you conclude?
+>
+> - **A.** The server treats Noa's laptop differently from the other five.
+> - **B.** Claude Desktop needs another top-level key for this entry.
+> - **C.** The connector and the Python client do not set out from the same place.
 
-Nothing here can run a desktop host, so the lab's last step is the reader's: connect the server from at least two of the six hosts with the committed files, ask the section 7 question in each, and compare the answers with the transcript above.
+<details>
+<summary>Check your answer</summary>
 
-## 10. What can go wrong?
+**C.** The client starts from the laptop, inside the network. The connector starts from Anthropic's cloud, where the address in the back room leads nowhere. The transcript clears A, because the laptop was served. B belongs to a file, and a connector has none.
 
-The failures readers actually hit, in the order the steps of section 7 would expose them. Each symptom is either printed by a script of this post or quoted from the host's documentation.
+</details>
 
-| Symptom | Cause and fix |
-|---|---|
-| A server marked failed, with no error text | Read the host's log, not its interface. The Claude Desktop guide puts its logs in `~/Library/Logs/Claude` on macOS and `%APPDATA%\Claude\logs` on Windows, with the server's standard error in `mcp-server-SERVERNAME.log`. |
-| Works in a terminal, fails from the host | A relative path, or `uv` not on the host's `PATH`. A host started from a desktop launcher need not read the shell's start-up files, so what a `.zshrc` or `.bashrc` sets may never reach the server. Use absolute paths for the command and the project. |
-| The host shows none of the file's servers | The wrong top-level key: `servers` for VS Code's `.vscode/mcp.json`, `context_servers` for Zed, `mcpServers` for the rest. |
-| A VS Code or Cursor stdio entry does not start | Check for `"type": "stdio"`, which both hosts' field tables mark as required. |
-| Claude Code skips a remote server | `MCP server "<name>" has a "url" but no "type"; add "type": "http" (or "sse" / "ws") to this entry`. Add `"type": "http"`. |
-| Gemini CLI cannot connect to a working HTTP server | The URL is under `url`, which means SSE. Move it to `httpUrl`. |
-| Every call costs two requests, or a client reports a redirect | A trailing slash: `POST /mcp/` answers `307` with `Location: http://127.0.0.1:8000/mcp`. The path is `/mcp`. |
-| `421` with `Invalid Host header` | A proxy forwards a public hostname to a server bound to loopback. Name the host in `transport_security=TransportSecuritySettings(allowed_hosts=[...])`, keeping `127.0.0.1:8000` in the list if local clients remain. |
-| A foreign `Origin` is served without complaint | The server is bound to `0.0.0.0` with no `transport_security`, which switches the `Host` and `Origin` checks off. Bind to loopback, or configure the checks. |
-| A Gemini CLI stdio server receives an empty credential | An undefined variable in `env`, which Gemini CLI resolves to the empty string rather than erroring. Define the variable before starting Gemini CLI. |
-| Every search returns nothing | The corpus was not found. With `KNOWLEDGE_DIR` naming an empty directory, `both_transports.py` prints `indexed 0 document(s)` and the WARNING `no documents found; searches will return nothing.` Point `KNOWLEDGE_DIR` at the absolute path of `knowledge/`. |
-| A parse error in the client's log, or a host that drops the server | Something wrote to standard output outside the session: a flushed `print()` at import time, or an unflushed one that reached the pipe at exit. Configure `logging` to standard error, as `app.py` does. |
-| Everything works except resources or prompts | Expected. That host does not read them, and by design nothing is lost. |
-| Configuration edits appear to do nothing | Quit the host completely and restart it; the Claude Desktop guide gives exactly that instruction. |
+> **Case question 2.** Noa is on call tonight and needs the handbook in Claude Desktop. What do you set up?
+>
+> - **A.** A second copy of the server, started by Claude Desktop on Noa's laptop.
+> - **B.** An opening in the practice's router, so that everybody on the internet can reach the server.
+> - **C.** The same address as a `url` in `claude_desktop_config.json`.
+
+<details>
+<summary>Check your answer</summary>
+
+**A.** A local entry with a command needs no way into the practice's network. It has a price that you know from Section 4: Noa's copy is as old as its last start, and the files on the laptop have to be kept up to date. B would work, and it would show the emergency numbers to the whole internet, because this server asks nobody who they are. A firewall could admit only the addresses that Anthropic publishes for its cloud, but other people's connectors come from there too. C appears in none of the documented examples: that file starts local commands, and remote servers go through Connectors.
+
+</details>
+
+> **Case question 3.** Next month the server gets a token. The practice sends one line to the five others: `"Authorization": "Bearer ${HANDBOOK_TOKEN}"`. Everybody pastes it under `headers` and sets the variable correctly. VS Code uses the new `.mcp.json`, and Grok Build its Agents Window with `.cursor/mcp.json`. In how many of the five hosts does the documentation say that this line works?
+>
+> - **A.** In all five, because the header is part of the protocol.
+> - **B.** In three.
+> - **C.** In one, because each host has a syntax of its own.
+
+<details>
+<summary>Check your answer</summary>
+
+**B.** Claude Code, VS Code and Gemini CLI replace `${NAME}`. The Agents Window of Grok Build wants `${env:HANDBOOK_TOKEN}`, although the terminal interface of the same product documents `${NAME}`. For Zed no variables are documented, so the token itself would have to stand in the settings file of that computer. A is right about the header and forgets that the host has to fill it in first.
+
+</details>
+
+<details>
+<summary>Close the case</summary>
+
+Nothing was wrong with the server, and no line of it changes. Noa gets a local entry tonight. If the practice wants a connector later, the server first needs a public address and a login. The note to the others gets three versions of one line, and beside each stands the name of the host.
+
+</details>
 
 ## Common pitfalls
 
-1. **Assuming the configuration key is the same everywhere.** It is `mcpServers` for four of the six hosts here, `servers` for VS Code's own file, and `context_servers` for Zed, and the wrong key leaves the host with no server to start and no documented error to read.
-2. **Putting a Streamable HTTP URL under Gemini CLI's `url` key.** There is no `type` field to correct it: `url` means SSE, `httpUrl` means Streamable HTTP, and the file looks correct either way.
-3. **Adding a remote server to [`claude_desktop_config.json`](codebox) as `{"url": ...}`.** That file is for servers Claude Desktop launches; remote servers are Custom Connectors, added under Settings, Connectors.
-4. **Writing the endpoint with a trailing slash.** `POST /mcp/` returns `307`, not `404`; the SDK's client follows it and pays a second request per message, and a client that does not follow redirects gets no result.
-5. **Binding to `0.0.0.0` to get past a `421`.** It does make the `421` go away, by switching off the `Host` and `Origin` checks altogether; name the public host in `transport_security` instead.
-6. **Making a resource or a prompt load-bearing.** If the only way to reach some content is a primitive half the hosts ignore, the server silently does less on those hosts; put the capability in a tool and assert the mapping with a test.
+A last look at the traps, each of which you have now met:
+
+1. Copying an entry from one host to another without checking the key, the `type` and the way to write a variable.
+2. Giving a connector an address that only your own network can reach.
+3. Leaving a variable unset, and looking for the fault in the token.
+4. Changing the handbook and forgetting that every running process still has the old one.
+5. Making a resource or a prompt the only way to something.
+6. Believing that a host's entry is right because your own client works.
 
 ## Further reading
 
-- Specification, [*"Transports"*](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports) and *"Transports: Streamable HTTP"*, revision 2026-07-28. The single MCP endpoint, the `Origin` rule, and the loopback binding advice behind section 4.
-- Each host's own configuration documentation: Claude Desktop, Claude Code, Cursor, the VS Code MCP configuration reference, the Gemini CLI MCP server page, and the Zed MCP page. Every row of the tables in section 3 comes from one of these, and they are the pages to re-check when a host changes, because none of this is specified anywhere central.
-- MCP documentation, [*"Connect to local MCP servers"*](https://modelcontextprotocol.io/docs/2026-07-28/develop/connect-local-servers) and *"Connect to remote MCP Servers"*. The Claude Desktop file locations, logs and restart instruction, and the Custom Connector steps.
-- [Extension Support Matrix](https://modelcontextprotocol.io/extensions/client-matrix). The one cross-host support table on the MCP site, maintained by the community through pull requests; it tracks extensions rather than core primitives.
-- Robertson, S. and Zaragoza, H., *"The Probabilistic Relevance Framework: BM25 and Beyond"* (2009). The `k1` and `b` parameters in section 2, and why length normalization does what it does.
-- [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk), release 2.3.0. `MCPServer`, `streamable_http_app()`, `TransportSecuritySettings`, and the `Client` every script and test here uses.
-- The complete project, in the [code panel](codebox), with the six configuration files and the suite run in section 9.
+- Specification, [*"Transports"*](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports), revision 2026-07-28, with its page on Streamable HTTP: the single endpoint, the `Origin` rule, and binding to loopback.
+- The hosts' own pages, to check again when something changes: [Claude Code](https://code.claude.com/docs/en/mcp), [Grok Build](https://docs.grok.com/build/agents-window/mcp), [VS Code](https://code.visualstudio.com/docs/agents/reference/mcp-configuration), [Gemini CLI](https://github.com/google-gemini/gemini-cli/blob/main/docs/tools/mcp-server.md) and [Zed](https://zed.dev/docs/ai/mcp).
+- MCP documentation, [*"Connect to local MCP servers"*](https://modelcontextprotocol.io/docs/2026-07-28/develop/connect-local-servers) and *"Connect to remote MCP Servers"*: Claude Desktop's file, its logs, and the steps for a connector.
+- Robertson, S. and Zaragoza, H., *"The Probabilistic Relevance Framework: BM25 and Beyond"* (2009): the formula of Section 2, and why it marks long texts down.
+- [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk), release 2.3.0: `MCPServer`, `Client`, and `TransportSecuritySettings`.
 
 ## What to read next
 
-- **[Post 24 - MCP Apps, extensions, and where the protocol goes next](mcp-024):** the closing post, where everything new arrives as an extension and the first official one lets a server ship an interface, the one case where degrading to tools is not enough.
-- **[Post 07 - Resources and prompts: the primitives that are not tools](mcp-007):** the two primitives this post treats as additive, what each is for, and why a host may present them or ignore them.
+- **[Post 24 - MCP Apps, extensions, and where the protocol goes next](mcp-024):** the last post: a tool that brings its own page, and still answers in words for every host that cannot show it.
+- **[Post 07 - Resources and prompts: the primitives that are not tools](mcp-007):** what the two dashed layers are for, and who decides when they are used.

@@ -3,8 +3,7 @@
     python -m knowledge_base                  # stdio, what a desktop host spawns
     python -m knowledge_base --http           # Streamable HTTP on 127.0.0.1:8000/mcp
 
-Two things here are worth more attention than they usually get, because both
-are places the previous edition of this post was wrong.
+Two things here are easy to get wrong.
 
 ## `run()` takes the transport positionally, and the transport options are
 ## keyword-only
@@ -38,7 +37,7 @@ So `/mcp/` is not served; Starlette answers it with a redirect. Whether that
 rescues you depends entirely on the client at the other end. The SDK's own HTTP
 client follows redirects and works. A client configured not to follow them
 fails, and so does anything that drops the request body on the redirect. Even
-when it works you have bought a wasted round trip on every single call, and any
+when it works, every single call costs a second request, and any
 proxy or authenticating gateway in front of the server is one more place for
 that redirect to go wrong.
 

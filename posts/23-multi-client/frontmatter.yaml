@@ -1,20 +1,20 @@
 id: mcp-023
 slug: 23-multi-client
 title: "23 - Project 4: One server, every client"
-summary: "Builds one team knowledge base server, configures it for six hosts and connects a Python client without changing its code: what differs between hosts is configuration and capability support, never the wire format."
+summary: "Builds one searchable team handbook as a server, describes it to six hosts and connects a Python client, without changing the server: what differs between hosts is the configuration file and what they do with a server."
 date: 2026-07-26
-updated: 2026-10-09
+updated: 2026-12-24
 status: complete
 part: "Part VI - Interoperability and the frontier"
 level: intermediate
-reading_time: 29
+reading_time: 20
 tags: [mcp, project, interoperability, configuration, clients, streamable-http]
 hero: diagrams/01-one-server-five-hosts.svg
 prerequisites: [mcp-022]
 code: required
 outcomes:
   - id: o1
-    text: "Write a correct server entry for Claude Desktop, Claude Code, Cursor, VS Code, Gemini CLI, and Zed, and say where each host keeps its file."
+    text: "Write a correct server entry for Claude Desktop, Claude Code, Grok Build (formerly Cursor), VS Code, Gemini CLI, and Zed, and say where each host keeps its file."
   - id: o2
     text: "Design a server that loses presentation but never capability on a host that supports only tools, and assert that with a test."
   - id: o3

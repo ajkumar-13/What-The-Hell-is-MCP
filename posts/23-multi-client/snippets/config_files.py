@@ -1,11 +1,13 @@
-"""Post 23, section 3: what the six committed host configuration files actually contain.
+"""What do the configuration files for the six hosts contain? (Post 23, Section 3)
 
-Reads every `*.json` under posts/23-multi-client/snippets/project/knowledge-base/clients with a plain
-`json.load` (so a `//` comment would fail here), and prints, file by file, the
-top-level key, each entry's `type` field if it has one, the key that carries
-its transport (`command`, `url` or `httpUrl`), and every variable reference
-written in it. Then it checks the one stdio command every file shares. Nothing
-is launched and no host is involved: this reads files and nothing else.
+The script reads the project's six files as plain JSON, so a comment in one of
+them would stop it. For each file it prints the top-level key. For each entry it
+prints the `type`, the key that holds the command or the address, and the
+variables. Then it checks that all six files start the server with the same
+command.
+
+Compare the files: the command is the same everywhere, and nearly everything
+around it differs. "Cursor" is the former name of Grok Build. No host is started.
 """
 
 from __future__ import annotations

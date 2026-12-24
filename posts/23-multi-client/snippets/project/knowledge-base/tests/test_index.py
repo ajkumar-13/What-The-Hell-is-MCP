@@ -73,7 +73,7 @@ def test_an_empty_index_answers_rather_than_raising():
 
 
 # --------------------------------------------------------------------------
-# Tokenizing
+# Tokenising
 # --------------------------------------------------------------------------
 
 def test_tokenize_lowercases_and_drops_stopwords():
@@ -89,6 +89,28 @@ def test_slugify_is_stable_and_uri_safe():
     assert slugify("Elevated 5xx rate at the gateway") == "elevated-5xx-rate-at-the-gateway"
     # Stability matters: a pinned resource URI must keep resolving tomorrow.
     assert slugify("Database  failover!") == slugify("Database failover")
+
+
+def test_the_same_word_is_found_in_either_case_and_either_spelling():
+    """An accent can be part of the letter or a character of its own."""
+    composed, decomposed = "Café", "CAFE\u0301"
+    assert composed.casefold() != decomposed.casefold()
+    assert tokenize(composed) == tokenize(decomposed) == ["café"]
+    assert tokenize("Straße") == tokenize("STRASSE") == ["strasse"]
+
+
+def test_combining_marks_stay_inside_the_word():
+    """Hindi writes most vowels as marks. "हिन्दी" is one word."""
+    assert tokenize("हिन्दी में") == [
+        "हिन्दी",
+        "में",
+    ]
+
+
+def test_slugify_keeps_other_scripts_and_is_never_empty():
+    assert slugify("Λιμάνι & πλοία") == "λιμάνι-πλοία"
+    # An empty anchor would make `get_doc` return the whole document.
+    assert slugify("???") == "section"
 
 
 # --------------------------------------------------------------------------
@@ -216,3 +238,58 @@ def test_unknown_identifiers_resolve_to_none(index):
     assert index.document("nope") is None
     assert index.section("runbooks", "nope") is None
     assert index.section("nope", "nope") is None
+
+
+def write_document(folder, text):
+    (folder / "guide.md").write_text(text, encoding="utf-8")
+    return KnowledgeIndex(load_corpus(folder))
+
+
+def test_equal_headings_get_different_anchors(tmp_path):
+    index = write_document(
+        tmp_path, "# Guide\n\n## Setup\n\nfirst alpha\n\n## Setup\n\nsecond bravo\n"
+    )
+    hit = index.search("bravo")[0]
+    assert hit.anchor == "setup-2"
+    assert index.section("guide", hit.anchor).text == "second bravo"
+    assert index.section("guide", "setup").text == "first alpha"
+
+
+@pytest.mark.parametrize(
+    "headings",
+    [
+        ["Setup", "Setup", "Setup 2"],
+        ["Setup 2", "Setup", "Setup"],
+        ["Setup", "Setup 2", "Setup", "Setup 2"],
+    ],
+)
+def test_a_number_never_takes_the_anchor_of_a_real_heading(tmp_path, headings):
+    body = "".join(f"## {h}\n\nword{i}\n\n" for i, h in enumerate(headings))
+    index = write_document(tmp_path, "# Guide\n\n" + body)
+    anchors = [s.anchor for s in index.sections]
+    assert len(set(anchors)) == len(headings)
+    assert anchors[headings.index("Setup")] == "setup"
+    assert anchors[headings.index("Setup 2")] == "setup-2"
+    for i in range(len(headings)):
+        hit = index.search(f"word{i}")[0]
+        assert index.section("guide", hit.anchor).text == f"word{i}"
+
+
+@pytest.mark.parametrize(
+    ("heading", "text", "query"),
+    [
+        ("Λιμάνι", "Το πλοίο φεύγει.", "λιμάνι"),
+        ("Überstunden", "Montags für Ärzte.", "u\u0308berstunden ärzte"),
+        ("रात की पाली", "डॉक्टर को बुलाएँ।", "डॉक्टर"),
+    ],
+    ids=["greek", "german", "hindi"],
+)
+def test_a_handbook_in_another_language_is_found_and_fetched(
+    tmp_path, heading, text, query
+):
+    index = write_document(
+        tmp_path, f"# Guide\n\n## Other\n\nplain words\n\n## {heading}\n\n{text}\n"
+    )
+    hits = index.search(query)
+    assert [hit.heading for hit in hits] == [heading]
+    assert index.section("guide", hits[0].anchor).text == text

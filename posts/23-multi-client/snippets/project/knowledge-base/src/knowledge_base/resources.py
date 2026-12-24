@@ -2,16 +2,15 @@
 
 A tool is called by the model when it decides it needs something. A resource is
 read by the application, usually because a user attached it. The distinction
-matters here because it decides which clients see this file at all: several of
-the hosts in `clients/` never call `resources/list`, and on those hosts
-everything below is invisible.
+matters here because it decides which clients see this file at all: some of the
+hosts in `clients/` do not offer resources, and on those hosts everything below
+is invisible.
 
 That is fine, and it is the point of the design. Nothing in this file is
 load-bearing. Every URI here has a tool in `tools.py` that reaches the same
 content (the table in that file says how), so a tools-only client loses
-presentation, not capability. Adding a
-resource is how you make a capable client nicer; it is not how you add a
-capability.
+presentation, not capability. Adding a resource is how you make a capable client
+nicer; it is not how you add a capability.
 
 ## Three shapes, on purpose
 

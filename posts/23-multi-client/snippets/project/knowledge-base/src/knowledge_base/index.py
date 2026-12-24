@@ -9,7 +9,7 @@ outside the standard library. That is deliberate twice over:
 - **No external packages.** Post 23 is about one server reaching every client, and
   the fewer things a reader has to install before the server starts, the more
   likely it is that it starts. The ranking below is Okapi BM25, written out by
-  hand in about sixty lines. It is not a replacement for a real search engine; it
+  hand. It is not a replacement for a real search engine; it
   is enough to make a five-document team handbook genuinely searchable.
 
 ## The retrieval unit is a section, not a document
@@ -24,7 +24,7 @@ which it already suspected. A section match tells it that
 For each query term, a section scores highly when the term is frequent *in that
 section* (term frequency) and rare *across the corpus* (inverse document
 frequency), with two corrections. `k1` saturates term frequency, so the tenth
-occurrence of "database" adds far less than the second. `b` normalizes for
+occurrence of "database" adds far less than the second. `b` normalises for
 length, so a long section does not out-score a short one merely by containing
 more words. Both are the standard values below.
 """
@@ -34,6 +34,7 @@ from __future__ import annotations
 import math
 import os
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -52,12 +53,15 @@ _B = 0.75
 # Searching "database failover" against the raw text ranks the architecture
 # document's short "Data stores" section, which mentions managed failover in
 # passing, above the runbook section actually titled "Database failover",
-# because the short section is favored by BM25's length normalization. A heading is the most deliberate summary a
-# section has; counting it three times says so. Raise it much further and a
-# section starts matching its title regardless of whether the body is relevant.
+# because BM25's length normalisation favours the short section. A heading is the
+# most deliberate summary a section has; counting it three times says so. Raise it
+# much further and a section starts matching its title regardless of whether the
+# body is relevant.
 _HEADING_WEIGHT = 3
 
-_WORD = re.compile(r"[a-z0-9]+")
+# Three characters that a reader does not see: the soft hyphen, and the two joiners
+# that Persian and Hindi use inside a word. They must not split it in two.
+_INVISIBLE = dict.fromkeys(map(ord, "\u00ad\u200c\u200d"))
 
 # A deliberately tiny stop list. Removing "the" and "is" stops them dominating a
 # short query; removing much more than this starts losing real queries, because
@@ -75,27 +79,75 @@ _STOPWORDS = frozenset(
 _EXCERPT_CHARS = 320
 
 
+def _nfc(text: str) -> str:
+    """One spelling for each character: "é" can also arrive as "e" plus an accent."""
+    return unicodedata.normalize("NFC", text)
+
+
+def _words(text: str) -> list[str]:
+    """Split text into words, in any script, without regard to case.
+
+    A word is a run of letters, digits and combining marks. The marks have to
+    count: in Hindi most vowels are marks, and a word would fall apart without
+    them. They also stay in the word, so "cafe" does not find "café".
+
+    Words are found by what stands between them. A language that is written without
+    spaces, such as Chinese, is therefore not split and needs a tokeniser of
+    its own.
+    """
+    folded = _nfc(_nfc(text).translate(_INVISIBLE).casefold())
+    return "".join(
+        c if c.isalnum() or unicodedata.category(c).startswith("M") else " "
+        for c in folded
+    ).split()
+
+
 def tokenize(text: str) -> list[str]:
-    """Lowercase, split on runs of letters and digits, drop stop words.
+    """The words of a text that are worth ranking: no stop words.
 
     Single characters go too: a lone "a" or "5" is never the term that makes a
     section relevant, and keeping them inflates every section's length.
     """
     return [
         token
-        for token in _WORD.findall(text.lower())
+        for token in _words(text)
         if len(token) > 1 and token not in _STOPWORDS
     ]
 
 
 def slugify(text: str) -> str:
-    """Turn a heading into a URI-safe anchor.
+    """Turn a heading into an anchor: its words, joined by hyphens.
 
     Used for the `{anchor}` variable of the templated section resource, so it
     has to be stable: the same heading must always produce the same anchor, or
-    a URI a client pinned yesterday stops resolving today.
+    a URI a client pinned yesterday stops resolving today. Letters of other
+    scripts stay as they are. A heading without any word, such as "???", becomes
+    "section", because an empty anchor would mean the whole document.
     """
-    return re.sub(r"-+", "-", re.sub(r"[^a-z0-9]+", "-", text.lower())).strip("-")
+    return "-".join(_words(text)) or "section"
+
+
+def _unique_anchors(headings: list[str]) -> list[str]:
+    """One anchor for each heading of a document, and no anchor twice.
+
+    The first of several equal headings keeps the plain anchor, and the others get
+    a number: "setup", "setup-2", "setup-3". A number that a real heading already
+    stands for, such as "Setup 2", is left out.
+    """
+    plain = [slugify(heading) for heading in headings]
+    taken = set(plain)
+    seen: set[str] = set()
+    anchors: list[str] = []
+    for anchor in plain:
+        if anchor in seen:
+            number = 2
+            while f"{anchor}-{number}" in taken:
+                number += 1
+            anchor = f"{anchor}-{number}"
+            taken.add(anchor)
+        seen.add(anchor)
+        anchors.append(anchor)
+    return anchors
 
 
 @dataclass
@@ -188,7 +240,7 @@ def _split_sections(slug: str, title: str, text: str) -> list[Section]:
                     slug=slug,
                     ordinal=len(sections),
                     heading=heading,
-                    anchor=slugify(heading),
+                    anchor="",  # set below, when all headings are known
                     text=body,
                 )
             )
@@ -206,6 +258,9 @@ def _split_sections(slug: str, title: str, text: str) -> list[Section]:
             buffer.append(line)
 
     flush()
+    anchors = _unique_anchors([section.heading for section in sections])
+    for section, anchor in zip(sections, anchors):
+        section.anchor = anchor
     return sections
 
 
@@ -281,7 +336,7 @@ class KnowledgeIndex:
         if document is None:
             return None
         for section in document.sections:
-            if section.anchor == anchor:
+            if section.anchor == _nfc(anchor):
                 return section
         return None
 
