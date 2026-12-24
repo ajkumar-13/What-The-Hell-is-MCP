@@ -94,9 +94,10 @@ def _read(zones: list[str]) -> ClockReadings:
     for zone in zones:
         try:
             local = now.astimezone(ZoneInfo(zone))
-        except (ZoneInfoNotFoundError, ValueError):
+        except (ZoneInfoNotFoundError, ValueError, OSError):
             # An unknown zone is a bad argument, not a server fault. Say so in
-            # the row rather than failing the whole call.
+            # the row rather than failing the whole call. OSError is for names
+            # such as "America", which is a folder in the zone data.
             readings.append(Reading(zone=zone, local_time="unknown zone", utc_offset=""))
             continue
         readings.append(

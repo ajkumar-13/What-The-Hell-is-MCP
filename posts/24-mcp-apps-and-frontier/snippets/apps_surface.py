@@ -1,13 +1,11 @@
-"""Post 24, sections 2 and 5: what the world-clock server publishes for MCP Apps.
+"""Post 24, Sections 2 and 5: what the world-clock server publishes for MCP Apps.
 
-Imports the project under posts/24-mcp-apps-and-frontier/snippets/project/mcp-app/ and connects an in-memory client to
-it, as that project's tests/test_app.py does: no subprocess, no socket, the real
-protocol path. Prints the versions it ran against, the two constants of
-`mcp.server.apps`, what `Apps` and `client_supports_apps` are, the extension the server advertises, the world_clock entry of
-tools/list (its keys, then its name, title and _meta in wire spelling), the
-ui:// entry of resources/list, the resources/read result with the document cut
-to its first 40 characters, and the length of the hand-written postMessage
-dialect in widget.html.
+Connects a client in memory to this post's project and prints what a host would
+see: the extension in server/discover, the entry of world_clock in tools/list,
+the ui:// resource, and the start of its HTML document. Look for
+`_meta.ui.resourceUri` on the tool: the same address appears on the resource.
+The first lines show the names that `mcp.server.apps` offers, and the last line
+counts the hand-written postMessage code in widget.html.
 """
 
 from __future__ import annotations

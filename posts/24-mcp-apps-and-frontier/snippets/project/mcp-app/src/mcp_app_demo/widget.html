@@ -83,6 +83,9 @@
       }
 
       window.addEventListener("message", (event) => {
+        // Any window with a reference to this one can post to it. Only the
+        // frame that directly contains the view speaks for the host.
+        if (event.source !== window.parent) return;
         const message = event.data;
         if (!message || message.jsonrpc !== "2.0") return;
 
@@ -167,11 +170,14 @@
       // initialize, which revision 2026-07-28 removed; this one lives on the
       // postMessage channel and is unaffected.
       request("ui/initialize", {
+        protocolVersion: "2026-01-26",
+        appInfo: { name: "World Clock App", version: "0.1.0" },
         appCapabilities: { availableDisplayModes: ["inline"] },
-        clientInfo: { name: "World Clock App", version: "0.1.0" },
       }).then(() => {
         notify("ui/notifications/initialized", {});
         reportSize();
+      }).catch((error) => {
+        status.textContent = "The host refused the handshake: " + error.message;
       });
 
       document.getElementById("refresh").addEventListener("click", async () => {

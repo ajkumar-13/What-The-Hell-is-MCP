@@ -1,16 +1,15 @@
-"""Post 24, sections 5 and 10: one server, a client that renders and clients that do not.
+"""Post 24, Section 5: one server, a client that draws and two that do not.
 
-Imports the project under posts/24-mcp-apps-and-frontier/snippets/project/mcp-app/ and opens three in-memory clients on
-the same server object at once: a plain one that declares no extension, one
-that declares MCP Apps with the app MIME type (what a host that renders views
-sends), and one that names the extension with an empty settings object. Their
-world_clock calls are interleaved, and the server's own log line for each call
-is captured and printed in order. Then the plain client's result is printed in
-wire spelling (its text block cut short), its text block is compared with its
-structuredContent, the whole result is compared with the other clients' results,
-and an unknown zone is asked for. The script pins the project's clock
-to 2026-10-09 12:00 UTC so that every run prints the same times; nothing else in
-the project is changed.
+Opens three clients in memory on the same server: one that declares nothing, one
+that declares MCP Apps with the type of page, and one that names the extension
+with empty settings. Their calls take turns, and the server's own log line for
+each call is printed in order. Look at the fourth line: the server remembers
+nothing from the second.
+
+After that come one result as it travels, a comparison of all three results,
+and a question about a zone that does not exist. The script holds the project's
+clock at 12:00 UTC on 9 October 2026, so that each run prints the same times.
+Nothing else in the project is changed.
 """
 
 from __future__ import annotations

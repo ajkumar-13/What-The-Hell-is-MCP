@@ -1,13 +1,13 @@
 id: mcp-024
 slug: 24-mcp-apps-and-frontier
 title: "24 - MCP Apps, extensions, and where the protocol goes next"
-summary: "Everything new in MCP now arrives as an opt-in extension declared on every request. The post builds a tool whose result renders as a sandboxed view yet answers in text alone, then names what the protocol still leaves open."
+summary: "New ideas in MCP usually arrive as extensions that both sides switch on. We follow one tool from its text answer to a sandboxed page in the conversation, see what the sandbox does not stop, and end with what the protocol leaves open."
 date: 2026-07-26
-updated: 2026-10-09
+updated: 2026-12-24
 status: complete
 part: "Part VI - Interoperability and the frontier"
 level: advanced
-reading_time: 32
+reading_time: 22
 tags: [mcp, extensions, mcp-apps, sandbox, sep-process, frontier]
 hero: diagrams/01-a-tool-result-that-renders.svg
 prerequisites: [mcp-023, mcp-009]

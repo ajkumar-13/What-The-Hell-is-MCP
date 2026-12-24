@@ -1,11 +1,11 @@
-"""Post 24, sections 3 and 10: the rules `mcp.server.apps` enforces, and the ones it leaves to the host.
+"""Post 24, Sections 2, 3 and 5: what `mcp.server.apps` checks, and what it leaves to the host.
 
-Builds a small dashboard server of its own with the SDK's Apps extension (no
-project code): a ui:// resource that declares two external domains, a clipboard
-permission and a border preference, one tool the model may call and one tool
-only the view may call. Connects an in-memory client and prints the resource's
-_meta and what tools/list returns. Then makes four mistakes on purpose and
-prints the error the SDK raises for each.
+Builds a small dashboard server of its own: a ui:// resource that declares two
+outside addresses, a clipboard permission and a border, one tool that the model
+may call, and one that only the view may call. It prints the resource's _meta
+and the list of tools. Look at refresh_dashboard: the server marks it and still
+lists it. Then the script makes four mistakes on purpose and prints the error
+that the SDK raises for each.
 """
 
 from __future__ import annotations

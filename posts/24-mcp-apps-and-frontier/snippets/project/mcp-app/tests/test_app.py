@@ -6,12 +6,14 @@ server advertises in its capabilities. The rendering itself is a browser's job
 and is not testable from Python.
 
 As in every project in this series, the client is opened with `async with`
-inside the test body. The client owns an anyio task group, and a task group has
-to be exited by the task that entered it, so a yield fixture makes every test error in teardown
-with a cancel-scope error.
+inside the test body. The client owns an anyio task group, which has to be left
+by the task that entered it. With a yield fixture, every test would end in a
+cancel-scope error at teardown.
 """
 
 from __future__ import annotations
+
+from datetime import datetime, timezone
 
 import pytest
 from mcp import Client
@@ -19,6 +21,7 @@ from mcp.client import advertise
 from mcp.server.apps import APP_MIME_TYPE, EXTENSION_ID, Apps
 from mcp.server.mcpserver import MCPServer
 
+import mcp_app_demo.server as server
 from mcp_app_demo import APP_URI, mcp
 
 # What a UI-capable host declares in its per-request `_meta`. The settings
@@ -106,8 +109,20 @@ async def test_a_text_only_client_gets_a_complete_answer():
         assert result.structured_content["readings"][0]["zone"] == "UTC"
 
 
-async def test_a_ui_client_gets_byte_identical_structured_content():
-    """The UI is presentation. Declaring it must not change the answer."""
+async def test_a_ui_client_gets_byte_identical_structured_content(monkeypatch):
+    """The UI is presentation. Declaring it must not change the answer.
+
+    The clock stands still here. Otherwise the test would fail whenever a new
+    minute begins between the two calls.
+    """
+    pinned = datetime(2026, 10, 9, 12, 0, tzinfo=timezone.utc)
+
+    class PinnedClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return pinned.astimezone(tz) if tz else pinned.replace(tzinfo=None)
+
+    monkeypatch.setattr(server, "datetime", PinnedClock)
     zones = ["UTC", "Asia/Tokyo"]
 
     async with Client(mcp) as c:
@@ -116,6 +131,7 @@ async def test_a_ui_client_gets_byte_identical_structured_content():
     async with Client(mcp, extensions=[UI_CLIENT]) as c:
         rich = (await c.call_tool("world_clock", {"zones": zones})).structured_content
 
+    assert plain["captured_at"] == "2026-10-09 12:00"
     assert plain == rich
 
 
@@ -126,13 +142,25 @@ async def test_an_unknown_zone_is_a_row_not_a_failure():
         assert result.structured_content["readings"][0]["local_time"] == "unknown zone"
 
 
+async def test_a_folder_in_the_zone_data_does_not_spoil_the_other_rows():
+    """`America` is a folder, so opening it raises an OSError, which is
+    PermissionError on Windows and IsADirectoryError elsewhere."""
+    async with Client(mcp) as c:
+        result = await c.call_tool("world_clock", {"zones": ["America", "Asia/Tokyo"]})
+        assert result.is_error is not True
+        folder, tokyo = result.structured_content["readings"]
+
+    assert folder["local_time"] == "unknown zone"
+    assert tokyo["utc_offset"] == "+0900"
+
+
 async def test_a_known_zone_actually_resolves():
     """The counterpart to the test above, and the reason `tzdata` is a dependency.
 
     zoneinfo reads the system IANA database, and Windows has none. Without
     `tzdata` every zone falls into the "unknown zone" branch, including plain
-    UTC -- and every other test here still passes, because they only check that
-    the zone name is echoed back and that both clients agree. This one fails.
+    UTC -- and most tests here still pass, because they only check that the
+    zone name is echoed back and that both clients agree. This one fails.
     """
     async with Client(mcp) as c:
         result = await c.call_tool("world_clock", {"zones": ["UTC", "Asia/Tokyo"]})

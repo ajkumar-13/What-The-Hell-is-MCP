@@ -1,11 +1,10 @@
-"""Post 24, section 1: where an extension declaration travels, read off the frames.
+"""Post 24, Section 1: where the declaration of an extension travels.
 
-Connects the SDK's Client, declaring MCP Apps with the app MIME type, to the
-world-clock server under posts/24-mcp-apps-and-frontier/snippets/project/mcp-app/ in memory, through a wrapper that
-keeps every frame the client writes. Prints the method of each frame, the
-`_meta` of the tools/call frame, whether every request carried the extension,
-and the capabilities object of the server/discover result. No subprocess and no
-socket.
+Connects the SDK's Client, which declares MCP Apps with the type of page that it
+can draw, to this post's world-clock server. Everything runs in memory. A small
+wrapper keeps each message that the client writes. Look at the `_meta` of the
+tools/call, and at the line that counts how many requests carried the
+declaration. The last block is the server's half, from server/discover.
 """
 
 from __future__ import annotations

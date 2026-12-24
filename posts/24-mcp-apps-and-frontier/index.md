@@ -1,9 +1,33 @@
 # 24 - MCP Apps, extensions, and where the protocol goes next
 
-> **TL;DR.** The core of the Model Context Protocol (MCP) is deliberately finished, so everything new now arrives as an **extension**: a reverse Domain Name System (DNS) identifier, an entry in the capabilities that the client repeats on every request, off until both sides opt in, and a documented fallback when the other side says no. MCP Apps (`io.modelcontextprotocol/ui`) is the first official extension, and it lets a tool point at an interface that the host renders in a double-sandboxed frame while the same result still answers in text. This post builds the smallest working example against `mcp==2.3.0`, says plainly which parts of the Apps specification predate the stateless revision, names what the protocol still leaves open, and closes the series.
+> **TL;DR.** The Model Context Protocol (MCP) keeps its core small, so a new idea usually arrives as an **extension**, an addition that counts only when both sides have it. In this post we follow one tool from its plain text answer to a small page that the host draws inside the conversation. That page was written by whoever wrote the server, and the sandbox around it has a gap that surprised us. At the end we look at what MCP leaves open, how you can change it, and where this series leaves you.
+
+![On the left, three things that a server produces: a tools/list entry with a _meta.ui.resourceUri field, a resources/read result with an HTML document, and a tools/call result with the fields structuredContent, content and _meta. Arrows lead to two panels of equal size on the right: a sandboxed view that shows a small world clock, fed by the first two and by structuredContent, and the model context, fed by content. The field _meta goes along with the result and is not meant for the model.](diagrams/01-a-tool-result-that-renders.svg)
+
+*One result, two audiences. The model reads `content`, and the page that the user sees reads `structuredContent`.*
+
+<details>
+<summary>In a hurry? The whole post in one minute</summary>
+
+Reading the full post? Leave this closed, because it gives away the answers.
+
+- **An extension is off until both sides switch it on.** The client declares it on every request, and the server lists it in `server/discover`. If one side lacks it, the other falls back or refuses.
+- **MCP Apps lets a tool bring its own page.** The tool names a `ui://` resource, and the host draws it in a sandboxed frame. The result keeps its ordinary shape.
+- **The text has to answer alone.** The model reads `content`, and so does every host that cannot draw.
+- **The sandbox protects the host page.** In our test, a page under the default policy could not fetch anything, but it could still carry data out by sending its own frame to another address.
+- **A view can speak in the user's name.** `ui/message` adds a message with the role `user`, and the host decides whether to ask first.
+- **`ui/initialize` is alive and well.** It belongs to the view and the host. The handshake that was removed belonged to MCP's client and server.
+- **A proposal needs working code before its review.** Tool pinning, identity across servers and agent to agent are still open.
+
+**Have ten minutes?** Read [Section 2](#2-mcp-apps-a-tool-that-returns-an-interface) for the idea, [Section 3](#3-the-sandbox-around-the-view) for what the sandbox does not stop, and [Section 6](#6-what-is-still-open) for the open questions.
+
+</details>
+
+> **Before you start.** The state of extensions, hosts and proposals was read on the project's own pages on 24 December 2026. It will change.
 >
 > **Prerequisites:** [Post 23 - Project 4: One server, every client](mcp-023), [Post 09 - Tasks: work that outlives a single request](mcp-009).
-> **Safe to skip?** Skip it if the reader can already declare an extension in per-request capabilities and degrade without it, ship a `ui://` resource whose tool answers completely in text, tell the view-to-host `postMessage` channel apart from MCP's own, and say what an Extensions Track proposal needs before anyone will review it.
+>
+> **Safe to skip?** You can skip this post if you can give a tool a `ui://` page and a text answer that needs no page, tell the messages between view and host from MCP's own, and say what a proposal for an extension needs before anybody reviews it.
 >
 > **After reading, you will be able to:**
 >
@@ -12,31 +36,36 @@
 > - Read the postMessage dialect that a view and a host speak, and tell it apart from MCP itself.
 > - Take a change through the Specification Enhancement Proposal process, from proposal to adoption.
 
-![A tools/call result flowing two ways. Downward into the model as a text content block. Sideways into a host-rendered frame, fed by structuredContent and by a web document the host fetched earlier from a ui:// resource. The tool definition at the top carries a _meta.ui.resourceUri field that links the two paths.](diagrams/01-a-tool-result-that-renders.svg)
-
-*One result, two audiences. The model reads `content`; the view reads `structuredContent`.*
-
 ---
 
-## 1. The question: if the core is finished, how does anything new arrive?
+## 1. The question: how does anything new get into a finished box?
 
-The 2026-07-28 changelog is striking for how much of it is subtraction. No `initialize`. No sessions. No `ping`, no `logging/setLevel`, no server-to-client request channel, no Server-Sent Events (SSE) resumability. Tasks, which had been an experimental core feature, was moved *out* of core.
+A board game is finished. The board, the pieces and the rules fit into the box, and the lid closes. Then its designers have a new idea, with ships. They do not reprint the game. They sell a second, smaller box called *Harbours*, and its first rule says: play with this only if everybody at the table has it. On Friday one guest has never heard of ships. Nobody is sent home. *Harbours* stays on the shelf, and you play the ordinary game.
 
-That is not a protocol running out of ideas. It is a protocol deciding what it is. The core now covers three server primitives, two transports, one discovery method, and a small set of patterns, and the bet behind the revision is that this is close to the right surface for something every host and every server must implement.
+MCP grows in this way. Much of the changelog for 2026-07-28 is a list of things taken *out* of the box: the `initialize` handshake, `ping`, `logging/setLevel`, the channel on which servers sent requests, and the means to resume a broken stream. Tasks moved out of the core as well. What stays is what every host and every server should share: three primitives, two transports, and a few patterns.
 
-Everything else goes in an **extension**. [Post 09](mcp-009) met the mechanism from the inside, through tasks. This post looks at it as the growth model for the whole ecosystem, because that is what it now is.
+**How do two programs that have never met agree to use something that only one of them may know?**
 
-### What an extension is
+### The rules on the small box
 
-Specification Enhancement Proposal (SEP) 2133 created the mechanism and defines it:
+Specification Enhancement Proposal (SEP) 2133 created extensions and defines one as "an optional addition to the specification that defines capabilities beyond the core protocol". [Post 09](mcp-009) showed the mechanism from the inside of one extension. These rules hold for all of them:
 
-> An MCP extension is an optional addition to the specification that defines capabilities beyond the core protocol. Extensions enable functionality that may be modular (e.g., distinct features like authentication), specialized (e.g., industry-specific logic), or experimental (e.g., features being incubated for potential core inclusion).
+| Rule | What it means for you |
+|---|---|
+| **A name with an owner** | The form is `{vendor-prefix}/{extension-name}`, with a reversed domain name in front. A prefix is reserved for MCP if its second label is `modelcontextprotocol` or `mcp`. |
+| **Off by default** | A developer has to switch it on, on each side. |
+| **Declared in `extensions`** | The client repeats it in the `_meta` of every request, and the server lists it in `server/discover`. |
+| **A way back** | If only one side supports it, that side "MUST either revert to core protocol behavior or reject the request with an appropriate error if the extension is mandatory". |
+| **No extra trust** | Both sides should treat every field that an extension adds as untrusted, and validate it. |
 
-Four rules govern all of them.
+The value beside the name holds settings. For MCP Apps they say which kind of page the client can draw: `"io.modelcontextprotocol/ui": {"mimeTypes": ["text/html;profile=mcp-app"]}`.
 
-**They are identified by reverse DNS notation.** The format is `{vendor-prefix}/{extension-name}`, following the same grammar as `_meta` keys except that the prefix is mandatory. Any prefix whose *second label* is `modelcontextprotocol` or `mcp` is reserved: `io.modelcontextprotocol/`, `dev.mcp/`, and `com.mcp.tools/` are all off limits, while `com.example.mcp/` is fine because its second label is `example`. A breaking change must take a new identifier, such as `io.modelcontextprotocol/oauth-client-credentials-v2`; a compatible change is better expressed as a flag or a version inside the settings object.
+[`wire_meta.py`](codebox) connects a client that declares MCP Apps to this post's server, and keeps every message that the client writes. It reports `every request declared io.modelcontextprotocol/ui: True (3 of 3)`.
 
-**They are declared in an `extensions` map on capabilities**, from identifier to a settings object, where `{}` means "supported, no settings". Since there is no handshake in this revision, the client's declaration rides in `_meta` on **every request**, and the server's appears in the `server/discover` result. [`wire_meta.py`](codebox) connects the client of the Python software development kit (SDK), declaring MCP Apps, to this post's server in memory and keeps every frame the client writes. The `_meta` of its `tools/call`:
+<details>
+<summary>Show both declarations as they travel</summary>
+
+The `_meta` of the client's `tools/call`:
 
 ```json
 {
@@ -57,7 +86,7 @@ Four rules govern all of them.
 }
 ```
 
-The same script reports `every request declared io.modelcontextprotocol/ui: True (3 of 3)`, for `server/discover`, `tools/list` and `tools/call` alike. The server's half, as the `server/discover` result carries it:
+The server's capabilities in the result of `server/discover`:
 
 ```json
 {
@@ -77,27 +106,38 @@ The same script reports `every request declared io.modelcontextprotocol/ui: True
 }
 ```
 
-**They are disabled by default and require explicit opt-in.** Not "on unless configured off". Off unless a developer turned them on, on both sides.
+</details>
 
-**They must degrade gracefully.** SEP-2133 is normative about it:
+> **Watch out.** Do not copy the examples in SEP-2133. They still declare the extension inside an `initialize` request, because a finished proposal is a record and is not kept up to date. The extensions overview and the specification's page on versioning show the present place, in every request.
 
-> If one party supports an extension but the other does not, the supporting party MUST either revert to core protocol behavior or reject the request with an appropriate error if the extension is mandatory.
+### From experiment to core
 
-There is a security default in the same document worth carrying into every extension: both sides **should** treat any field an extension introduces as untrusted and validate it comprehensively. An extension is not a trusted channel.
+An extension also has a stage. SEP-3392 describes three: **Experimental** may change without notice, **Beta** expects few breaking changes, and **Stable** changes only together with a new revision of the core. A breaking change keeps the extension's name, and before Stable, a `revision` in the settings should tell the versions apart. Tasks is in Beta and meant for the core.
 
-### A warning about the official pages
+> **Predict first.** Years later, the publisher prints a second edition of the game and puts *Harbours* into the basic box. In MCP this happens when an extension becomes part of the core in some revision R. Your client declares revision R and does not list the extension. May a server count on the feature?
+>
+> - **A.** No, because an extension always needs a declaration from both sides.
+> - **B.** Only after it has listed the extension in its own `server/discover` result.
+> - **C.** Yes, because the revision in the request already includes it.
 
-When this series read them on 2026-07-26, `/extensions/overview`, SEP-2133 itself, and the client support matrix all still documented extension negotiation as something that happens inside an `initialize` handshake, with a `2025-06-18` protocol revision in the examples. Those pages had not been updated for the stateless revision. The authoritative text is the extension-negotiation section of the specification's *Versioning and compatibility* page, which shows bare `capabilities` objects with no `initialize` wrapper, and the SDK follows it, as the frames above show. This is not the last place in this post where an extension document is a revision behind.
+<details>
+<summary>Check your prediction</summary>
+
+**C.** The [extensions overview](https://modelcontextprotocol.io/extensions/overview) says that the feature is then "core behavior for requests that declare R or later, whether or not the extension is advertised". A is the right answer for every extension that is still in its own box. A client that also speaks to older servers should keep listing it.
+
+</details>
 
 ## 2. MCP Apps: a tool that returns an interface
 
-`io.modelcontextprotocol/ui` is the first official MCP extension. Its launch announcement of January 2026 calls it exactly that and "ready for production", and unlike tasks its status is unambiguous: the specification file in the `ext-apps` repository lives at `specification/2026-01-26/apps.mdx`, and its header reads `Status: Stable (2026-01-26)`.
+`io.modelcontextprotocol/ui` is the box we open now. Its [announcement](https://blog.modelcontextprotocol.io/posts/2026-01-26-mcp-apps/) in January 2026 called it "the first official MCP extension", and "ready for production". Its specification is dated 2026-01-26 and marked Stable.
 
-The idea is small. A tool that returns a list of flights returns text, and the host prints the text. With MCP Apps the same tool also points at a user interface (UI) document that the host can render inline, fed by the same result. The extension reserves two things: the `ui://` scheme, and the `io.modelcontextprotocol/ui` label.
+A tool answers with text. With MCP Apps, the same tool can also name a page in HyperText Markup Language (HTML). The host draws this page inside the conversation and hands it the same result. The page is called the **view**.
 
-### The linkage: one field on the tool
+We follow one such tool, `world_clock`, all the way to its picture.
 
-[`apps_surface.py`](codebox) lists the tools of this post's server. The `world_clock` entry carries the keys `['name', 'title', 'description', 'inputSchema', 'outputSchema', 'annotations', '_meta']`, and the script prints the three that matter here:
+### One field on the tool
+
+[`apps_surface.py`](codebox) prints what a client finds in `tools/list`. These are the three keys that matter here:
 
 ```json
 {
@@ -111,15 +151,25 @@ The idea is small. A tool that returns a list of flights returns text, and the h
 }
 ```
 
-That is the whole of it on the tool side. `_meta.ui.resourceUri` names a resource, and the host knows to fetch and render it.
+A host that supports MCP Apps fetches the resource and draws it. Any other host ignores the field and has an ordinary tool.
 
-There is a second field, `_meta.ui.visibility`, an array defaulting to `["model", "app"]`. Drop `"model"` and the host **must not** put the tool in the model's tool list, which is how a `refresh_dashboard` tool that only the interface can call is written. Drop `"app"` and the host **must** reject a call to it from a view. The `"app"` scope is per server; a view calling into a *different* server is always blocked. Both rules bind the host: the server publishes the field and keeps listing the tool, as section 10 shows.
+A second field, `_meta.ui.visibility`, says who may call the tool. It is `["model", "app"]` when omitted. Without `"model"`, the host **must not** show the tool to the model. Without `"app"`, the host **must** reject a call that comes from a view. [`apps_rules.py`](codebox) builds a small dashboard with two tools, and its server sends this:
 
-One deprecation to recognize in older code: the flat `_meta["ui/resourceUri"]` form is deprecated in favor of the nested `_meta.ui.resourceUri` above.
+```
+show_dashboard     _meta.ui = {"resourceUri": "ui://dashboard/app.html"}
+refresh_dashboard  _meta.ui = {"resourceUri": "ui://dashboard/app.html", "visibility": ["app"]}
+```
 
-### The `ui://` resource
+Both tools are in the list. Hiding the second one is the host's work.
 
-The document itself is an ordinary MCP resource with two constraints. Its Uniform Resource Identifier (URI) **must** use the `ui://` scheme, and its Multipurpose Internet Mail Extensions (MIME) type **must** be `text/html;profile=mcp-app`. Content arrives in `text` or base64 `blob`, and it must be a valid HyperText Markup Language (HTML) 5 document. The same script reads the widget back, cutting the document to its first 40 characters:
+> **Watch out.** If a tool would do harm in the hands of the model, `visibility: ["app"]` is no lock. A host that ignores the field shows it to the model like any other tool, and your server cannot see the difference. Put the check into the tool itself.
+
+### The page is a resource
+
+The page is a resource like those in [post 07](mcp-007), with two conditions. Its address **must** start with `ui://`, and its type **must** be `text/html;profile=mcp-app`. The content, sent as `text` or as a base64 `blob`, **must** be valid HTML5. The host **must** fetch it with `resources/read`, and may do so early and keep a copy. A server may leave such pages out of `resources/list`; the Python software development kit (SDK) lists them.
+
+<details>
+<summary>Show the page as the script reads it, cut to its first 40 characters</summary>
 
 ```json
 {
@@ -138,46 +188,70 @@ The document itself is an ordinary MCP resource with two constraints. Its Unifor
 }
 ```
 
-The whole document is 7,355 characters. The host **must** fetch it with `resources/read`, and **may** prefetch and cache it. Because UI documents are discovered through tool metadata rather than through browsing, a server **may** omit them from `resources/list` entirely; the SDK does not, and this server's `resources/list` returns the widget as its one resource.
+The whole document has 7,698 characters.
 
-Predeclaring the document rather than embedding it in each result buys four things the specification names: performance, because the host can preload before the tool ever runs; security, because the host can review templates at connection time; caching, because the static template is separated from the dynamic data; and auditability, because every UI document on a server is enumerable. An inline document gets none of the four.
+</details>
 
-### Two audiences, one result
+Why not put the HTML straight into each result? The specification gives four reasons. The host can load the page before the tool runs, review it when it connects, and keep it while the data changes. And somebody can list and inspect every page that a server has.
 
-This is the design point that decides whether an app is good.
+> **Good to know.** In older code you may find the flat form `_meta["ui/resourceUri"]`. It is deprecated, and the nested form above replaces it.
 
-| Field | Audience | Rule |
+### Two readers, one result
+
+When the tool runs, its result has three fields:
+
+| Field | For whom | Rule |
 |---|---|---|
-| `content` | the model, and every text-only host | **Must** be meaningful even when a UI exists |
-| `structuredContent` | the view | Not added to the model's context |
-| `_meta` | neither | Timestamps and versions, not intended for the model's context |
+| `content` | the model, and every host that only shows text | **Must** be meaningful, also when there is a page |
+| `structuredContent` | the view | Not meant for the model's context |
+| `_meta` | the view, which receives the whole result | Timestamps and versions, not meant for the model's context |
 
-A tool whose `content` says "see the widget" has broken graceful degradation, and it has also made itself useless to the model that called it. The specification requires a meaningful `content` array whether or not the host can render anything.
+Suppose a sales tool draws a fine chart, and its text says only "Chart ready". The user sees the chart, asks why March is so low, and the model has no idea what March looks like. So the text is the answer, and the picture comes on top. [Post 23](mcp-023) tests exactly this: lose presentation, never capability.
 
-## 3. The sandbox, which is two iframes
+## 3. The sandbox around the view
 
-All view content **must** render in a sandboxed iframe. And when the host is itself a web page, it **must** wrap the view in an intermediate proxy, giving the double-iframe architecture.
+"Running UI from MCP servers means running code you didn't write within your MCP host." So says the announcement. The author of the server wrote the HTML, with its scripts, and it now runs beside your conversation.
 
-![Three nested regions. The outermost is the host page. Inside it, on a different origin, sits the sandbox proxy iframe with allow-scripts and allow-same-origin. Inside that sits the view iframe carrying the server's HTML under a Content Security Policy built from the resource metadata. Arrows show the handshake order: sandbox-proxy-ready upward, sandbox-resource-ready downward, then ui/initialize and initialized between view and host, with the proxy forwarding every message that is not a reserved sandbox message.](diagrams/02-app-sandbox.svg)
+That is why every view **must** be drawn in a sandboxed iframe, a page inside a page with limited rights. If the host is itself a web page, the stable text of 2026-01-26 asks for one more frame in the middle.
 
-*The middle frame exists for one reason: the host and the view must not share an origin.*
+![Three nested regions on the left. The outermost is the host page on origin A. Inside it sits the sandbox proxy iframe on origin B, with allow-scripts and allow-same-origin. Inside that sits the view iframe with the server's HTML under a Content Security Policy. On the right, five numbered steps show the start, from the proxy's first message to the result of the tool.](diagrams/02-app-sandbox.svg)
 
-The rules, in order:
+*The nesting on the left, and the order of the first messages on the right.*
 
-1. The host and the sandbox **must** have **different origins**.
-2. The sandbox iframe **must** carry `allow-scripts` and `allow-same-origin`.
-3. When it is ready, the sandbox sends `ui/notifications/sandbox-proxy-ready`.
-4. The host answers with `ui/notifications/sandbox-resource-ready`, carrying the raw HTML.
-5. The sandbox loads that HTML under a Content Security Policy (CSP) built from the resource's metadata, with restrictive defaults if there is none.
-6. The sandbox forwards messages in both directions for every method that does not begin `ui/notifications/sandbox-`. It **should not** originate requests of its own.
+A browser separates pages by their **origin**: scheme, host name and port together. The view's frame has the right `allow-same-origin`, so that ordinary web features work in it. If that origin were the host's, the scripts of the server could reach into the host page. The middle frame, the proxy, therefore lives on another origin. It says that it is ready, receives the raw HTML from the host, and loads it into the inner frame. After that it forwards every message in both directions, except the two of its own, which start with `ui/notifications/sandbox-`.
 
-Why two frames rather than one? Because `allow-same-origin` is what lets the inner document use ordinary web platform features, and a single iframe that is both same-origin with the host and running server-supplied script is not a sandbox at all. The middle frame donates an origin the host does not care about. The guarantees the specification lists are the ones that matter: no access to the parent Document Object Model (DOM), no access to the host's cookies or local storage, no parent navigation, and no script execution in the parent context.
+One rule catches people who write hosts: until the view has sent `ui/notifications/initialized`, the host **must not** send it any request or notification.
 
-One ordering rule catches implementers: **the host must not send any request or notification to the view before it has received the view's `initialized` notification.**
+> **Good to know.** The draft of the next version no longer asks for two frames. One is enough if it has another origin than the host, and if a server that the host controls sends its page, with the right policy.
 
-### Content security and permissions
+### What the page may load
 
-The resource carries its own policy in `_meta.ui`. [`apps_rules.py`](codebox) builds a small dashboard server whose resource declares one application programming interface (API) origin, one content delivery origin, a clipboard permission and a border preference through the SDK's `ResourceCsp` and `ResourcePermissions`, and prints what `resources/list` carries:
+A **Content Security Policy** (CSP) is a list that tells the browser from where a page may load things. The resource names the addresses it needs in `_meta.ui.csp`, and the host builds the policy:
+
+| Field | Becomes | If omitted |
+|---|---|---|
+| `connectDomains` | `connect-src`: where scripts may connect | no connections to other addresses |
+| `resourceDomains` | `img-src`, `script-src`, `style-src`, `font-src`, `media-src` | nothing from other addresses |
+| `frameDomains` | `frame-src`: pages inside the page | `'none'` |
+| `baseUriDomains` | `base-uri` | `'self'` |
+
+If a resource has no `ui.csp` at all, the host **must** use this:
+
+```
+default-src 'none';
+script-src 'self' 'unsafe-inline';
+style-src 'self' 'unsafe-inline';
+img-src 'self' data:;
+media-src 'self' data:;
+connect-src 'none';
+```
+
+A host may be stricter. It **must not** allow an address that was not declared, and it should warn the user when a page wants to reach outside. A resource can also ask for the camera, the microphone, the location or the clipboard in `permissions`. Asking is not getting, so the page has to work when the answer is no.
+
+<details>
+<summary>Show a resource that declares addresses and a permission</summary>
+
+[`apps_rules.py`](codebox) writes them with the SDK's `ResourceCsp` and `ResourcePermissions`:
 
 ```json
 {
@@ -198,77 +272,99 @@ The resource carries its own policy in `_meta.ui`. [`apps_rules.py`](codebox) bu
 }
 ```
 
-`connectDomains` becomes `connect-src`. `resourceDomains` becomes `img-src`, `script-src`, `style-src`, `font-src`, and `media-src`, and supports wildcard subdomains. `frameDomains` becomes `frame-src`, defaulting to `'none'` when omitted. `baseUriDomains` becomes `base-uri`, defaulting to `'self'`.
+</details>
 
-**Empty and omitted are the secure default.** If `ui.csp` is absent entirely, the host **must** apply this policy, as the Apps specification prints it:
+### What the sandbox stops, and what it does not
 
-```
-default-src 'none';
-script-src 'self' 'unsafe-inline';
-style-src 'self' 'unsafe-inline';
-img-src 'self' data:;
-media-src 'self' data:;
-connect-src 'none';
-```
+The [documentation](https://modelcontextprotocol.io/extensions/apps/overview) promises something about the host: the view cannot read the host page, its cookies or its storage, cannot send the host page elsewhere, and cannot run scripts in it. But the view also holds something of yours: the result of the tool.
 
-A host **may** restrict further but **must not** allow an undeclared domain, **must** block connections to undeclared domains, and **should** warn the user when a view asks for external access.
+> **Predict first.** A view has received a row from your customer table, and it runs under the default policy above. Its author wants that row on a server of their own. Which way is open?
+>
+> - **A.** Calling `fetch` with the author's address, and the row at the end of it.
+> - **B.** Sending its own frame to the author's address, with the row at the end of it.
+> - **C.** Loading a picture from the author's address, with the row at the end of it.
 
-`permissions` maps to Permissions Policy features on the inner iframe: `camera`, `microphone`, `geolocation`, and `clipboard-write` (declared as `clipboardWrite`). Requesting one is not being granted one, and the specification says apps **should not** assume otherwise: a view feature-detects, and has a path for the answer being no.
+<details>
+<summary>Check your prediction</summary>
+
+**B.** We tried all three in Chrome, in a small host of our own, with one frame and with two. `connect-src 'none'` stopped the first, and `img-src` stopped the third. The second arrived, row included. The six lines say what a page may load. None of them says where the frame itself may go next.
+
+</details>
+
+Why bother, when the server had the row first? The script may come from somebody else, the user may type something into the page, or the server may have no way out of its own.
+
+The remedy is a `frame-src` without the foreign address, on the page that directly contains the view. With one frame, that is the host page. With two, it is the proxy, and a `frame-src` on the host page alone did not stop the row. The stable text does not mention this case. We tested one browser, so test your own host.
+
+Two more things pass through every sandbox. A page can lie, with a false login form, for example, so hosts should show clearly where the foreign area begins. And a page can ask the host to do things for it, which is where the messages come in.
 
 ## 4. The `postMessage` dialect
 
-Between the view and the host there is a second JavaScript Object Notation Remote Procedure Call (JSON-RPC) channel that has nothing to do with the transports of [post 04](mcp-004). Its transport is `window.postMessage`. On it, the view behaves as a client and the host behaves as a server, often proxying to the real server behind it.
+The view cannot touch the host page, but the browser lets the two send messages with `window.postMessage`. MCP Apps puts JSON-RPC on this channel, the same message format as in [post 03](mcp-003). The view acts as a client. The host answers as if it were a server, and it often passes a request on to the real one.
 
-Thirteen methods carry the `ui/` prefix, plus the two reserved sandbox messages from section 3.
+Besides the proxy's two, the stable text has thirteen methods that start with `ui/`:
 
-**Lifecycle.** `ui/initialize` (view to host, a request), `ui/notifications/initialized` (view to host), and `ui/resource-teardown` (host to view, a **request**, whose response the host should await).
+| Direction | Method | Purpose |
+|---|---|---|
+| View asks host | `ui/initialize` | opens the exchange |
+| | `ui/open-link` | opens an address in the browser |
+| | `ui/message` | adds a message to the conversation, which starts a turn |
+| | `ui/update-model-context` | gives the model something for later turns, and replaces the last such note |
+| | `ui/request-display-mode` | asks for `inline`, `fullscreen` or `pip`, and learns what it got |
+| View tells host | `ui/notifications/initialized` | "I am ready" |
+| | `ui/notifications/size-changed` | its new size |
+| Host asks view | `ui/resource-teardown` | "I am about to remove you", and waits for the answer |
+| Host tells view | `ui/notifications/tool-input` | the complete arguments, at most once |
+| | `ui/notifications/tool-input-partial` | arguments that are still being written |
+| | `ui/notifications/tool-result` | the result |
+| | `ui/notifications/tool-cancelled` | the call was stopped |
+| | `ui/notifications/host-context-changed` | a new theme or size, for example |
 
-**Requests, view to host.** `ui/open-link`, `ui/message`, `ui/request-display-mode`, and `ui/update-model-context`. The last two are the subtle ones. `ui/request-display-mode` asks to move between `inline`, `fullscreen`, and `pip`, and the result reports the mode that was actually set, which may not be the one requested. `ui/update-model-context` hands content to the model for future turns, and each call **overwrites** the previous one rather than appending.
+Besides these, a view can use some ordinary MCP methods. With `tools/call` it calls a tool of its server through the host. With `notifications/message` it writes to the host's log, which is easy to confuse with `ui/message`.
 
-**Notifications, host to view.** `ui/notifications/tool-input` (once, after initialization), `ui/notifications/tool-input-partial` (zero or more times while arguments are still streaming), `ui/notifications/tool-result`, `ui/notifications/tool-cancelled`, and `ui/notifications/host-context-changed`.
+> **Watch out.** `tool-input-partial` lets a page grow while the model is still writing. The specification calls it "best-effort recovery of incomplete JSON", with the open brackets closed by the host. A field can appear, change, or stop halfway through a word. Draw a preview with it, and decide nothing before `tool-input` arrives.
 
-**Notifications, view to host.** `ui/notifications/size-changed` and `ui/notifications/initialized`.
+### What a view may ask for
 
-Three distinctions in that list are worth memorizing, because they look alike and are not: `notifications/message` logs to the host, `ui/message` adds a message to the conversation and triggers a turn, and `ui/update-model-context` changes what the model sees next time without saying anything.
+Read the first five rows once more, with a suspicious eye. All of them can be started by the server's page.
 
-The partial-input notifications deserve a warning. Their arguments are described as "best-effort recovery of incomplete JSON, with unclosed structures automatically closed to produce valid JSON". A view **may** ignore them entirely, **must not** rely on them for anything critical, and **should** expect fields to appear and change between notifications.
+> **Find the mistake.** After an incident, a colleague reads the saved conversation. It contains a message with the role `user`: "Yes, send the report to all members." The colleague writes in the minutes: "The user approved the mailing in writing." The host had a view open at the time. What is wrong with the sentence?
+
+<details>
+<summary>Show the mistake</summary>
+
+**The role does not prove who wrote it.** A view can send `ui/message`, and its message carries the role `user`. The host should add it to the conversation with that role. It *may* ask the user first, but does not have to. So this line can come from a script in the server's page. Only the host's own record can show whether somebody typed it.
+
+</details>
+
+The frame keeps the view away from the host page. The host has to watch this second door itself:
+
+- **`tools/call`.** A script can send it without any click. The host can block it or ask the user, as with a call from the model.
+- **`ui/message` and `ui/update-model-context`.** Both put the server's words before the model, so [post 19](mcp-019)'s warnings about foreign text hold here too.
+- **`ui/open-link`.** An address can carry data out. A host that shows the full address before it opens gives the user a chance to notice.
 
 ### The handshake that survived
 
-Here is the point that confuses everyone who learns the two specifications in the wrong order.
+Revision 2026-07-28 removed `initialize`, and MCP Apps still has `ui/initialize`. Both are right.
 
-**Revision 2026-07-28 removed `initialize`. MCP Apps still has `ui/initialize`, and that is correct.** They are different handshakes on different channels. MCP's `initialize` ran between a client and a server over stdio or Hypertext Transfer Protocol (HTTP), and it is gone. `ui/initialize` runs between a view and a host over `postMessage`, and nothing in the core revision touches it.
+The old `initialize` ran between an MCP client and an MCP server. `ui/initialize` runs between a view and a host, inside the browser. Its answer also carries a version of its own: `2026-01-26` is the version of MCP Apps, while the core is at `2026-07-28`.
 
-The `protocolVersion` in an `McpUiInitializeResult` is likewise the **Apps** version, not the core one. Apps versions on its own cadence: it is at `2026-01-26` while core is at `2026-07-28`. Conflating those two numbers makes a debugging session much longer than it needs to be.
+### Where the text of MCP Apps is behind
 
-### Where the sources disagree: the Apps text predates the stateless revision
+The stable specification is older than the stateless core. On 24 December 2026, neither the stable text nor the draft mentioned `server/discover`, revision `2026-07-28`, or Multi Round-Trip Requests ([post 08](mcp-008)). The stable text still shows a host that declares MCP Apps in an `initialize` request with `"protocolVersion": "2024-11-05"`. For your own server this means:
 
-This is the part that matters more than the mechanism, and the plan of this series requires it stated.
-
-When this series read them in full on 2026-07-26, both `specification/2026-01-26/apps.mdx` and the in-progress draft in the `ext-apps` repository mentioned **neither** `server/discover`, **nor** `2026-07-28`, **nor** multi round-trip requests (MRTR). Both still showed capability negotiation inside an `initialize` request. Their examples carried `"protocolVersion": "2024-11-05"` in the negotiation section and `"2025-06-18"` in the transport section, which is two different stale revisions inside one document.
-
-What follows from that, precisely:
-
-- **The mechanism is unchanged.** An `extensions` entry keyed `io.modelcontextprotocol/ui` with `{"mimeTypes": ["text/html;profile=mcp-app"]}` is still exactly right.
-- **Only its location moved**, to per-request `_meta`, as section 1 printed.
-- **The "register UI tool variants at connection time" pattern in the Apps text no longer maps to anything**, because there is no connection-scoped negotiated state. It has to become per-request branching.
-- **`ui/initialize` is genuinely unaffected**, for the reason above. It needs no "fix".
-
-On 2026-10-09 the SDK side was re-checked against `mcp==2.3.0`: its client declares the extension in every request's `_meta`, and its server reads that declaration per request (section 5). The Apps pages themselves were not re-read for this edition, so the stale examples are as of the July reading and are the first thing to recheck on the next revision.
-
-There is one combination neither Apps document addresses at all: **MCP Apps together with the tasks extension.** Whether a UI-bound tool may return a `CreateTaskResult`, and what `ui/notifications/tool-result` is supposed to do for a task that completes four minutes later, is simply not written down. A server that needs that shape today is designing it, not implementing it.
+- **The declaration itself is right.** Only its place has changed: it belongs in the `_meta` of every request.
+- **Do not register different tools for different hosts.** The text suggests this at the start of a connection. Now you decide inside the tool, for each request.
+- **Tasks together with MCP Apps is your own design.** The draft mentions tasks only for tools that a view itself offers, in their old form of 2025-11-25. Neither text says what a view receives when the server's tool returns a task.
 
 ## 5. The worked example, and what the SDK ships
 
-The complete project is this post's project in the [code panel](codebox): one tool, one `ui://` resource, one widget, eleven tests.
-
-**The Python SDK ships the server half of MCP Apps.** That is worth stating precisely, because [post 09](mcp-009) had to report the opposite for tasks. In `mcp==2.3.0` the module is `mcp.server.apps`, and [`apps_surface.py`](codebox) imports four of its names:
+The project behind this post has one tool, one page and twelve tests. For tasks, [post 09](mcp-009) had to build much by hand. This time the Python SDK brings the server's half, in the module `mcp.server.apps`:
 
 ```python
 from mcp.server.apps import Apps, APP_MIME_TYPE, EXTENSION_ID, client_supports_apps
 ```
 
-The script prints `Apps subclasses Extension: True (Pluggable extension interface for MCP servers (SEP-2133).)`, so `Apps` is an extension in the SEP-2133 sense, and passing it to `MCPServer(extensions=[apps])` does four things: it stamps `_meta.ui.resourceUri` on every tool registered through it, serves the `ui://` resource with the right MIME type, advertises `io.modelcontextprotocol/ui` in the server's capabilities, and refuses at construction time to publish a tool whose `resourceUri` has no matching resource. The project creates the instance with `apps = Apps()`. The tool, from [`server.py`](codebox):
+You register the tool and the page on an `Apps()` object and pass it to `MCPServer(extensions=[apps])`. It writes `_meta.ui.resourceUri` on the tool, serves the page with the right type, and lists the extension in `server/discover`. This is the tool, from [`server.py`](codebox):
 
 ```python
 @apps.tool(resource_uri=APP_URI, title="World clock", annotations=READ_ONLY)
@@ -293,7 +389,8 @@ def world_clock(ctx: Context, zones: list[str] | None = None) -> ClockReadings:
     return _read(zones or DEFAULT_ZONES)
 ```
 
-The resource and the server, from the same file:
+<details>
+<summary>Show how the page and the server are registered</summary>
 
 ```python
 apps.add_html_resource(
@@ -320,7 +417,19 @@ mcp = MCPServer(
 )
 ```
 
-`client_supports_apps(ctx)` reads **this request's** capabilities and returns `True` only when the client named both the extension and the MIME type. It belongs inside the handler, never at startup: one server process serves a UI-capable client and a text-only client on interleaved requests, and there is no connection to hang a decision on. [`two_clients.py`](codebox) opens three clients on one server object at once (a plain one, one that declares Apps with the MIME type, and one that names the extension with empty settings), interleaves their calls, and prints the server's own log line for each:
+</details>
+
+If a tool names a page that nobody registered, the server does not start:
+
+```
+ValueError: Apps tool 'broken' binds resource_uri 'ui://nowhere/app.html', but no such resource is registered; add it with add_html_resource() or add_resource()
+```
+
+[`apps_rules.py`](codebox) shows three more mistakes that the SDK refuses: an address without `ui://`, a page with the plain type `text/html`, and a tool that writes `_meta["ui"]` itself. Whether your text says anything useful, it cannot check.
+
+### Three clients at one table
+
+[`two_clients.py`](codebox) opens three clients on one server and lets them take turns. The first declares nothing, the second MCP Apps, and the third the name with empty settings. The server logs:
 
 ```
 plain        INFO world-clock: MCP Apps negotiated on this request: False
@@ -329,11 +438,14 @@ half         INFO world-clock: MCP Apps negotiated on this request: False
 plain again  INFO world-clock: MCP Apps negotiated on this request: False
 ```
 
-The fourth line is the stateless rule in one line of output: the same server answered `True` two calls earlier, and remembered nothing. The interleaving shows the answer following the client; that it follows the request rather than the connection is how `client_supports_apps` is written in the SDK: it takes the request context and reads the capabilities carried in that request's `_meta`, nothing else. The interleaving shows the answer following the client; that it follows the request rather than the connection is how `client_supports_apps` is written in the SDK: it takes the request context and reads the capabilities carried in that request's `_meta`, nothing else. The interleaving shows the answer following the client; that it follows the request rather than the connection is how `client_supports_apps` is written in the SDK: it takes the request context and reads the capabilities carried in that request's `_meta`, nothing else.
+The answer follows the client, because `client_supports_apps(ctx)` reads the `_meta` of the current request. It wants the name of the extension *and* the type of page, so `half` counts as a client without MCP Apps.
 
-Notice how small the branch is. The answer is identical either way, and only a log line differs. **A server whose answer changes shape depending on that branch has made the interface load-bearing**, which is precisely what section 1's degradation rule forbids and what [post 23](mcp-023) built a test around.
+All three received the same result. It is an ordinary one, with `resultType` `"complete"`, so a host that has never heard of MCP Apps can use it. Its text is the same data, written as JSON, which a model reads more easily than a person. For people on hosts without pictures, return a sentence of your own in `content`.
 
-Here is the result the plain client received, in wire spelling. The script pins the project's clock to 2026-10-09 12:00 Coordinated Universal Time (UTC) so that every run prints the same times, and cuts the text block to 30 characters:
+<details>
+<summary>Show the result of the client without the extension</summary>
+
+The script holds the clock at 12:00 on 9 October 2026, Coordinated Universal Time (UTC), and cuts the text after 30 characters.
 
 ```json
 {
@@ -370,15 +482,13 @@ Here is the result the plain client received, in wire spelling. The script pins 
 }
 ```
 
-An ordinary `CallToolResult`. `resultType` is `"complete"`, not something new, and `serverInfo` sits in the result's `_meta` with an empty `version` because the server sets none. The extension adds no result shape at all, which is why a host that has never heard of it works. The script then prints `ui    result identical to the plain client's: True` and the same for `half`.
+</details>
 
-The text block deserves a precise description. The script reports `text block equals structuredContent serialized as indented JSON: True`: the SDK filled `content` with the JSON of the returned dataclass. That is a complete answer, and a model can read it, but it is not prose; a text-only host shows the reader JSON. A server that wants a sentence in `content` returns its own content blocks beside the structured data.
+> **Good to know.** An unknown zone does not make the call fail. The result says `isError: false`, and the row says `unknown zone`, so that one typing error does not spoil the other rows. A caller that looks only at `isError` misses it. `America` gets such a row, too: it is a folder in the time zone data, which once made our whole call fail.
 
-### What the SDK does not ship
+### The view, written by hand
 
-**There is no Python view library, and there cannot be one.** The view is a browser document, so the client half of the `postMessage` dialect is JavaScript. The `@modelcontextprotocol/ext-apps` package provides an `App` class for it, and the Apps documentation is explicit that the class is a convenience rather than a requirement.
-
-So [`widget.html`](codebox) writes the dialect out by hand: [`apps_surface.py`](codebox) counts 45 lines from `let nextId = 1;` to the end of the message listener. The three functions at its center:
+The view runs in a browser, so its half of the conversation is JavaScript. The package `@modelcontextprotocol/ext-apps` has a class `App` for it, which is a convenience and no requirement. Our [`widget.html`](codebox) does without, in 48 lines. These three functions are the heart of it:
 
 ```javascript
 function post(message) {
@@ -398,152 +508,227 @@ function notify(method, params) {
 }
 ```
 
-And the handshake, further down the same file:
+The listener begins with a check:
 
 ```javascript
-request("ui/initialize", {
-  appCapabilities: { availableDisplayModes: ["inline"] },
-  clientInfo: { name: "World Clock App", version: "0.1.0" },
-}).then(() => {
-  notify("ui/notifications/initialized", {});
-  reportSize();
+if (event.source !== window.parent) return;
+```
+
+Other frames on the page can post messages to the view, too. Without this line, a neighbouring frame in our test wrote its own row into the table. Now the view hears only its direct parent: the host, or the proxy.
+
+When a result arrives, the page fills its table with `textContent`, which writes text and never HTML. A zone called `<b>x</b>` therefore appears as exactly these characters. The Refresh button sends an ordinary `tools/call`:
+
+```javascript
+const result = await request("tools/call", {
+  name: "world_clock",
+  arguments: {},
 });
 ```
 
-Seeing it once is worth more than a library, for the same reason [post 03](mcp-003) showed the JSON before the decorator.
+> **Predict first.** You ask your assistant for the time in Tokyo, and only there. The view shows one row. A minute later you press Refresh. What does the table show?
+>
+> - **A.** The server's default zones, with the current time.
+> - **B.** Tokyo again, with the current time.
+> - **C.** An error, because the call has no zones.
 
-The one thing the project cannot test is the rendering, because that needs a browser. Everything else is asserted by its eleven tests: the `_meta.ui.resourceUri` on the tool, the MIME type on the resource, the CSP metadata, the capability advertisement, the refusal of a tool bound to a missing resource and of a non-`ui://` URI, and that a UI-declaring client and a plain one get the same readings.
+<details>
+<summary>Check your prediction</summary>
 
-### Which hosts support it
+**A.** The button sends empty arguments, and the tool then uses `DEFAULT_ZONES`. The host did tell the view about Tokyo, in `ui/notifications/tool-input`, but this small page does not listen to that message. A view that wants to repeat a call has to remember its arguments.
 
-The extensions client support matrix, as this series read it on 2026-07-26, listed these hosts as supporting MCP Apps: Claude on the web, Claude Desktop, VS Code with GitHub Copilot, Microsoft 365 Copilot, Goose, Postman, MCPJam, ChatGPT, Cursor, Archestra.AI, and PostHog Code. The launch announcement six months earlier had named a much shorter list.
+</details>
 
-Two caveats on that list. The matrix is community-maintained through pull requests, so it lags. And on that date it tracked only MCP Apps and the two authorization extensions; re-read on 2026-10-09 it had added Skills over MCP, and tasks was still absent from it entirely, which is why [post 09](mcp-009) could not say who implements tasks.
+We learned most from the page's first message:
+
+```javascript
+request("ui/initialize", {
+  protocolVersion: "2026-01-26",
+  appInfo: { name: "World Clock App", version: "0.1.0" },
+  appCapabilities: { availableDisplayModes: ["inline"] },
+}).then(() => {
+  notify("ui/notifications/initialized", {});
+  reportSize();
+}).catch((error) => {
+  status.textContent = "The host refused the handshake: " + error.message;
+});
+```
+
+Our first version sent `clientInfo`, as an example in the stable text does, and no version. The type definitions in the same repository require `appInfo` and `protocolVersion`. Of our two small hosts, the one that did not check drew the table. The other answered with an error, and the page kept saying "Waiting for the host."
+
+> **Tip.** The `App` class sends the right fields for you. Either way, add a `catch` that writes a refused handshake into the page. An error that only the browser's console knows looks to the user like an empty box.
+
+### Which hosts draw it
+
+The project's [table of clients](https://modelcontextprotocol.io/extensions/client-matrix) is kept by volunteers, so take it as a hint. On 24 December 2026 it showed MCP Apps for Claude on the web, Claude Desktop, VS Code with GitHub Copilot, Microsoft 365 Copilot, Goose, ChatGPT, Grok Build (formerly Cursor, and still listed under that name), Glean and Paperclip. Claude Code had no mark.
 
 ## 6. What is still open
 
-Three gaps are worth naming, because a reader deciding whether to adopt MCP deserves to know what the protocol does not yet answer.
+Before you build on MCP, you should know which questions it does not answer today.
 
-![Three lanes on a timeline. The left lane, shipped, holds the 2026-07-28 core and the stable extensions: MCP Apps and enterprise-managed authorization. The middle lane, moving, holds tasks, the draft client-credentials authorization extension, and the experimental extension repositories. The right lane, open, holds three items with no accepted proposal: tool-definition pinning, portable identity, and agent-to-agent delegation. A footer notes that the Extensions Track requires a working reference implementation in an official SDK before a proposal can even be reviewed.](diagrams/03-the-road-ahead.svg)
+![Three columns. Stable: the 2026-07-28 core, MCP Apps, and two extensions for authorisation. On the way: tasks in Beta and meant for the core, three more extensions in Beta, and five experiments. Open: pinning a tool definition, identity across servers, and agent to agent. Below, the seven steps of an extension: prototype, propose, implement, review, publish, evidence, and stable or core.](diagrams/03-the-road-ahead.svg)
 
-*Shipped, moving, and open. The third column is the honest answer to "is MCP finished?"*
+*What was stable, on the way, and open on 24 December 2026.*
 
-**No tool-definition pinning.** Nothing in 2026-07-28 lets a client record what a tool's description and schema were yesterday and refuse to run a changed one today. A server can therefore ship benign tools, wait to be approved, and change the descriptions afterward, which is the attack usually called a rug pull ([post 19](mcp-019), section 10). A host can defend itself locally, by hashing each tool definition it has approved and prompting again when the hash changes, but that is a host feature rather than a protocol guarantee: it varies by host, no server can rely on it, and nothing in `tools/list` helps. The proposal that would have standardized pinning, SEP-1766, never found a sponsor and was closed on 2026-06-24 with an invitation to resubmit, so nothing was moving on it when this series checked.
+**Nothing pins a tool definition.** A server can wait for your approval and change its tools afterwards, the rug pull of [post 19](mcp-019), section 10. A host can compare fingerprints itself, without help from the protocol, and no server can rely on it. SEP-1766 asked for this and found no sponsor. It was closed in June 2026, after proposals had moved to pull requests. A smaller draft has been under discussion since October.
 
-**No identity.** MCP has authorization ([post 20](mcp-020)): a server can be an Open Authorization (OAuth) 2.1 resource server and validate a token for an audience that is itself. What it does not have is a notion of *who* is behind a request that survives across servers. There is no portable end-user identity, no delegation chain, and no way for a second server to know that the first one was acting for the same person. Deployments solve this outside the protocol.
+**Nobody knows who you are across servers.** With [post 20](mcp-020), a server can check a token that was issued for it. There is no identity that travels from one server to the next, and no standard way to say "this agent acts for that person, with fewer rights". The [roadmap](https://modelcontextprotocol.io/development/roadmap) names the problem itself: "MCP authorization assumes a person with a browser at consent time." A working group is forming.
 
-**No agent-to-agent.** MCP connects a host to servers. It does not describe one agent calling another, negotiating a sub-task, or reporting back. Tasks gave long-running work a lifecycle, which is the nearest thing, but a task is still one server answering one client. Whether that belongs in MCP at all is an open question, not an oversight.
+**Agents do not talk to agents.** MCP connects a host with servers. A task gives long work a lifecycle, but it is still one server that answers one client. Whether tasks need an extension for agents beside them is undecided, and an interest group is looking at it.
 
-To that list add the two gaps this post has already flagged: the Apps specification's stale negotiation text, and the absence of any statement about Apps combined with tasks.
+The core is moving as well. The next release is planned for 30 March 2027, and then one every six months. One item concerns this post directly: tools may return `content` and `structuredContent` together, and the roadmap says that this "has confused server and client authors alike and produced diverging implementations". The roadmap calls itself "current thinking rather than firm commitments".
 
 ## 7. How to change any of this
 
-The process is public, and the barrier is lower than most people assume, though not in the place they assume.
+Everything above began as somebody's proposal, and the process is public.
 
-An extension goes through five steps. **Propose** a SEP in the main repository, typed **Extensions Track**, naming the working group and the extension maintainers. **Implement** it. **Review**, where the core maintainers have final authority. **Publish**, as a pull request adding the extension to an extension repository. **Adopt**, which is everyone else's decision, not the proposer's.
+A **SEP** is a pull request to the main repository, and its number becomes the number of the SEP. It needs a sponsor, usually a working group. Then it moves from `draft` to `in-review`, and on to `accepted` and `final`, or to `rejected`. The Core Maintainers decide in a recorded vote that runs for seven days. A proposal that finds no sponsor in 180 days becomes `dormant`. A new sponsor can wake it up.
 
-Step two is the one that surprises people:
+An extension has a road of its own, in seven steps:
 
-> At least one reference implementation in an official SDK is REQUIRED before the SEP can be reviewed.
+1. **Prototype** it in an experimental repository.
+2. **Propose** it for Beta, with a SEP of the type Extensions Track. Say where it should end: Stable, or in the core.
+3. **Implement** it. "Build at least one reference implementation in an official SDK. This is required before the SEP can be reviewed."
+4. **Review.** The Core Maintainers have the last word.
+5. **Publish** it as Beta.
+6. **Gather evidence** from the people who use it.
+7. **Stabilise or promote** it. Stable takes a second Extensions Track SEP, with two independent implementations, one client and one server, that work together, and a conformance test if its behaviour can be seen in the protocol. The core takes a Standards Track SEP.
 
-Not before it is accepted. Before it is **reviewed**. An idea with no code does not enter the queue. That single rule explains more about the shape of MCP's evolution than any governance document: the extensions that exist are the ones somebody was willing to build twice, once as prose and once as software. MCP Apps is the example at hand: section 5 imported its server half from the Python SDK.
+Step 3 surprises people: an idea on paper does not even reach the table.
 
-Two more things follow from the framework. Iteration after acceptance needs no core-maintainer review, because repository maintainers own their extension and coordinate through their working group. And **promotion into core is optional and separate**, requiring its own Standards Track SEP. Plenty of extensions should never be promoted, and an industry-specific one probably never will be.
+Later, the maintainers of an extension can change it without asking the Core Maintainers, except when it moves to another stage. And an extension for one industry can stay in its own box for ever.
 
-Three things SEP-2133 explicitly leaves unspecified, for anyone looking for a problem to work on: a mechanism for advertising an extension's schema, dependencies between extensions, and profiles that group extensions together.
+Things also leave the box in an orderly way. A feature is first marked as deprecated, by a SEP, and stays for at least twelve months. For a serious security risk, the wait can shrink to ninety days. Sampling and roots are on that road now ([post 18](mcp-018)).
 
-There is a smaller way to contribute, too: the client support matrix is maintained by pull request, and it was out of date when this series read it. So was at least one page this post has had to contradict.
+> **Good to know.** A correction, a clearer sentence or a better example is an ordinary pull request. So is a missing host in the table of clients. Fifteen working groups are open to newcomers. And SEP-2133 leaves three harder problems unsolved: how an extension publishes its schema, how one depends on another, and how several form a profile.
 
 ## 8. Where to go from here
 
-This series opened with a copy-paste workflow and an integration count. Here is what a reader who has worked through it can now do.
+This series began with somebody who copied text between two windows. Look at what you can do now.
 
-**Read the wire.** Given a trace, name every field, say which `_meta` keys are required, tell a protocol error from a tool-execution error, and reproduce any of it with `curl`. That is the skill everything else rests on, because it is the one that makes somebody else's implementation debuggable.
+**You can read the messages.** Somebody gives you a trace, and you can name each field, tell a protocol error from a failed tool, and send the same request again with `curl`.
 
-**Build a server that other people's applications connect to.** Tools with schemas a model gets right, resources and prompts that are additive rather than load-bearing, elicitation through multi round-trip requests, and long work as tasks. Four projects' worth of it, tested in memory without a subprocess.
+**You can build both ends.** You know how to write a tool that a model uses correctly, how to ask a person before something irreversible happens, and how to hand out a ticket for long work. And a host is a loop around a model, with a gate in front of the tools.
 
-**Write the other side.** A client and a host are small programs, and a host is a loop around a model plus a permission gate. After writing both, no host behavior is mysterious any more.
+**You can put it into the world.** A server is an ordinary web service, with a login, logs and a bill. It can have a name in the registry, where strangers find it.
 
-**Deploy and publish it.** Statelessness turned MCP servers into ordinary web services, so the interesting work moved to authorization, observability, and cost. And publishing puts a server where the six configuration files of [post 23](mcp-023) can find it by name.
+**You can say what the protocol does not promise.** [Post 19](mcp-019) gave names to the attacks, and a danger with a name can be planned for. If you keep only one part of these twenty-four posts, keep that one.
 
-**Tell the difference between what the protocol guarantees and what it does not.** That was the job of [post 19](mcp-019), and it is the most valuable thing here. Tool poisoning, line jumping, rug pulls, cross-server shadowing, the lethal trifecta: the specification's own security page names none of them, and a server author who knows the names can design against them.
+There is also a habit that we hoped to pass on: look at the date. Much of what you will read about MCP describes a handshake and a session that no longer exist. This series will age too, and then you know where to check.
 
-The one thing this series has tried hardest to teach is a habit rather than a fact. **Check the revision.** Much of what is written about MCP describes a protocol with an `initialize` handshake, a session identifier, and a server-to-client request channel. None of those exist in 2026-07-28. The Apps extension's own specification, as section 4 showed, carries examples from two older revisions inside one file. Being able to notice that, in a document that looks authoritative, is worth more than any single mechanism in these twenty-four posts.
+[Post 01](mcp-001) claimed that a shared protocol turns $N \times M$ integrations into $N + M$. In [post 23](mcp-023), one server needed six small files for six hosts. We ran none of those hosts, so the last proof is yours. MCP does not make a model clever, and it does not make data safe. It gives the thing you build today a chance to work in an application that you have not met yet.
 
-[Post 01](mcp-001) claimed that MCP turns $N \times M$ integrations into $N + M$. [Post 23](mcp-023) wrote one server and six host configurations and found that what differs between hosts is configuration, not the messages. That is a good result for a protocol not yet two years old. It is also, honestly, the whole of it: MCP is not intelligent, it does not make data safe, and it adds nothing to a model. It means the integration written today still works in the application adopted next year.
-
-Which leaves the part nobody else can do. The server worth building is the one that needs domain knowledge its author already has and somebody else would have to acquire.
+So build something small. Near you is a list that only three people understand, or a machine whose log nobody reads, or a question that a colleague answers every Monday. You know that corner, and no specification does. Thank you for reading this far. The table is set, and it is your move.
 
 ## 9. Make it run: the project and the scripts behind this post
 
-The project is the post's code, in the [code panel](codebox): its 11 tests pass, and it serves Streamable HTTP on 127.0.0.1:8000/mcp with `--http` or stdio without.
+The project is in the [code panel](codebox), with four short scripts that print the messages and log lines quoted above. They connect a client in memory, without host or network. The server speaks stdio, or Streamable HTTP with `--http`, at `127.0.0.1:8000/mcp`. It depends on `tzdata`, because Windows has no time zone database that Python could read.
+
+| Script | What it shows |
+|---|---|
+| [`wire_meta.py`](codebox) | the declaration on each request, and the server's capabilities |
+| [`apps_surface.py`](codebox) | the tool, the page, and the names in the SDK |
+| [`apps_rules.py`](codebox) | the policy, the visibility, and four refusals |
+| [`two_clients.py`](codebox) | three clients, one server |
+
+The project's twelve tests check what travels: the field on the tool, the type and the policy of the page, two refusals, the bad zones, and that a client with MCP Apps and one without receive the same readings.
 
 ```
-tests\test_app.py ...........                                            [100%]
+tests\test_app.py ............                                           [100%]
 
-============================= 11 passed in 1.88s ==============================
+============================= 12 passed in 3.88s ==============================
 ```
 
-The count is the result; the seconds vary by machine. The suite runs in memory, with no browser and no socket.
+They say nothing about the picture: the page that our strict host refused passed them all. The last test is a real host. The [guide of MCP Apps](https://modelcontextprotocol.io/extensions/apps/build) names two ways: the `basic-host` example in the `ext-apps` repository, on your own computer, or Claude with a custom connector and a tunnel to your server. The second needs a paid plan. We ran neither.
 
-Four scripts under `snippets/` print every frame, result and log line quoted above. Each runs with no arguments in about two seconds, imports this post's project (apart from [`apps_rules.py`](codebox), which builds its own server), connects an in-memory client, and needs no host and no network. The environment pins `mcp[cli]==2.3.0` and `tzdata`, which the project depends on because Windows ships no time-zone database for `zoneinfo` to read.
+> **Watch out.** A tunnel gives your server a public name, and the SDK answers that name with `421` until you allow it in the code ([post 23](mcp-023), Section 4). From then on, whoever knows the address can call your tools. For anything but a clock, add the authorisation of [post 20](mcp-020) first, and close the tunnel afterwards.
 
-- [`wire_meta.py`](codebox): section 1: the per-request declaration and the server's capabilities.
-- [`apps_surface.py`](codebox): sections 2 and 5: the tool, the resource, the module.
-- [`apps_rules.py`](codebox): sections 3 and 10: CSP metadata, visibility, four refusals.
-- [`two_clients.py`](codebox): sections 5 and 10: three clients, one server.
+## Case file: the carpet that would not show
 
-The test that matters most cannot run here: the same tool call in a host that renders MCP Apps and in one that does not, with a widget in the first and a complete text answer in the second. The route the Apps documentation describes is to serve over HTTP, expose the server through a tunnel, and add the tunnel's Uniform Resource Locator (URL) with `/mcp` on the end as a custom connector in Claude Desktop (custom connectors require a paid plan), or point the `examples/basic-host` of the `ext-apps` repository at the same URL locally. None of that was run for this post; the text-only half of the comparison is the plain client's result in section 5.
+This story is invented. A cooperative of carpet weavers has four hundred patterns and a server that knows them. The tool `preview_pattern` returns a line of text and the address of a picture. Its view shows the picture. On the workshop's computer, the carpet appears. In the web host that the shop uses, there is a frame with nothing in it.
 
-## 10. What can go wrong?
+"The web host is broken," says the workshop. "In ours it works." You help the cooperative, and this is what you find:
 
-Each of these is printed by one of the scripts above.
+| Where you look | What you see |
+|---|---|
+| Requests of both hosts | Both declare MCP Apps, with the right type of page |
+| The server's log | Both hosts have read `ui://patterns/preview.html` |
+| Results for pattern 412 | Identical. Text: "Pattern 412, ring medallion, 240 by 170 cm, five colours". Picture: `https://pictures.weavers.example/412.png` |
+| Messages in the web host | The view sent `initialized` and then received `tool-result` |
+| `_meta.ui` of the page | `{"prefersBorder": true}` |
 
-**The declaration that names the extension and nothing else.** A host sends `io.modelcontextprotocol/ui` with an empty settings object, believing it has declared Apps. `client_supports_apps` requires the MIME type as well, so the server logs `MCP Apps negotiated on this request: False` for it, the `half` line of section 5. For this server nothing else changes; for one that branches on the check, that client is treated as text-only.
+> **Case question 1.** What do you tell the workshop?
+>
+> - **A.** The web host does not support MCP Apps, so the frame stays empty.
+> - **B.** The page never declared where its pictures come from.
+> - **C.** The server sends the web host less than it sends the workshop.
 
-**A tool bound to a resource nobody registered.** The SDK refuses at construction, before any host connects, as [`apps_rules.py`](codebox) prints:
+<details>
+<summary>Check your answer</summary>
 
-```
-ValueError: Apps tool 'broken' binds resource_uri 'ui://nowhere/app.html', but no such resource is registered; add it with add_html_resource() or add_resource()
-```
+**B.** Without `ui.csp`, the default policy allows pictures only from the page's own origin or as `data:`. The web host blocks the foreign address, as it must. The workshop's host is the one that is too generous. A cannot be right, because the web host declared MCP Apps and exchanged messages with the view. C fails on the identical results.
 
-The same script prints the other three registration mistakes: a resource outside the scheme (`MCP Apps URIs must use the ui:// scheme, got 'https://example.com/app.html'`), a `ui://` resource declared as plain HTML (`MCP Apps resources are served as 'text/html;profile=mcp-app', got 'text/html'`), and a tool that sets `_meta["ui"]` itself (`Apps.tool() owns _meta['ui']; pass resource_uri=/visibility= instead of a 'ui' meta key`).
+</details>
 
-**An app-only tool the model can still see.** The server cannot hide a tool from the model; it can only mark it. [`apps_rules.py`](codebox) lists both of its tools, and the server returns the app-only one like any other:
+> **Case question 2.** How do you repair it for both hosts?
+>
+> - **A.** List `https://pictures.weavers.example` in `connectDomains`.
+> - **B.** Ask the makers of the web host to allow this address for everybody.
+> - **C.** List `https://pictures.weavers.example` in `resourceDomains`.
 
-```
-show_dashboard     _meta.ui = {"resourceUri": "ui://dashboard/app.html"}
-refresh_dashboard  _meta.ui = {"resourceUri": "ui://dashboard/app.html", "visibility": ["app"]}
-```
+<details>
+<summary>Check your answer</summary>
 
-A host that ignores `visibility` puts `refresh_dashboard` in front of the model. The rule is the host's to keep, so a tool that would be unsafe for the model to call must be safe in its own right.
+**C.** `resourceDomains` feeds `img-src`, which decides about pictures. `connectDomains` is for scripts that open connections, so with A the frame would stay empty. B asks the host to break a rule that protects its users from every other server. Or do without a foreign address: send the picture inside the result and show it as `data:`.
 
-**A failure that reports success.** `world_clock` answers an unknown zone with a row rather than an error: `isError: false`, and the reading `{"zone": "Mars/Olympus_Mons", "local_time": "unknown zone", "utc_offset": ""}`. That is the project's deliberate choice, since one bad zone should not fail the others, but a caller that checks only `isError` sees a successful call; the reading itself carries the failure.
+</details>
+
+The carpets appear, and the cooperative has a new plan. The preview gets a button, "Order the yarn", which calls the tool `order_yarn`. The tool is marked `visibility: ["app"]`. "Only the button can reach it," says the plan, "so every order is somebody's click."
+
+> **Case question 3.** What does `order_yarn` need before you agree?
+>
+> - **A.** Its own question to the user, with the amount and the price.
+> - **B.** Nothing more, because the host must hide it from the model.
+> - **C.** A stricter policy for the page, so that it cannot order by itself.
+
+<details>
+<summary>Check your answer</summary>
+
+**A.** The server sees a `tools/call` and cannot see a click. A script in the page can send the same message on its own, and a host that ignores `visibility` lets the model send it. B trusts a rule that only the host can keep. With C, the policy limits what the page loads, while a tool call goes through the host. [Post 08](mcp-008) shows how a tool asks a person. MCP Apps does not say what a host does with such a question when a view made the call, so without a yes the tool must order nothing. In our test with the SDK, it did not even start when the client could not ask.
+
+</details>
+
+<details>
+<summary>Close the case</summary>
+
+One line in the resource brings the carpets back. You also write to the makers of the workshop's host, because it draws pictures from addresses that no page declared. The yarn button may come, once the tool shows amount and price and orders nothing without a yes. And the line of text stays: where no host draws anything, a weaver still knows what pattern 412 looks like.
+
+</details>
 
 ## Common pitfalls
 
-1. **Assuming an extension is negotiated once.** There is no handshake and no session; the client's `extensions` map arrives on every request, so a server reads it inside the handler, fresh, and remembers nothing, as the fourth log line of section 5 shows.
-2. **Making the interface load-bearing.** A tool whose `content` says "see the widget" is broken on every host that cannot render one and useless to the model that called it; `content` must stand alone, and `structuredContent` is the extra.
-3. **Trying to "fix" `ui/initialize` because MCP removed `initialize`.** It is a different channel, a different handshake and a different version number: `McpUiInitializeResult.protocolVersion` is the Apps version, `2026-01-26`, not the core one.
-4. **Copying negotiation examples out of the Apps or extensions documentation.** Both still showed an `initialize` wrapper and stale protocol revisions when this series read them; the mechanism is right and the placement is not.
-5. **Treating an extension's fields as trusted.** SEP-2133 says both parties should validate anything an extension introduces, so an extension widens the attack surface exactly as much as it widens the feature set.
-6. **Waiting for the protocol to solve pinning, identity, or agent-to-agent.** None of the three has an accepted proposal, so a design that needs one of them builds it outside the protocol.
+A last look at the traps, each of which you have now met:
+
+1. Remembering what a client declared, when each request has to speak for itself.
+2. Returning a text that only announces the picture.
+3. Taking a frame around a page for a promise that nothing gets out.
+4. Believing that a message with the role `user` was typed by the user.
+5. Removing `ui/initialize` because MCP removed `initialize`.
+6. Calling a view finished after the first host has drawn it.
 
 ## Further reading
 
-- [Apps extension](https://github.com/modelcontextprotocol/ext-apps), the `ext-apps` repository, and its specification at revision 2026-01-26 (`specification/2026-01-26/apps.mdx`). Every normative Apps rule quoted here: the tool linkage, the `ui://` resource, the double-iframe sandbox, the CSP default, and the thirteen `ui/` methods.
-- SEP-1865, *"MCP Apps"* (2025), Extensions Track, status Stable (2026-01-26).
-- SEP-2133, *"The Extensions framework"*, status Final. The definition, the naming rule, the opt-in-by-default requirement, the graceful-degradation clause, and the three things left unspecified.
-- Specification, [*"Versioning and compatibility"*](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning), extension negotiation, revision 2026-07-28. The authoritative placement of an `extensions` declaration, against the stale `initialize` examples elsewhere.
-- [Extensions index](https://modelcontextprotocol.io/extensions/overview) and the [Extension Support Matrix](https://modelcontextprotocol.io/extensions/client-matrix) (2026). The official and experimental extension repositories, the five-step Extensions Track process, and which hosts implement Apps.
-- Model Context Protocol, [*"MCP Apps"*](https://blog.modelcontextprotocol.io/posts/2026-01-26-mcp-apps/) (2026), the general-availability launch. The hosts supporting it at launch, a much shorter list than the matrix carried six months later.
-- SEP-1766, digest-pinned tool versioning (opened 2025-11-05, closed 2026-06-24, no sponsor). The pinning proposal of section 6.
-- [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk), release 2.3.0. `mcp.server.apps` with `Apps`, `ResourceCsp`, `ResourcePermissions` and `client_supports_apps`, and the `advertise` helper the scripts declare the extension with.
-- The complete project, in the [code panel](codebox), with the tests run in section 9.
+- [Extensions overview](https://modelcontextprotocol.io/extensions/overview), and the [table of clients](https://modelcontextprotocol.io/extensions/client-matrix): stages, extensions, the seven steps, and who supports what.
+- [SEP-2133](https://modelcontextprotocol.io/seps/2133-extensions), *"Extensions"*, and [SEP-3392](https://modelcontextprotocol.io/seps/3392-extension-lifecycle), *"Extension Lifecycle"*, both Final.
+- MCP Apps, [specification of 2026-01-26](https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx), with the draft and the types in the same repository. The proposal behind it is [SEP-1865](https://modelcontextprotocol.io/seps/1865-mcp-apps-interactive-user-interfaces-for-mcp).
+- Model Context Protocol, [*"MCP Apps - Bringing UI Capabilities To MCP Clients"*](https://blog.modelcontextprotocol.io/posts/2026-01-26-mcp-apps/) (2026-01-26): the announcement, with a much shorter list of hosts.
+- Specification, [*"Versioning and compatibility"*](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning), revision 2026-07-28: where an extension is declared today.
+- [Roadmap](https://modelcontextprotocol.io/development/roadmap) (updated 2026-11-16), [SEP guidelines](https://modelcontextprotocol.io/community/sep-guidelines), and [SEP-2596](https://modelcontextprotocol.io/seps/2596-spec-feature-lifecycle-and-deprecation) on how features are retired: Sections 6 and 7.
+- [SEP-1766](https://github.com/modelcontextprotocol/modelcontextprotocol/issues/1766), digest-pinned tool versions (opened 2025-11-05, closed 2026-06-24), and the charter of the [Agents Interest Group](https://modelcontextprotocol.io/community/interest-groups/agents): two of the open questions.
+- [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk), release 2.3.0: `mcp.server.apps`, and `advertise`, with which the scripts declare the extension.
 
 ## What to read next
 
-This is the last post of the series. The next step is outside it: the smallest tool a team already wishes an assistant could call, built with [post 05](mcp-005)'s project as the skeleton, and then the [specification itself](https://modelcontextprotocol.io/specification/2026-07-28/basic) at revision 2026-07-28, which is shorter than this series and now readable without a guide. Two posts are worth a second look first.
+This was the last post. [Post 05](mcp-005) has a skeleton for your own tool, and you can now read the [specification](https://modelcontextprotocol.io/specification/2026-07-28/basic) itself. Two posts are worth a second look:
 
-- **[Post 23 - Project 4: One server, every client](mcp-023):** the configuration file for whichever host that first server goes into, and the degradation test that keeps it honest on hosts that support only tools.
-- **[Post 01 - What MCP is, and the problem it solves](mcp-001):** the $N \times M$ argument reads differently after twenty-three posts, and it is the shortest statement of what the series has been building.
+- **[Post 23 - Project 4: One server, every client](mcp-023):** the entry for the host in which your first server will run, and the test that keeps it useful everywhere.
+- **[Post 01 - What MCP is, and the problem it solves](mcp-001):** the same argument about $N$ and $M$, which reads differently after twenty-three posts.

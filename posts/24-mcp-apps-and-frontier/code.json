@@ -1,0 +1,35 @@
+{
+  "standard": "2.1.0",
+  "post": "mcp-024",
+  "questions": [
+    {
+      "id": "mcp-024-q11",
+      "type": "code",
+      "track": "run",
+      "difficulty": 3,
+      "outcomes": [
+        "o1"
+      ],
+      "section": "5",
+      "est_minutes": 10,
+      "tags": [
+        "capabilities",
+        "degradation"
+      ],
+      "status": "reviewed",
+      "updated": "2026-12-24",
+      "prompt": "`supports_apps(params)` receives the `params` of one request. Like the SDK's `client_supports_apps`, it should say whether this request declares MCP Apps. At the moment it says `True` for clients that the server must treat as text only, and it raises an error on some requests. Repair it without changing its signature. It returns `True` only if `_meta`, then `io.modelcontextprotocol/clientCapabilities`, then `extensions`, then `io.modelcontextprotocol/ui` leads to a `mimeTypes` list that contains `APP_MIME`. For anything else, also for a missing or malformed declaration, it returns `False`. Use only the standard library.",
+      "kind": "fix",
+      "language": "python",
+      "starter": "APPS = \"io.modelcontextprotocol/ui\"\nAPP_MIME = \"text/html;profile=mcp-app\"\n\n\ndef supports_apps(params):\n    \"\"\"True when this request's _meta declares MCP Apps with the app MIME type.\"\"\"\n    caps = params[\"_meta\"][\"io.modelcontextprotocol/clientCapabilities\"]\n    return APPS in caps.get(\"extensions\", {})\n",
+      "solution": "APPS = \"io.modelcontextprotocol/ui\"\nAPP_MIME = \"text/html;profile=mcp-app\"\n\n\ndef supports_apps(params):\n    \"\"\"True when this request's _meta declares MCP Apps with the app MIME type.\"\"\"\n    meta = params.get(\"_meta\")\n    caps = meta.get(\"io.modelcontextprotocol/clientCapabilities\") if isinstance(meta, dict) else None\n    extensions = caps.get(\"extensions\") if isinstance(caps, dict) else None\n    settings = extensions.get(APPS) if isinstance(extensions, dict) else None\n    mime_types = settings.get(\"mimeTypes\") if isinstance(settings, dict) else None\n    return isinstance(mime_types, list) and APP_MIME in mime_types\n",
+      "tests": "\nCAPS = \"io.modelcontextprotocol/clientCapabilities\"\nUI = \"io.modelcontextprotocol/ui\"\nMIME = \"text/html;profile=mcp-app\"\n\n\ndef request(caps):\n    return {\"name\": \"world_clock\", \"arguments\": {}, \"_meta\": {\n        \"io.modelcontextprotocol/protocolVersion\": \"2026-07-28\", CAPS: caps}}\n\n\ncases = [\n    (\"declares Apps with the MIME type\", request({\"extensions\": {UI: {\"mimeTypes\": [MIME]}}}), True),\n    (\"several MIME types, the app one among them\", request({\"extensions\": {UI: {\"mimeTypes\": [\"text/html\", MIME]}}}), True),\n    (\"names the extension with empty settings\", request({\"extensions\": {UI: {}}}), False),\n    (\"no extensions at all\", request({}), False),\n    (\"plain text/html only\", request({\"extensions\": {UI: {\"mimeTypes\": [\"text/html\"]}}}), False),\n    (\"mimeTypes as a string, not a list\", request({\"extensions\": {UI: {\"mimeTypes\": MIME}}}), False),\n    (\"another extension only\", request({\"extensions\": {\"io.modelcontextprotocol/tasks\": {}}}), False),\n    (\"extensions is null\", request({\"extensions\": None}), False),\n    (\"settings that are not an object\", request({\"extensions\": {UI: True}}), False),\n    (\"declared outside clientCapabilities\", {\"_meta\": {CAPS: {}, UI: {\"mimeTypes\": [MIME]}}}, False),\n    (\"no clientCapabilities key\", {\"_meta\": {\"io.modelcontextprotocol/protocolVersion\": \"2026-07-28\"}}, False),\n    (\"no _meta at all\", {\"name\": \"world_clock\"}, False),\n    (\"mimeTypes as an object keyed by the type\", request({\"extensions\": {UI: {\"mimeTypes\": {MIME: True}}}}), False),\n]\nfor label, params, want in cases:\n    try:\n        got = supports_apps(params)\n    except Exception as error:  # the function must never raise\n        raise AssertionError(f\"{label}: raised {type(error).__name__}: {error}\")\n    assert got is want, f\"{label}: expected {want}, got {got!r}\"\nprint(\"all\", len(cases), \"cases pass\")\n",
+      "expected_output": "all 13 cases pass",
+      "explanation": "The first version only checks that the name is there, so empty settings count as support. It also reads keys that a request may lack. The SDK wants the type inside a list (Section 5). A server that can fall back treats anything less as a client without MCP Apps and does not let the request fail.",
+      "hints": [
+        "Go down one level at a time. Stop at the first level that is missing or is not an object.",
+        "`in` on a string looks for a part of the text. Check that `mimeTypes` is a list before you test for membership."
+      ]
+    }
+  ]
+}
