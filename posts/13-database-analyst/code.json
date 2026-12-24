@@ -1,0 +1,37 @@
+{
+  "standard": "2.1.0",
+  "post": "mcp-013",
+  "questions": [
+    {
+      "id": "mcp-013-q14",
+      "type": "code",
+      "track": "run",
+      "difficulty": 3,
+      "outcomes": [
+        "o3"
+      ],
+      "section": "7",
+      "est_minutes": 8,
+      "tags": [
+        "validator",
+        "python"
+      ],
+      "status": "reviewed",
+      "updated": "2026-12-24",
+      "prompt": "The toy validator below works on a parse tree made of nested tuples `(type, name, children)`, a small version of what a parser like `sqlglot` produces. Syntax that the parser does not know arrives as a `Command` node, and the validator lets it through: a `DO` block, a `VACUUM`, and a `Command` nested inside a `SELECT` all pass. Fix `validate` so that it refuses an opaque `Command` node anywhere in the tree. It must keep every refusal that it already makes, and still allow ordinary reads, including one that mentions `pg_sleep` inside a string literal.",
+      "kind": "fix",
+      "language": "python",
+      "starter": "READ_ROOTS = {\"Select\", \"Union\", \"Intersect\", \"Except\"}\nMUTATIONS = {\"Insert\", \"Update\", \"Delete\", \"Drop\", \"Create\", \"Alter\"}\nBLOCKED = {\"pg_sleep\", \"pg_read_file\", \"set_config\"}\n\n\ndef walk(node):\n    \"\"\"Yield a node and every node below it. A node is (type, name, children).\"\"\"\n    yield node\n    for child in node[2]:\n        yield from walk(child)\n\n\ndef validate(tree):\n    \"\"\"Raise ValueError to refuse the parsed statement; return None to allow it.\"\"\"\n    if tree[0] in MUTATIONS:\n        raise ValueError(f\"{tree[0]} is not a read\")\n    for node in walk(tree):\n        if node is not tree and node[0] in MUTATIONS:\n            raise ValueError(f\"a nested {node[0]} is not a read\")\n        if node[0] == \"Func\" and node[1] in BLOCKED:\n            raise ValueError(f\"function {node[1]} is blocked\")\n",
+      "solution": "READ_ROOTS = {\"Select\", \"Union\", \"Intersect\", \"Except\"}\nMUTATIONS = {\"Insert\", \"Update\", \"Delete\", \"Drop\", \"Create\", \"Alter\"}\nBLOCKED = {\"pg_sleep\", \"pg_read_file\", \"set_config\"}\n\n\ndef walk(node):\n    \"\"\"Yield a node and every node below it. A node is (type, name, children).\"\"\"\n    yield node\n    for child in node[2]:\n        yield from walk(child)\n\n\ndef validate(tree):\n    \"\"\"Raise ValueError to refuse the parsed statement; return None to allow it.\"\"\"\n    # An opaque node is a node no check below can see inside: refuse it anywhere.\n    if any(node[0] == \"Command\" for node in walk(tree)):\n        raise ValueError(\"the parser could not model this statement\")\n    if tree[0] not in READ_ROOTS:\n        raise ValueError(f\"{tree[0]} is not a read\")\n    for node in walk(tree):\n        if node is not tree and node[0] in MUTATIONS:\n            raise ValueError(f\"a nested {node[0]} is not a read\")\n        if node[0] == \"Func\" and node[1] in BLOCKED:\n            raise ValueError(f\"function {node[1]} is blocked\")\n",
+      "tests": "def T(kind, name=\"\", *children):\n    return (kind, name, list(children))\n\n\ndef refused(tree):\n    try:\n        result = validate(tree)\n    except ValueError:\n        return True\n    assert result is None, \"validate returns None when it allows a statement\"\n    return False\n\n\nlimit_1 = T(\"Limit\", \"\", T(\"Literal\", \"1\"))\ndo_block = T(\"Command\", \"DO\", T(\"Literal\", \"$$ BEGIN PERFORM pg_sleep(30); END $$\"))\nvacuum = T(\"Command\", \"VACUUM\", T(\"Literal\", \"FULL users\"))\nnested = T(\"Select\", \"\", T(\"Star\"), T(\"Subquery\", \"\", T(\"Command\", \"CALL\", T(\"Literal\", \"do_it()\"))), limit_1)\nplain = T(\"Select\", \"\", T(\"Column\", \"email\"), T(\"From\", \"\", T(\"Table\", \"users\")), T(\"Limit\", \"\", T(\"Literal\", \"5\")))\nliteral = T(\"Select\", \"\", T(\"Star\"), T(\"From\", \"\", T(\"Table\", \"users\")),\n            T(\"Where\", \"\", T(\"EQ\", \"\", T(\"Column\", \"full_name\"), T(\"Literal\", \"pg_sleep\"))), limit_1)\nunion = T(\"Union\", \"\", T(\"Select\", \"\", T(\"Column\", \"id\")), T(\"Select\", \"\", T(\"Column\", \"id\")), limit_1)\nsleeper = T(\"Select\", \"\", T(\"Func\", \"pg_sleep\", T(\"Literal\", \"30\")), limit_1)\ncte = T(\"Select\", \"\", T(\"With\", \"\", T(\"CTE\", \"\", T(\"Delete\", \"\", T(\"Table\", \"users\")))), T(\"Star\"), limit_1)\ndrop = T(\"Drop\", \"\", T(\"Table\", \"users\"))\nexplain = T(\"Command\", \"EXPLAIN\", T(\"Literal\", \"ANALYZE DELETE FROM users\"))\nmentions = T(\"Select\", \"\", T(\"Star\"), T(\"From\", \"\", T(\"Table\", \"notes\")),\n             T(\"Where\", \"\", T(\"EQ\", \"\", T(\"Column\", \"body\"), T(\"Literal\", \"Command\"))), limit_1)\n\nassert refused(do_block), \"a DO block parses to an opaque Command: refuse it\"\nassert refused(vacuum), \"VACUUM parses to an opaque Command: refuse it\"\nassert refused(nested), \"an opaque Command nested below a Select must be refused too\"\nassert not refused(plain), \"an ordinary SELECT must still be allowed\"\nassert not refused(literal), \"pg_sleep inside a string literal is not a call\"\nassert not refused(union), \"a UNION is a read root\"\nassert refused(sleeper), \"a blocked function must still be refused\"\nassert refused(cte), \"a DELETE inside a CTE must still be refused\"\nassert refused(drop), \"a DROP must still be refused\"\nassert refused(explain), \"EXPLAIN ANALYZE parses to an opaque Command too: refuse the node type, not a list of keywords\"\nassert not refused(mentions), \"the word Command inside a string literal is data, not a node\"\nprint(\"all validate tests passed\")\n",
+      "entry": "python -c \"exec(open('solution.py').read()); exec(open('tests.py').read())\"",
+      "expected_output": "all validate tests passed\n",
+      "explanation": "Section 7's rule is to refuse the opaque node, because no check can see inside it. Walking every node and looking for `Command` catches it at the root and below. The solution also replaces the list of forbidden roots with `READ_ROOTS`, a list of allowed ones, so that a type that nobody thought of is refused as well. A search for the word in the text would refuse the harmless string literal.",
+      "hints": [
+        "The bug is a type of node that none of the checks mentions.",
+        "It can stand at the root or below it, so look at every node that `walk` yields.",
+        "The root check lists the types to refuse. What would a list of allowed types do with a type that nobody thought of?"
+      ]
+    }
+  ]
+}

@@ -2,9 +2,9 @@
 -- security control.
 --
 -- The Python validator in src/pg_analyst/security.py is a parser. It is useful,
--- it catches a lot, and it is defeated by the first thing it did not anticipate.
+-- it catches a lot, and something it did not anticipate can get past it.
 -- What holds when it is wrong is this: a login role that was never granted the
--- ability to do the thing. A grant is not a heuristic.
+-- right to change your tables. A grant is not a heuristic.
 --
 -- Run automatically by docker-compose after 001-seed.sql. By hand, as a
 -- superuser:
@@ -28,8 +28,9 @@ GRANT CONNECT ON DATABASE analytics TO mcp_readonly;
 GRANT USAGE ON SCHEMA public TO mcp_readonly;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO mcp_readonly;
 
--- Tables created later are readable too, without anyone remembering to come
--- back and re-run the grant above.
+-- Tables that this same login creates later are readable too, without anyone
+-- re-running the grant above. That is convenient, and it also covers a table
+-- that nobody meant to show. A stricter file grants each table by name.
 ALTER DEFAULT PRIVILEGES IN SCHEMA public
     GRANT SELECT ON TABLES TO mcp_readonly;
 
@@ -44,15 +45,17 @@ REVOKE CREATE ON SCHEMA public FROM mcp_readonly;
 -- could create them.
 REVOKE TEMPORARY ON DATABASE analytics FROM PUBLIC;
 
--- Every transaction this role opens is read-only, whatever it thinks it is
--- doing. This is what turns an INSERT that slipped past the parser into
--- "ERROR: cannot execute INSERT in a read-only transaction".
+-- Every transaction this role opens is read-only by default. This is what turns
+-- an INSERT that slipped past the parser into
+-- "ERROR: cannot execute INSERT in a read-only transaction". It also refuses
+-- functions such as lo_create, which write without touching a table. A session may
+-- change this default and the two below, but not the grants above.
 ALTER ROLE mcp_readonly SET default_transaction_read_only = ON;
 
--- A statement that runs for more than 30 seconds is killed. This is the answer
+-- A statement that runs for more than 30 seconds is cancelled. This is the answer
 -- to pg_sleep, to a cartesian join, and to every other query whose cost the
--- parser cannot see. Note that it is enforced by the server, so it survives a
--- client that has gone away.
+-- parser cannot see. Note that it is enforced by the server, so it still works
+-- when the client has gone away.
 ALTER ROLE mcp_readonly SET statement_timeout = '30s';
 
 -- A connection idle inside an open transaction for a minute is terminated,

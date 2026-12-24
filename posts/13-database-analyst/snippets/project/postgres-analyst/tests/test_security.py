@@ -14,6 +14,7 @@ from __future__ import annotations
 import pytest
 
 from pg_analyst.security import (
+    DANGEROUS_FUNCTIONS,
     MAX_ROWS,
     QueryPlan,
     SecurityError,
@@ -85,7 +86,7 @@ def test_chained_statements_are_refused():
 
 
 def test_a_mutation_hidden_in_a_cte_is_refused():
-    """The reason this module uses a parser rather than a tokenizer.
+    """The reason this module uses a parser rather than a tokeniser.
 
     PostgreSQL really does execute this, and it really is a `Select` at the
     root, so every check that only looks at the leading keyword lets it past.
@@ -167,6 +168,45 @@ def test_dangerous_functions_are_refused(sql):
     assert "not allowed" in str(excinfo.value)
 
 
+@pytest.mark.parametrize(
+    "sql",
+    [
+        # Run SQL that arrives as text, or read a table that is named in one.
+        "SELECT query_to_xml_and_xmlschema('DELETE FROM users', true, true, '') LIMIT 1",
+        "SELECT table_to_xml('users', true, true, '') LIMIT 1",
+        "SELECT database_to_xml(true, true, '') LIMIT 1",
+        "SELECT * FROM ts_stat('SELECT body FROM notes') LIMIT 1",
+        "SELECT ts_rewrite('a'::tsquery, 'SELECT t, s FROM aliases') LIMIT 1",
+        "SELECT * FROM crosstab('SELECT a, b, c FROM t') LIMIT 1",
+        # Write without a table, take a lock, signal other sessions.
+        "SELECT lo_create(0) LIMIT 1",
+        "SELECT lo_from_bytea(0, 'x') LIMIT 1",
+        "SELECT pg_advisory_lock(1) LIMIT 1",
+        "SELECT pg_try_advisory_xact_lock(1) LIMIT 1",
+        "SELECT pg_notify('jobs', 'stop') LIMIT 1",
+    ],
+)
+def test_functions_that_run_text_write_lock_or_signal_are_refused(sql):
+    with pytest.raises(SecurityError) as excinfo:
+        validate_read_query(sql)
+    assert "not allowed" in str(excinfo.value)
+
+
+def test_a_blocked_name_is_refused_however_it_is_written():
+    """A schema in front, quotes, upper case, a call in FROM: same function."""
+    for name in DANGEROUS_FUNCTIONS:
+        for call in (
+            f"SELECT {name}(1) LIMIT 1",
+            f"SELECT {name.upper()} (1) LIMIT 1",
+            f"SELECT pg_catalog.{name}(1) LIMIT 1",
+            f'SELECT "pg_catalog"."{name}"(1) LIMIT 1',
+            f"SELECT * FROM pg_catalog.{name}(1) AS t LIMIT 1",
+        ):
+            with pytest.raises(SecurityError) as excinfo:
+                validate_read_query(call)
+            assert f"'{name}' is not allowed" in str(excinfo.value), call
+
+
 def test_a_function_name_inside_a_string_literal_is_not_a_function_call():
     """The payoff for walking the AST instead of searching the text.
 
@@ -236,8 +276,8 @@ def test_a_limit_that_cannot_be_checked_up_front_is_refused(sql):
 def test_the_statement_that_runs_is_regenerated_from_the_tree():
     """What executes is what was parsed, not what arrived.
 
-    Anything the parser did not understand cannot survive the round trip, which
-    is what makes comment smuggling and stray trailing whitespace a non-issue.
+    Text that the parser skipped, such as a comment or stray whitespace, does not
+    survive the round trip.
     """
     plan = validate_read_query("SELECT   1 /* ; DROP TABLE users */ LIMIT 1  ")
     assert "DROP" not in plan.sql
@@ -353,3 +393,9 @@ def test_the_validator_cannot_tell_a_table_from_a_view():
     """`users` here could be a view over a SECURITY DEFINER function that does
     something entirely different. The parser sees an identifier."""
     validate_read_query("SELECT * FROM users LIMIT 1")
+
+
+def test_a_function_that_somebody_defines_later_is_on_no_blocklist():
+    """`refresh_totals` could wrap `lo_create`, or be SECURITY DEFINER and
+    write. The parser sees a name that nobody has listed."""
+    validate_read_query("SELECT refresh_totals() LIMIT 1")

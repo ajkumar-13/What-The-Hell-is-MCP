@@ -1,17 +1,21 @@
-"""Post 13, sections 5 and 7: one refused tools/call, as it crosses the wire.
+"""Post 13, Sections 3, 5 and 7: a refused tools/call, as it crosses the wire.
 
-Imports the project under posts/13-database-analyst/snippets/project/postgres-analyst/ with DATABASE_URL empty and
-connects an in-memory client to it, as the project's tests/test_server.py does.
-It sends query_database a data-modifying common table expression and prints the
-method and params the client hands to its transport, then the result as it came
-back: resultType, isError, structuredContent, and the result's _meta. The
-transport adds `jsonrpc` and `id` around what is shown. Then it sends the four
-statements of section 7 that sqlglot cannot model and prints the error each
-result carries.
+The script sends `query_database` a SELECT with a DELETE hidden in front of it. It
+prints the request that the client hands to its transport, which adds `jsonrpc` and
+`id`, and then the result. Look at three fields of the result: `isError` is true, `ok`
+is false, and `executed_sql` is empty, because nothing ran.
 
-To see the frames, the script wraps the in-memory dispatcher's
-send_raw_request, a private seam of mcp 2.3.0 (`client.session._dispatcher`);
-it observes the call and changes nothing.
+After that it sends the four statements of Section 7 that sqlglot cannot model. All
+four come back with the same error.
+
+The last part puts a stand-in for the database connection in place. It raises the
+TimeoutError that asyncpg raises when `command_timeout` runs out. The tool answers with
+a sentence that names the limit.
+
+To see the request, the script wraps a private method of mcp 2.3.0,
+`client.session._dispatcher.send_raw_request`. It only watches and changes nothing. A
+later release may move that method. No database is needed: the statements are refused
+before the server asks for a connection, and the timeout comes from the stand-in.
 """
 
 from __future__ import annotations
@@ -20,19 +24,22 @@ import os
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
+sys.dont_write_bytecode = True  # leave no cache files behind in the project
 ROOT = Path(__file__).resolve().parents[3]
 PROJECT = ROOT / "posts" / "13-database-analyst" / "snippets" / "project" / "postgres-analyst"
 
 import asyncio  # noqa: E402
 import json  # noqa: E402
+from contextlib import asynccontextmanager  # noqa: E402
 
+# Empty values mean "not set" to the project, so it opens no connection to a database.
 os.environ.update(DATABASE_URL="", DATABASE_WRITE_URL="", ENABLE_WRITES="false")
 sys.path.insert(0, str(PROJECT / "src"))
 
 from mcp import Client  # noqa: E402
 
 from pg_analyst import mcp  # noqa: E402
+from pg_analyst.database import db  # noqa: E402
 
 CTE = "WITH doomed AS (DELETE FROM users RETURNING *) SELECT * FROM doomed LIMIT 1"
 OPAQUE = (
@@ -43,12 +50,25 @@ OPAQUE = (
 )
 
 
+class SlowConnection:
+    """Stands in for a connection whose query runs longer than `command_timeout`."""
+
+    async def fetch(self, sql):
+        raise TimeoutError
+
+
+@asynccontextmanager
+async def slow_connection():
+    yield SlowConnection()
+
+
 async def main() -> None:
     async with Client(mcp) as client:
         dispatcher = client.session._dispatcher
         send = dispatcher.send_raw_request
         seen: list[tuple[str, dict, dict]] = []
 
+        # Pass each call on unchanged, and keep a copy of what went out and came back.
         async def observe(method, params, opts=None):
             result = await send(method, params, opts)
             seen.append((method, params, result))
@@ -80,6 +100,12 @@ async def main() -> None:
         print(f"distinct error strings: {len(errors)}")
         for error in sorted(errors):
             print(f"error: {error}")
+
+        print("\n== section 3: PostgreSQL does not answer at all ==")
+        db.read_connection = slow_connection
+        r = await client.call_tool("query_database", {"sql": "SELECT 1 LIMIT 1"})
+        print(f"isError: {json.dumps(r.is_error)}")
+        print(f"error: {r.structured_content['error']}")
 
 
 asyncio.run(main())

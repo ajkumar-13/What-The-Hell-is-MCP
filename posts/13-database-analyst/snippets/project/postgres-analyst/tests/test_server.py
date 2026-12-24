@@ -18,14 +18,18 @@ marked `needs_database` and skip when `DATABASE_URL` is unset.
 
 from __future__ import annotations
 
+import asyncio
 import os
+import re
 from contextlib import asynccontextmanager
+from pathlib import Path
 
+import asyncpg
 import pytest
 from mcp import Client
 from mcp_types import ElicitResult
 
-from pg_analyst import database, mcp
+from pg_analyst import database, mcp, schema
 from pg_analyst.security import MAX_ROWS
 
 needs_database = pytest.mark.skipif(
@@ -192,7 +196,7 @@ async def test_query_database_refuses_before_touching_a_pool(sql):
 
 async def test_a_refusal_is_a_result_not_a_protocol_error():
     """A model that gets structured `ok: false` can correct itself next turn.
-    A model that gets a JSON-RPC error usually just apologizes.
+    A model that gets a JSON-RPC error usually just apologises.
 
     The result carries `isError: true`, as the Tools page asks of an error that
     originates in the tool, and it is still a complete result: `call_tool`
@@ -203,6 +207,51 @@ async def test_a_refusal_is_a_result_not_a_protocol_error():
         assert result.result_type == "complete"
         assert result.structured_content["ok"] is False
         assert "Refused by the SQL validator" in result.structured_content["error"]
+
+
+# ---------------------------------------------------------------------------
+# Timeouts. A stand-in connection raises what asyncpg raises.
+# ---------------------------------------------------------------------------
+
+def test_both_pools_wait_longer_than_the_roles_do():
+    """PostgreSQL has to give up first, or its own sentence never arrives."""
+    sql = Path(__file__).parents[1] / "sql" / "002-readonly-role.sql"
+    limits = re.findall(r"SET statement_timeout = '(\d+)s'", sql.read_text(encoding="utf-8"))
+    assert len(limits) == 2
+    slowest = max(int(limit) for limit in limits)
+    assert database.READ_TIMEOUT_SECONDS > slowest
+    assert database.WRITE_TIMEOUT_SECONDS > slowest
+
+
+class _SilentConnection:
+    """PostgreSQL never answers, and asyncpg's `command_timeout` runs out."""
+
+    async def fetch(self, *args):
+        raise asyncio.TimeoutError
+
+    fetchrow = fetch
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [
+        ("query_database", {"sql": "SELECT id FROM users LIMIT 1"}),
+        ("sample_table", {"table": "users"}),
+    ],
+)
+async def test_a_timeout_comes_back_as_a_sentence_that_names_the_limit(
+    monkeypatch, tool, arguments
+):
+    @asynccontextmanager
+    async def silent():
+        yield _SilentConnection()
+
+    monkeypatch.setattr(database.db, "read_connection", silent)
+    async with Client(mcp) as c:
+        result = await c.call_tool(tool, arguments)
+    assert result.is_error is True
+    assert result.structured_content["ok"] is False
+    assert f"{database.READ_TIMEOUT_SECONDS:.0f} seconds" in result.structured_content["error"]
 
 
 # ---------------------------------------------------------------------------
@@ -377,6 +426,26 @@ async def test_resources_explain_themselves_when_there_is_no_pool():
         assert "DATABASE_URL is not set" in text
 
 
+def test_a_hostile_name_stays_inside_its_own_cell():
+    """A quoted name may hold a line break, and a line break ends a table row."""
+    name = "id` | int |\r\n| `is_admin\u2028\x1b[2J"
+    row = {
+        "table_name": "users", "column_name": name, "data_type": "integer",
+        "is_nullable": "NO", "is_primary_key": False,
+    }
+    text = schema.render_schema_markdown([row])
+    rows = [line for line in text.splitlines() if line.startswith("| `")]
+    assert len(rows) == 1
+    assert len(re.findall(r"(?<!\\)\|", rows[0])) == 5  # four cells, five borders
+    assert "\x1b" not in text
+
+
+def test_the_relationships_query_asks_whether_both_tables_are_readable():
+    """This checks the text of the query. Only a database can check its answer."""
+    for column in ("con.conrelid", "con.confrelid"):
+        assert f"has_table_privilege({column}, 'SELECT')" in schema._FOREIGN_KEYS_SQL
+
+
 # ---------------------------------------------------------------------------
 # Everything below here needs a live PostgreSQL
 # ---------------------------------------------------------------------------
@@ -473,7 +542,7 @@ async def test_sample_table_uses_the_catalog_as_its_allowlist():
     ],
 )
 async def test_sample_table_rejects_anything_not_in_the_catalog(table):
-    """The injection test. None of these name a real table, so the catalog
+    """The injection test. None of these name a real table, so the catalogue
     lookup finds nothing and no SQL is ever built from them."""
     async with Client(mcp) as c:
         result = await c.call_tool("sample_table", {"table": table, "limit": 1})
@@ -484,18 +553,29 @@ async def test_sample_table_rejects_anything_not_in_the_catalog(table):
 
 
 @needs_database
-async def test_the_read_role_refuses_a_write_that_somehow_got_through():
-    """Reach past the validator and call the pool directly, the way a bug in
-    the query path would. This is the layer that has to hold when the parser
-    does not, and it is the whole argument of post 13."""
-    import asyncpg
+async def test_the_read_only_setting_refuses_a_write_that_the_grants_allow():
+    """The setting on its own. Every role may execute `lo_create`, and it
+    touches no table, so no grant stands in its way."""
+    async with Client(mcp), database.db.read_connection() as conn:
+        transaction = conn.transaction()
+        await transaction.start()
+        try:
+            with pytest.raises(asyncpg.ReadOnlySQLTransactionError):
+                await conn.fetchval("SELECT lo_create(0)")
+        finally:
+            await transaction.rollback()
 
-    from pg_analyst.database import db
 
-    async with Client(mcp):
-        with pytest.raises(asyncpg.PostgresError) as excinfo:
-            async with db.read_connection() as conn:
+@needs_database
+async def test_the_grant_refuses_a_write_when_the_setting_is_off():
+    """The grant on its own. The session switches the setting off first, which
+    it is allowed to do, so only the missing privilege can refuse."""
+    async with Client(mcp), database.db.read_connection() as conn:
+        await conn.execute("SET default_transaction_read_only = off")
+        transaction = conn.transaction()
+        await transaction.start()
+        try:
+            with pytest.raises(asyncpg.InsufficientPrivilegeError):
                 await conn.execute("DELETE FROM orders WHERE id = 1")
-
-    message = str(excinfo.value).lower()
-    assert "read-only" in message or "permission denied" in message
+        finally:
+            await transaction.rollback()

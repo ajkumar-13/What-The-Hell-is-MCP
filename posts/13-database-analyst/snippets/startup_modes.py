@@ -1,15 +1,14 @@
-"""Post 13, section 3: a missing DATABASE_URL against a wrong one.
+"""Post 13, Section 3: a missing DATABASE_URL, and a wrong one.
 
-Imports the project under posts/13-database-analyst/snippets/project/postgres-analyst/ and connects an in-memory
-client to it, as the project's tests/test_server.py does. Twice:
+The script starts the server twice, with a client connected in memory.
 
-1. With DATABASE_URL empty. Prints the project's own log lines from startup
-   (the format is the project's, without the timestamp), the result of one
-   query_database call, and the text of the postgres://schema resource.
-2. With DATABASE_URL naming a port on 127.0.0.1 that nothing listens on,
-   set after the import. Prints what opening the client raises.
+1. Without an address. The server starts and logs a warning. A tool call and the
+   schema resource both answer with a sentence that says what to repair.
+2. With an address where nothing listens. The server does not start at all, and the
+   client gets the error of the failed connection.
 
-Nothing here needs PostgreSQL.
+The second address is set after the project has been imported. The project still sees
+it, because it reads its settings only when it needs them. No PostgreSQL is needed.
 """
 
 from __future__ import annotations
@@ -18,7 +17,7 @@ import os
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
+sys.dont_write_bytecode = True  # leave no cache files behind in the project
 ROOT = Path(__file__).resolve().parents[3]
 PROJECT = ROOT / "posts" / "13-database-analyst" / "snippets" / "project" / "postgres-analyst"
 
@@ -39,6 +38,8 @@ from pg_analyst import mcp  # noqa: E402
 
 
 class Collect(logging.Handler):
+    """Keep the project's log lines, without the timestamp, so that we can print them."""
+
     def __init__(self) -> None:
         super().__init__(level=logging.INFO)
         self.setFormatter(logging.Formatter("%(levelname)-8s %(name)s: %(message)s"))
@@ -49,6 +50,7 @@ class Collect(logging.Handler):
 
 
 def free_port() -> int:
+    """A port that was free a moment ago, so nothing should be listening on it."""
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
@@ -76,6 +78,7 @@ async def main() -> None:
         async with Client(mcp):
             print("the client opened, which was not expected")
     except OSError as exc:
+        # Which of the project's own functions did the error pass through?
         frames = traceback.extract_tb(exc.__traceback__)
         ours = [f"{Path(f.filename).name}:{f.name}" for f in frames if "pg_analyst" in f.filename]
         print(f"opening the client raised {type(exc).__name__}, raised through {' -> '.join(ours)}")

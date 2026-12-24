@@ -10,7 +10,7 @@ requires-python = ">=3.10"
 dependencies = [
     "mcp[cli]==2.3.0",
     "asyncpg>=0.30.0",
-    # sqlglot, not sqlparse. sqlparse is a tokenizer and a formatter; it has no
+    # sqlglot, not sqlparse. sqlparse is a tokeniser and a formatter; it has no
     # grammar, so it cannot tell you that a DELETE is nested inside a CTE.
     "sqlglot>=25.0.0",
     "python-dotenv>=1.0.0",

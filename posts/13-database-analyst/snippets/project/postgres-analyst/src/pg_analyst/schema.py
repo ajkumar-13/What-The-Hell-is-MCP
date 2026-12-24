@@ -51,9 +51,10 @@ MAX_SAMPLE_ROWS = 100
 #
 # `pg_constraint` names the table a constraint belongs to by `conrelid` and the
 # table a foreign key points at by `confrelid`, so every join below is on the
-# table itself, and the catalog is readable by every role. The columns still
-# come from `information_schema.columns`, which shows every column the role can
-# read.
+# table itself. By default every role may read the whole catalogue, so the query for
+# foreign keys asks `has_table_privilege` about both tables: this resource must not
+# name a table that the role cannot read. The columns still come from
+# `information_schema.columns`, which shows only what the role can use.
 _COLUMNS_SQL = """
 SELECT
     c.table_name,
@@ -104,13 +105,14 @@ JOIN pg_catalog.pg_attribute dst_col
    AND dst_col.attnum = k.to_attnum
 WHERE con.contype = 'f'
   AND ns.nspname::text = $1::text
+  AND has_table_privilege(con.conrelid, 'SELECT')
+  AND has_table_privilege(con.confrelid, 'SELECT')
 ORDER BY src.relname, con.conname, k.ord
 """
 
-# The `::text` casts are not decoration. `information_schema` columns are the
-# `sql_identifier` domain, and comparing one to a bare placeholder leaves
-# PostgreSQL inferring a domain type for the parameter. Casting the parameter
-# side pins it to `text` and takes the ambiguity out.
+# The `::text` casts are a precaution. `information_schema` columns are the
+# `sql_identifier` domain, and the casts make it plain that the parameter is
+# compared as text.
 _TABLE_EXISTS_SQL = """
 SELECT table_name
 FROM information_schema.tables
@@ -121,13 +123,14 @@ WHERE table_schema = $1::text
 
 
 def _escape(text: object) -> str:
-    """Escape pipes so database content cannot forge extra Markdown rows.
+    """Keep database content inside its own Markdown cell.
 
     Table and column names are data, and data from a database an untrusted
-    party can write to is untrusted input. This is the same defense the
-    resources in post 07 used against process names.
+    party can write to is untrusted input. A quoted name may contain almost any
+    character: a line break would forge a whole row, and a pipe an extra cell.
     """
-    return str(text).replace("|", "\\|")
+    one_line = "".join(c if c.isprintable() else " " for c in str(text))
+    return one_line.replace("|", "\\|")
 
 
 async def fetch_columns(table: str | None = None) -> list[asyncpg.Record]:
@@ -141,14 +144,14 @@ async def fetch_foreign_keys() -> list[asyncpg.Record]:
 
 
 async def resolve_table_name(conn: asyncpg.Connection, table: str) -> str:
-    """Confirm a table exists, and return the catalog's spelling of its name.
+    """Confirm a table exists, and return the catalogue's spelling of its name.
 
     PostgreSQL will not accept an identifier as a bind parameter, so the name
     has to be interpolated into the statement text, and that is exactly where
     injection lives. The safe construction is this one: look the caller's
     string up in `information_schema` as a *parameter*, then build the query
-    from the name the catalog handed back rather than from the caller's
-    string. The catalog is the allowlist, and it cannot contain a name that
+    from the name the catalogue handed back rather than from the caller's
+    string. The catalogue is the allowlist, and it cannot contain a name that
     is not really a table.
     """
     row = await conn.fetchrow(_TABLE_EXISTS_SQL, INTROSPECTED_SCHEMA, table)
@@ -160,7 +163,7 @@ async def resolve_table_name(conn: asyncpg.Connection, table: str) -> str:
 
 
 async def fetch_table_sample(table: str, limit: int) -> tuple[str, list[asyncpg.Record]]:
-    """A few rows from one table, with the identifier taken from the catalog.
+    """A few rows from one table, with the identifier taken from the catalogue.
 
     An earlier version of this built `f"SELECT * FROM {table} LIMIT {limit}"`
     straight from the tool arguments, which is a SQL injection with a friendly
@@ -231,7 +234,7 @@ def render_schema_markdown(rows: list[asyncpg.Record]) -> str:
 
 def render_foreign_keys_markdown(rows: list[asyncpg.Record]) -> str:
     if not rows:
-        return "No foreign key constraints found."
+        return "No foreign keys between tables that the read-only role may read."
 
     lines = [
         "# Table relationships",
@@ -272,9 +275,9 @@ async def schema_resource() -> str:
 async def table_schema_resource(table: str) -> str:
     """One table's columns, for a database too large to dump whole.
 
-    A template variable is untrusted input. It reaches the query as a bind
-    parameter and nothing else, so the worst a hostile value can do is match no
-    rows.
+    The name is compared with the tables and views that the read-only role can
+    see, and it never becomes part of the SQL. If none has exactly this name,
+    the answer is an error.
     """
     try:
         rows = await fetch_columns(table)

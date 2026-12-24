@@ -7,7 +7,7 @@ Posts 13 and 14. This module has no database dependency at all, which is why
 
 Every statement is parsed with `sqlglot` using `dialect="postgres"`, and the
 checks below walk the resulting tree. That is a real difference from a
-tokenizer or a regex, and it shows up immediately:
+tokeniser or a regex, and it shows up immediately:
 
     SELECT * FROM users WHERE note = 'pg_sleep' LIMIT 1
 
@@ -21,8 +21,8 @@ AST walk finds the `Delete` node nested inside it and refuses.
 
 The statement that eventually runs is regenerated from the tree rather than
 taken from the string that arrived, with comments dropped on the way out. Two
-things follow from that. Anything the parser did not understand cannot survive
-the round trip. And the statement in the confirmation prompt, the statement in
+things follow from that. Text that the parser skipped, such as a comment, does
+not survive the round trip. And the statement in the confirmation prompt, the statement in
 the audit row, and the statement PostgreSQL executes are one string, so there is
 no gap between what a human approved and what ran.
 
@@ -33,9 +33,12 @@ Read this part before you decide the parser is the security control. It is not.
 - **It has no idea what is sensitive.** `SELECT * FROM users LIMIT 1000` is a
   perfectly valid, perfectly allowed query that returns a thousand rows of
   personal data. Column- and row-level policy is a database concern.
+- **The `LIMIT` rule counts rows, not data.** `SELECT string_agg(email, ',') FROM
+  users` returns one row with every address in it, and needs no `LIMIT`.
 - **A blocklist is a blocklist.** `DANGEROUS_FUNCTIONS` names the functions
-  that were dangerous when this was written. PostgreSQL ships new ones, and
-  extensions ship more; the list does not update itself.
+  that were dangerous when this was written. PostgreSQL ships new ones,
+  extensions ship more, and anybody may define their own; the list does not
+  update itself.
 - **Names lie.** A table can be a view, and a view can sit on top of a
   `SECURITY DEFINER` function that does whatever it likes with the privileges
   of its owner. The parser sees an identifier.
@@ -43,18 +46,19 @@ Read this part before you decide the parser is the security control. It is not.
   ignored can no longer ride along; a `sqlglot` generation bug that changes the
   meaning of a statement becomes possible. That trade is worth making, but it
   is a trade, and it is why the tools hand `executed_sql` back to the caller.
-- **Valid PostgreSQL gets refused.** Anything `sqlglot` cannot parse comes back
-  as an opaque `exp.Command` node, and this module refuses those on sight,
+- **Valid PostgreSQL gets refused.** Much of the syntax that `sqlglot` does not
+  model comes back as an opaque `exp.Command` node, and this module refuses those,
   because a node it cannot see inside is a node it cannot check.
 - **Cost is invisible.** A three-way self join with no useful index is a denial
   of service and looks exactly like a normal query in the tree.
 
 The control that actually holds is the one in `sql/002-readonly-role.sql`: a
-login role that has been granted `SELECT` and nothing else, with
+login role that has been granted only `SELECT` on the tables, with
 `default_transaction_read_only`, a `statement_timeout`, and an
-`idle_in_transaction_session_timeout`. When this module is wrong, the database
-still says no. That ordering, not the parser, is the reason the server is
-defensible.
+`idle_in_transaction_session_timeout`. When this module lets a write to
+a table through, the grant still refuses it. The settings are defaults that a
+session may change, and yet they are needed: a function that wraps `lo_create`
+writes without a table, and only the read-only setting refuses it.
 """
 
 from __future__ import annotations
@@ -75,27 +79,43 @@ class SecurityError(Exception):
 MAX_ROWS = 1000
 
 #: Functions refused on both the read and the write path. Every one of these
-#: does something a SQL analyst has no business doing: stall a backend, kill
-#: another session, or touch the server's file system.
+#: does something a SQL analyst has no business doing. The list covers what
+#: PostgreSQL 17 ships, plus three of its optional extensions, and it cannot be
+#: complete: a function that somebody defines tomorrow is not on it.
+#: `nextval` is left out, because an INSERT may need it.
 DANGEROUS_FUNCTIONS = frozenset(
-    {
-        "pg_sleep",
-        "pg_sleep_for",
-        "pg_sleep_until",
-        "pg_terminate_backend",
-        "pg_cancel_backend",
-        "pg_read_file",
-        "pg_read_binary_file",
-        "pg_ls_dir",
-        "pg_stat_file",
-        "lo_import",
-        "lo_export",
-        "dblink",
-        "dblink_exec",
-        "query_to_xml",
-        "pg_reload_conf",
-        "set_config",
-    }
+    """
+    pg_sleep pg_sleep_for pg_sleep_until
+
+    pg_terminate_backend pg_cancel_backend pg_notify pg_reload_conf
+    set_config setval pg_logical_emit_message
+
+    pg_advisory_lock pg_advisory_lock_shared
+    pg_advisory_xact_lock pg_advisory_xact_lock_shared
+    pg_try_advisory_lock pg_try_advisory_lock_shared
+    pg_try_advisory_xact_lock pg_try_advisory_xact_lock_shared
+    pg_advisory_unlock pg_advisory_unlock_shared pg_advisory_unlock_all
+
+    pg_read_file pg_read_binary_file pg_stat_file
+    pg_ls_dir pg_ls_logdir pg_ls_waldir pg_ls_tmpdir pg_ls_archive_statusdir
+    pg_ls_logicalmapdir pg_ls_logicalsnapdir pg_ls_replslotdir
+
+    lo_creat lo_create lo_from_bytea lo_open lo_close loread lowrite
+    lo_lseek lo_lseek64 lo_tell lo_tell64 lo_truncate lo_truncate64
+    lo_get lo_put lo_unlink lo_import lo_export
+
+    query_to_xml query_to_xmlschema query_to_xml_and_xmlschema
+    table_to_xml table_to_xmlschema table_to_xml_and_xmlschema
+    schema_to_xml schema_to_xmlschema schema_to_xml_and_xmlschema
+    database_to_xml database_to_xmlschema database_to_xml_and_xmlschema
+    cursor_to_xml cursor_to_xmlschema
+
+    ts_stat ts_rewrite
+
+    dblink dblink_exec dblink_connect dblink_connect_u
+    dblink_open dblink_send_query
+    crosstab crosstab2 crosstab3 crosstab4 connectby xpath_table
+    """.split()
 )
 
 # Root node types a read may have. `Union`, `Intersect`, and `Except` are the
@@ -219,7 +239,7 @@ def parse_single_statement(sql: str) -> exp.Expression:
 
     statement = statements[0]
 
-    # sqlglot does not raise on syntax it does not model; it wraps the raw text
+    # sqlglot often does not raise on syntax it does not model; it wraps the text
     # in a Command node and moves on, with only a logger warning. Every check
     # below walks the tree, so an opaque node is a check that silently did not
     # happen. Refuse it explicitly.
@@ -262,8 +282,8 @@ def check_dangerous_functions(statement: exp.Expression) -> None:
     hits = sorted(function_names(statement) & DANGEROUS_FUNCTIONS)
     if hits:
         raise SecurityError(
-            f"Function '{hits[0]}' is not allowed. It can stall a backend, "
-            "reach the server's file system, or interfere with other sessions."
+            f"Function '{hits[0]}' is not allowed. It is on the list of functions that "
+            "can stall, lock, write, read files, or run SQL that this check cannot see."
         )
 
 
@@ -367,7 +387,7 @@ def validate_read_query(sql: str, max_rows: int = MAX_ROWS) -> QueryPlan:
         )
 
     # FOR UPDATE, FOR NO KEY UPDATE, FOR SHARE, and FOR KEY SHARE take row
-    # locks, anywhere in the tree. A lock is not a read: it blocks writers for
+    # locks, anywhere in the tree. A lock is not a read: it can block writers for
     # as long as the transaction stays open. The read role cannot take one
     # anyway, but refusing here gives the model a sentence instead of a
     # PostgreSQL error.

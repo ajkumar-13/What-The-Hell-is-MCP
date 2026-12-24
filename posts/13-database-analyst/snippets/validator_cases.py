@@ -1,15 +1,18 @@
-"""Post 13, sections 6 and 7: what the SQL validator allows, refuses, rewrites, and cannot see.
+"""Post 13, Sections 6 to 8: what the SQL validator allows, refuses, rewrites, and cannot see.
 
-Calls the project's validator, src/pg_analyst/security.py under
-posts/13-database-analyst/snippets/project/postgres-analyst/, directly: no server, no client, no database. It
-prints the sqlglot release and the sizes of the two lists the post quotes, the
-statements of section 6 with the validator's verdict on each, and then, for
-section 7, what sqlglot hands back for syntax it cannot model: the warning it
-logs, the node types in the tree, what the tree-reading checks find in it, and
-the validator's refusal.
+The script calls the project's validator directly, with no server, no client, and no
+database.
 
-The validator needs sqlglot, which the environment pins
-(30.13.0, as the project's lock does).
+The first part sends it the statements of Section 6 and prints the verdict on each. For
+an allowed statement, compare what went in with what would run: the validator writes the
+statement again from the parsed tree.
+
+The second part shows what sqlglot 30.13.0 returns for four statements that it cannot
+model. Look at `function_names()` for the first one. The statement would call pg_sleep,
+which is on the blocklist, and the list of functions found is empty.
+
+The last statement calls a function that somebody might define tomorrow. No list can
+know its name, so the validator lets it through.
 """
 
 from __future__ import annotations
@@ -18,7 +21,7 @@ import os
 import sys
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
+sys.dont_write_bytecode = True  # leave no cache files behind in the project
 ROOT = Path(__file__).resolve().parents[3]
 PROJECT = ROOT / "posts" / "13-database-analyst" / "snippets" / "project" / "postgres-analyst"
 
@@ -51,6 +54,7 @@ def wrap(text: str, indent: str = "  ", first: str | None = None) -> str:
 
 
 def verdict(sql: str) -> None:
+    """Print a statement, and then either the refusal or the statement that would run."""
     print(repr(sql))
     try:
         plan = validate_read_query(sql)
@@ -61,6 +65,7 @@ def verdict(sql: str) -> None:
 
 
 def walk_types(tree) -> list[str]:
+    """The kinds of node in the tree. This is all that the checks have to go by."""
     return sorted({type(node).__name__ for node in tree.walk()})
 
 
@@ -97,11 +102,15 @@ def main() -> None:
         "SELECT * FROM users LIMIT 100000",
         "SELECT count(*) FROM users",
         "SELECT country, count(*) FROM users GROUP BY country",
+        # One row, and the whole column in it. The rule counts rows and does not measure data.
+        "SELECT string_agg(email, ',') FROM users",
     ):
         verdict(sql)
 
     print("\n== section 6: what runs is regenerated from the tree ==")
     verdict("SELECT   1 /* ; DROP TABLE users */ LIMIT 1  ")
+    # A quoted name keeps its case in PostgreSQL. sqlglot 30.13.0 changes it.
+    verdict('SELECT "MyFunc"(1) LIMIT 1')
 
     print("\n== section 7: syntax sqlglot cannot model ==")
     collect = Collect()
@@ -120,6 +129,7 @@ def main() -> None:
         print(f"    type(tree)        = {type(tree).__name__}")
         print(f"    walk types        = {walk_types(tree)}")
         print(f"    function_names()  = {sorted(security.function_names(tree))}")
+        # Both checks would raise an error if they found something. They find nothing.
         security.check_dangerous_functions(tree)
         security.reject_nested_mutations(tree)
         print("    the blocklist and nested-mutation checks raise nothing")
@@ -142,6 +152,9 @@ def main() -> None:
     print(f"  {len(refusals)} distinct refusal for all four:")
     for message in sorted(refusals):
         print(wrap(message, indent="  "))
+
+    print("\n== section 8: a function that no list can know ==")
+    verdict("SELECT refresh_totals() LIMIT 1")
 
 
 if __name__ == "__main__":

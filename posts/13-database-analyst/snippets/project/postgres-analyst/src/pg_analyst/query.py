@@ -14,11 +14,12 @@ Errors are returned in the result rather than raised. A refusal comes back as
 a result with `isError: true` whose structured body has `ok: false` and an
 `error` sentence, so a host sees a failure and the model can still correct
 itself on the next turn; a model that gets a protocol error usually just
-apologizes.
+apologises.
 """
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import decimal
 import ipaddress
@@ -31,7 +32,7 @@ import asyncpg
 from mcp_types import CallToolResult, ToolAnnotations
 
 from .app import mcp, tool_error
-from .database import DatabaseNotConfigured, db
+from .database import READ_TIMEOUT_SECONDS, DatabaseNotConfigured, db
 from .schema import MAX_SAMPLE_ROWS, fetch_table_sample
 from .security import MAX_ROWS, SecurityError, validate_read_query
 
@@ -45,6 +46,14 @@ READ_ONLY = ToolAnnotations(
     destructive_hint=False,
     idempotent_hint=True,
     open_world_hint=False,
+)
+
+#: The answer when PostgreSQL has not replied within the pool's own limit. The
+#: role's `statement_timeout` is shorter, so this is rare: a dead network, or a
+#: role without that setting.
+TIMEOUT_ERROR = (
+    f"No answer from PostgreSQL within {READ_TIMEOUT_SECONDS:.0f} seconds, so the server "
+    "gave up on this query. Narrow it with a WHERE clause, or join fewer tables."
 )
 
 #: Values PostgreSQL hands back that JSON has no opinion about. Anything not in
@@ -168,6 +177,10 @@ async def query_database(sql: str) -> Annotated[CallToolResult, QueryResult]:
                 error=f"PostgreSQL refused the query: {exc}",
             )
         )
+    except asyncio.TimeoutError:
+        return tool_error(
+            QueryResult(ok=False, executed_sql=plan.sql, row_count=0, error=TIMEOUT_ERROR)
+        )
 
     columns = list(records[0].keys()) if records else []
     return QueryResult(
@@ -210,6 +223,10 @@ async def sample_table(table: str, limit: int = 10) -> Annotated[CallToolResult,
                 row_count=0,
                 error=f"PostgreSQL refused the query: {exc}",
             )
+        )
+    except asyncio.TimeoutError:
+        return tool_error(
+            TableSample(ok=False, table=table, executed_sql="", row_count=0, error=TIMEOUT_ERROR)
         )
 
     columns = list(records[0].keys()) if records else []

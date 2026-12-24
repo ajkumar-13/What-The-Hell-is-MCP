@@ -24,10 +24,12 @@ log = logging.getLogger("postgres-analyst.database")
 
 # Belt and braces with the role-level `statement_timeout` in
 # sql/002-readonly-role.sql. The server-side setting is the one that matters,
-# because it survives a client that has stopped listening; this one just makes
-# the tool return a clear error instead of hanging the host's UI.
-READ_TIMEOUT_SECONDS = 30.0
-WRITE_TIMEOUT_SECONDS = 30.0
+# because it survives a client that has stopped listening; this one
+# keeps a call from hanging the host's UI. It is longer than the role's 30
+# seconds on purpose: PostgreSQL then stops the statement first, and its own
+# sentence, `canceling statement due to statement timeout`, reaches the caller.
+READ_TIMEOUT_SECONDS = 35.0
+WRITE_TIMEOUT_SECONDS = 35.0
 
 
 class DatabaseNotConfigured(RuntimeError):
@@ -49,7 +51,7 @@ class Database:
     """Two pools, one process.
 
     - `read_pool` is opened against `DATABASE_URL`, which should name a role
-      that holds nothing but `SELECT`.
+      that holds only `SELECT` on the tables.
     - `write_pool` is opened against `DATABASE_WRITE_URL`, which should name a
       separate role holding `INSERT`, `UPDATE`, and `DELETE` on exactly the
       tables you meant.
