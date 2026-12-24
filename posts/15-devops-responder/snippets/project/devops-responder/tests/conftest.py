@@ -33,6 +33,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
 import pytest
+import urllib3
 from kubernetes.client import (
     CoreV1Event,
     CoreV1EventList,
@@ -410,8 +411,9 @@ class FakeCoreV1:
         container: str = "",
         tail_lines: int = 0,
         previous: bool = False,
+        _preload_content: bool = True,
         **kw,
-    ) -> str:
+    ):
         self.state.recorder.record(
             "read_namespaced_pod_log",
             {
@@ -433,12 +435,14 @@ class FakeCoreV1:
                 )
             if not any(p.metadata.name == name for p in self.state.pods):
                 raise ApiException(status=404, reason="Not Found")
-            return ""
 
-        lines = self.state.logs[key].splitlines()
+        lines = self.state.logs.get(key, "").splitlines()
         if tail_lines:
             lines = lines[-tail_lines:]
-        return "\n".join(lines)
+        body = "\n".join(lines).encode("utf-8")
+        if _preload_content:
+            return str(body)  # as client 36.0.3 does: the text "b'...'", on one line
+        return urllib3.HTTPResponse(body=body, status=200)
 
 
 class FakeAppsV1:

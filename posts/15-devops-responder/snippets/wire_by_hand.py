@@ -1,10 +1,10 @@
 """Post 15, section 2: one tools/call to the first responder, by hand, over stdio.
 
-The script starts itself again with `--serve`, as a stdio server that has the fake cluster of the
-project's tests/conftest.py installed in place of a real one, writes one
-JSON-RPC request line to that server's standard input, and reads one line back.
-No SDK client is involved on this side, and no cluster anywhere. Closing
-standard input ends the server.
+The script starts itself again with `--serve`, as a stdio server with the fake
+cluster of the project's tests in place of a real one. It writes one JSON-RPC
+request line to that server's standard input, and reads one line back. No SDK
+client is involved on this side. Closing standard input ends the server.
+Compare `running` and `unhealthy` in the result.
 """
 
 from __future__ import annotations

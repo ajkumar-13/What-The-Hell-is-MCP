@@ -3,20 +3,20 @@
 The read/write split in this server is structural, not a matter of discipline.
 This module imports `cluster` for the connection and the `list_namespaced_*` /
 `read_namespaced_*` calls, and nothing else. There is no `delete_`, no `patch_`,
-and no `create_` anywhere below, so there is no code path from any tool here to
-a change in the cluster.
+and no `create_` anywhere below, so no tool here changes the cluster.
 
-That is the enforcement. The `read_only_hint` annotation on each tool is a
-*hint* to the host, and hints are advisory: nothing in the protocol stops a tool
-from claiming to be read-only and then deleting a namespace, and no host is
-obliged to do anything in particular with the flag. It does not suppress an
-approval dialog and it is not a permission. The reason these tools cannot write
-is that they contain no writing code.
+A test searches this file for those calls. The control underneath is RBAC, the
+role of the service account that the server runs under. The `read_only_hint`
+annotation on each tool is a *hint* to the host, and hints are advisory: nothing
+in the protocol stops a tool from claiming to be read-only and then deleting a
+namespace, and no host is obliged to do anything in particular with the flag. It
+does not suppress an approval prompt and it is not a permission. The reason these
+tools cannot write is that they contain no writing code.
 
-The other theme of post 15 is size. A pod that has been restarting for two days
-can produce hundreds of megabytes of logs, and the naive tool hands all of it to
-the model. `get_logs` caps lines, caps bytes, keeps the *newest* end of the
-stream, and reports precisely how much it threw away.
+The other theme of post 15 is size. A container can write megabytes of logs, and
+the naive tool hands all of it to the model. `get_logs` caps lines, caps bytes,
+keeps the *newest* end of the stream, and reports precisely how much it threw
+away.
 """
 
 from __future__ import annotations
@@ -207,7 +207,7 @@ def container_states(pod) -> list[ContainerState]:
     """Flatten `status.containerStatuses` into something a model can read.
 
     Init containers are included after the main ones. A pod that never gets past
-    its init container looks identical to a healthy pod if you only inspect
+    its init container looks as if it were still starting if you only inspect
     `containerStatuses`.
     """
     statuses = list(pod.status.container_statuses or []) if pod.status else []
@@ -334,8 +334,8 @@ async def fetch_pod_events(pod_name: str, namespace: str) -> list[ClusterEvent]:
             field_selector=f"involvedObject.name={pod_name}",
         )
     except ClusterError:
-        # Event access is a separate RBAC verb from pod access. Losing events is
-        # a degraded diagnosis, not a failed one.
+        # Events are a separate RBAC resource from pods. Losing them is a
+        # degraded diagnosis, not a failed one.
         return []
 
     events = [flatten_event(e) for e in result.items]
@@ -502,7 +502,7 @@ async def get_logs(
         kwargs["container"] = container
 
     try:
-        raw = await call(conn.core_v1.read_namespaced_pod_log, **kwargs)
+        raw = await call(_read_log, conn.core_v1, **kwargs)
     except ClusterError as err:
         if err.status == 404:
             return _empty_log(
@@ -526,7 +526,6 @@ async def get_logs(
             )
         raise
 
-    raw = raw or ""
     kept, dropped_bytes, dropped_lines = _tail_bytes(raw, max_bytes)
 
     if not kept:
@@ -581,13 +580,28 @@ def _empty_log(
     )
 
 
+def _read_log(core_v1, **kwargs) -> str:
+    """Fetch a log and decode it here. This blocks, so run it through `call`.
+
+    Left to itself, version 36.0.3 of the client returns the text of a Python
+    bytes literal, `b'...'`, all on one line. With `_preload_content=False` it
+    hands over the raw response instead.
+    """
+    response = core_v1.read_namespaced_pod_log(_preload_content=False, **kwargs)
+    try:
+        return response.data.decode("utf-8", errors="replace")
+    finally:
+        response.release_conn()
+
+
 def _tail_bytes(text: str, max_bytes: int) -> tuple[str, int, int]:
     """Keep the last `max_bytes` bytes of `text`, snapped to a line boundary.
 
     Returns (kept, dropped_bytes, dropped_lines). Splitting on a byte boundary
     inside a multi-byte character would produce mojibake, and splitting mid-line
     produces a fragment that reads like a different error than it is, so the cut
-    lands on a newline.
+    lands on a newline. One case is left: a last line longer than `max_bytes`
+    has no newline to move to, and is cut where the limit falls.
     """
     encoded = text.encode("utf-8")
     if len(encoded) <= max_bytes:

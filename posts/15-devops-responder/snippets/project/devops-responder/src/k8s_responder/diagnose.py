@@ -12,7 +12,7 @@ network, which is why the test suite can throw two dozen synthetic pods at it
 without a cluster anywhere in sight. The tools are thin wrappers that fetch and
 then call it.
 
-Like `inspect`, this module imports nothing that can change the cluster.
+Like `inspect`, this module makes only read calls to the cluster.
 """
 
 from __future__ import annotations

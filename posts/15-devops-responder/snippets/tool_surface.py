@@ -1,10 +1,9 @@
 """Post 15, sections 1 and 4: the tools the first responder publishes, and where each lives.
 
-Imports the package under posts/15-devops-responder/snippets/project/devops-responder/src and connects an
-in-memory client to it, as the project's tests do. No cluster is
-needed for tools/list. Prints every tool with its arguments, its annotations,
-whether it publishes an outputSchema and the module that defines it; then the
-mutating Kubernetes API verbs found in each module's source.
+Connects an in-memory client to the project's server, as its tests do. Listing
+tools needs no cluster. Prints every tool with its module, its annotations and
+its arguments, and then the writing API verbs found in each module's source.
+Look at get_rollout_history: it only reads, and it lives in the writing module.
 """
 
 from __future__ import annotations

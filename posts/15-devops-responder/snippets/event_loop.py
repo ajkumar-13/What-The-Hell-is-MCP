@@ -1,20 +1,19 @@
 """Post 15, section 3: a blocking client on the event loop, and the one function that avoids it.
 
-Imports the project's package and test fixture, then:
-
 1. Registers a deliberately wrong `list_pods` on a throwaway server, one that
-   calls a slow synchronous fake API straight from the `async def` body, and
-   the project's real `list_pods`, which goes through `cluster.call()`, against
-   the same slow fake. Each server gets two concurrent calls over an in-memory
-   client while a heartbeat task tries to run every 20 ms; the script prints the
-   wall time and the longest the heartbeat had to wait. The in-memory client
-   and the server share one event loop, as a stdio server and its transport do.
+   calls a slow synchronous fake API straight from the `async def` body. Next to
+   it runs the project's real `list_pods`, which goes through `cluster.call()`,
+   against the same slow fake. Each server gets two concurrent calls while a
+   heartbeat task tries to run every 20 ms. The script prints the total time and
+   the longest that the heartbeat had to wait. The in-memory client and the
+   server share one event loop, as a stdio server and its transport do.
 2. Calls a function with a keyword argument through `asyncio.to_thread` and
    through `loop.run_in_executor`.
 3. Runs three tools against the fixture of tests/conftest.py and prints the
    names of the threads the fake API saw.
 
-Timings vary by machine; the shape does not.
+Timings vary by machine. The pattern stays: on the loop the calls queue up, and
+on threads they overlap.
 """
 
 from __future__ import annotations
@@ -59,7 +58,7 @@ mcp = MCPServer("blocking-demo")
 
 @mcp.tool()
 async def list_pods(namespace: str = "default") -> PodList:
-    result = core_v1.list_namespaced_pod(namespace=namespace)   # blocks the event loop
+    result = core_v1.list_namespaced_pod(namespace=namespace)
     return PodList(namespace=namespace, total=len(result.items), running=0, unhealthy=0, pods=[])
 
 

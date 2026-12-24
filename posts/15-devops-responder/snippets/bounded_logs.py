@@ -1,15 +1,16 @@
 """Post 15, section 6: get_logs, bounded in lines and in bytes, against the fake cluster.
 
-Installs the fixture of tests/conftest.py as the cluster,
-and calls the real get_logs tool over an in-memory client:
+Puts the fake cluster of tests/conftest.py in place of a real one, and calls the
+project's get_logs tool over an in-memory client:
 
 1. the 500-line log of the suite's truncation test, asked for 500 lines under
    a 2,000-byte ceiling;
-2. absurd bounds, to show the clamping and what reached the fake API;
+2. absurd bounds, to show that they are held within the configured limits, and
+   what reached the fake API;
 3. a previous instance that has no log, and a pod that does not exist.
 
-Then it cuts one log that ends in a traceback both ways, oldest end and newest
-end, with the project's own `_tail_bytes` for the second.
+Then it cuts one log that ends in a traceback both ways. Look for the KeyError:
+it survives only when the newest end is kept, as `_tail_bytes` does.
 """
 
 from __future__ import annotations

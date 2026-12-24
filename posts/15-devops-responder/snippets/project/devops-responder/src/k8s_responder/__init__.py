@@ -6,10 +6,9 @@ import order below is the architecture written down:
 - `app` first, because everything else hangs a registration off the instance
   it creates.
 - `inspect` and `diagnose` are post 15. They read the cluster. Neither module
-  imports anything capable of changing it.
-- `remediate` is post 16 and is the only module that writes. Removing the line
-  that imports it produces a genuinely read-only server, not a politely
-  read-only one.
+  contains a call that changes it.
+- `remediate` is post 16 and is the only module that writes. Without the line
+  that imports it, the writing tools are not in the process at all.
 """
 
 from .app import mcp  # noqa: F401  (re-exported)

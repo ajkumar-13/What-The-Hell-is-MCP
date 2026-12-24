@@ -1,0 +1,64 @@
+{
+  "standard": "2.1.0",
+  "post": "mcp-015",
+  "questions": [
+    {
+      "id": "mcp-015-q11",
+      "type": "code",
+      "track": "run",
+      "difficulty": 3,
+      "outcomes": [
+        "o3"
+      ],
+      "section": "6",
+      "est_minutes": 15,
+      "tags": [
+        "logs",
+        "truncation",
+        "utf-8"
+      ],
+      "status": "reviewed",
+      "updated": "2026-12-24",
+      "prompt": "Write `tail_bytes(text, max_bytes)`. If `text` encoded as UTF-8 fits in `max_bytes`, return it with `0, 0`. Otherwise keep the last `max_bytes` bytes, then move the cut forward to just after the first newline in that window, unless that newline is the window's last byte, in which case keep the window as it is. Return `(kept, dropped_bytes, dropped_lines)`, where `dropped_bytes` is the encoded length minus the kept bytes and `dropped_lines` is the number of newlines in `text` minus the number in `kept`. Standard library only.",
+      "kind": "implement",
+      "language": "python",
+      "starter": "def tail_bytes(text: str, max_bytes: int) -> tuple[str, int, int]:\n    \"\"\"Keep the newest end of `text` within `max_bytes` UTF-8 bytes.\n\n    Returns (kept, dropped_bytes, dropped_lines).\n    \"\"\"\n    raise NotImplementedError\n",
+      "solution": "def tail_bytes(text: str, max_bytes: int) -> tuple[str, int, int]:\n    \"\"\"Keep the newest end of `text` within `max_bytes` UTF-8 bytes.\n\n    Returns (kept, dropped_bytes, dropped_lines).\n    \"\"\"\n    encoded = text.encode(\"utf-8\")\n    if len(encoded) <= max_bytes:\n        return text, 0, 0\n\n    window = encoded[-max_bytes:]\n    newline = window.find(b\"\\n\")\n    if newline != -1 and newline + 1 < len(window):\n        window = window[newline + 1 :]\n\n    kept = window.decode(\"utf-8\", errors=\"replace\")\n    dropped_bytes = len(encoded) - len(window)\n    dropped_lines = text.count(\"\\n\") - kept.count(\"\\n\")\n    return kept, dropped_bytes, max(dropped_lines, 0)\n",
+      "tests": "\ndef _log(n, width=60):\n    return \"\\n\".join(f\"{i:04d} \" + \"x\" * width for i in range(n))\n\n# A log that fits comes back untouched.\nassert tail_bytes(\"starting up\\nserving on :8080\", 2000) == (\"starting up\\nserving on :8080\", 0, 0)\nassert tail_bytes(\"a\" * 10, 10) == (\"a\" * 10, 0, 0)\nassert tail_bytes(\"ab\\ncd\", 5) == (\"ab\\ncd\", 0, 0), \"a log that fits exactly is returned whole\"\n\n# The suite's case: 500 lines, 32,999 bytes, a 2,000-byte ceiling.\nbig = _log(500)\nkept, dropped_bytes, dropped_lines = tail_bytes(big, 2000)\nassert len(kept.encode(\"utf-8\")) == 1979, len(kept.encode(\"utf-8\"))\nassert (dropped_bytes, dropped_lines) == (31020, 470), (dropped_bytes, dropped_lines)\nassert kept.startswith(\"0470 \"), kept[:10]\nassert kept.endswith(\"0499 \" + \"x\" * 60)\nassert len(kept.encode(\"utf-8\")) + dropped_bytes == len(big.encode(\"utf-8\"))\n\n# Multi-byte text: the byte ceiling holds and no character is split.\naccents = \"\\n\".join([\"\\u00e9\" * 30] * 20)\nkept, dropped_bytes, dropped_lines = tail_bytes(accents, 200)\nassert len(kept.encode(\"utf-8\")) <= 200, len(kept.encode(\"utf-8\"))\nassert \"\\ufffd\" not in kept\nassert kept.splitlines()[0] == \"\\u00e9\" * 30\nassert len(kept.encode(\"utf-8\")) + dropped_bytes == len(accents.encode(\"utf-8\"))\n\n# A window whose only newline is its last byte is kept as it is, not emptied.\nedge = \"A\" * 50 + \"\\n\" + \"B\" * 50 + \"\\n\"\nassert tail_bytes(edge, 30) == (\"B\" * 29 + \"\\n\", 72, 1), tail_bytes(edge, 30)\nprint(\"all tail_bytes tests passed\")\n",
+      "explanation": "The newest end is kept because that is usually where the failure is. The cut moves to a newline so that the first kept line is whole. Slicing bytes and not a `str` is what makes the limit hold, and a cut just after a newline does not split a character. The tests check the 500-line log of Section 6 (1,979 bytes kept, 31,020 bytes and 470 lines dropped), a log with multi-byte text, and a window whose only newline is its last byte.",
+      "hints": [
+        "Encode once, and do every slice on the bytes.",
+        "Slice from the end with a negative index, and then search the window for the first `b\"\\n\"`.",
+        "Decode what is left. For `dropped_lines`, count the newlines in the text and in the kept part."
+      ]
+    },
+    {
+      "id": "mcp-015-q12",
+      "type": "code",
+      "track": "run",
+      "difficulty": 3,
+      "outcomes": [
+        "o1"
+      ],
+      "section": "3",
+      "est_minutes": 10,
+      "tags": [
+        "asyncio",
+        "tool-error"
+      ],
+      "status": "reviewed",
+      "updated": "2026-12-24",
+      "prompt": "The `call()` helper below has two bugs. It runs the blocking client function on the event loop, so a slow API server freezes every other task. And the `ClusterError` that it raises is a plain exception, so under the SDK's contract the model would read only `Error executing tool <name>`. Fix both: run `fn` on a worker thread with its positional and keyword arguments, and make the error one whose message reaches the model, with its `status` kept. Stand-in classes replace the SDK and the Kubernetes client, so the exercise needs only the standard library.",
+      "kind": "fix",
+      "language": "python",
+      "starter": "import asyncio\n\n\nclass ToolError(Exception):\n    \"\"\"Stand-in for the SDK's ToolError: its message is what the model reads.\"\"\"\n\n\nclass ApiError(Exception):\n    \"\"\"Stand-in for the Kubernetes client's ApiException.\"\"\"\n\n    def __init__(self, status: int, reason: str = \"\") -> None:\n        super().__init__(f\"({status}) {reason}\")\n        self.status = status\n        self.reason = reason\n\n\nclass ClusterError(Exception):\n    def __init__(self, message: str, status: int = 0) -> None:\n        super().__init__(message)\n        self.status = status\n\n\nasync def call(fn, /, *args, **kwargs):\n    \"\"\"Run one blocking client call without blocking the event loop.\"\"\"\n    try:\n        return fn(*args, **kwargs)\n    except ApiError as exc:\n        raise ClusterError(\n            f\"Kubernetes API error {exc.status} {exc.reason}\".strip(), status=exc.status\n        ) from exc\n",
+      "solution": "import asyncio\n\n\nclass ToolError(Exception):\n    \"\"\"Stand-in for the SDK's ToolError: its message is what the model reads.\"\"\"\n\n\nclass ApiError(Exception):\n    \"\"\"Stand-in for the Kubernetes client's ApiException.\"\"\"\n\n    def __init__(self, status: int, reason: str = \"\") -> None:\n        super().__init__(f\"({status}) {reason}\")\n        self.status = status\n        self.reason = reason\n\n\nclass ClusterError(ToolError):\n    def __init__(self, message: str, status: int = 0) -> None:\n        super().__init__(message)\n        self.status = status\n\n\nasync def call(fn, /, *args, **kwargs):\n    \"\"\"Run one blocking client call without blocking the event loop.\"\"\"\n    try:\n        return await asyncio.to_thread(fn, *args, **kwargs)\n    except ApiError as exc:\n        raise ClusterError(\n            f\"Kubernetes API error {exc.status} {exc.reason}\".strip(), status=exc.status\n        ) from exc\n",
+      "tests": "\nimport threading\nimport time\n\n\ndef blocking(x, *, delay=0.0, fail=0):\n    if fail:\n        raise ApiError(fail, \"Not Found\")\n    time.sleep(delay)\n    return x, threading.current_thread().name\n\n\nasync def _check():\n    value, thread = await call(blocking, 1, delay=0.0)\n    assert value == 1\n    assert thread != threading.current_thread().name, \"the call ran on the event loop's thread\"\n\n    ticks = 0\n\n    async def heartbeat():\n        nonlocal ticks\n        for _ in range(100):\n            await asyncio.sleep(0.01)\n            ticks += 1\n\n    beat = asyncio.create_task(heartbeat())\n    await call(blocking, 2, delay=0.3)\n    beat.cancel()\n    assert ticks >= 5, f\"the event loop was starved: {ticks} heartbeat(s) during a 0.3 s call\"\n\n    try:\n        await call(blocking, 3, fail=404)\n    except ToolError as err:\n        assert isinstance(err, ClusterError), type(err)\n        assert err.status == 404\n        assert \"404\" in str(err)\n    else:\n        raise AssertionError(\"a 404 from the client did not surface as a ToolError\")\n\n\nasyncio.run(_check())\nprint(\"all call tests passed\")\n",
+      "explanation": "`asyncio.to_thread(fn, *args, **kwargs)` moves the call to a worker thread and forwards keyword arguments. Subclassing `ToolError` lets the message reach the model in an `isError` result, where a plain exception leaves only the bare crash sentence. The tests check the thread, a heartbeat that keeps running during a call of 0.3 seconds, and that a 404 arrives as a `ToolError` with its status.",
+      "hints": [
+        "One bug is about where the function runs. The other is about the base class of the error.",
+        "`loop.run_in_executor` would move the call too, but it does not forward keyword arguments. Which function of `asyncio` does?"
+      ]
+    }
+  ]
+}

@@ -1,11 +1,11 @@
-"""Post 15, sections 5 and 7: correlating three sources into one verdict.
+"""Post 15, sections 5, 7 and 8: correlating three sources into one verdict.
 
-Calls the real diagnose_pod and find_crash_loops tools
-over an in-memory client against the fixture of tests/conftest.py, then hands
-synthetic pods built with that file's helpers straight to the pure function
-`analyze()`: a loop that is also out of memory, exit code 0, a loop caught
+Calls the real diagnose_pod and find_crash_loops tools over an in-memory client,
+with the fake cluster of tests/conftest.py. Then it hands invented pods straight
+to the pure function `analyze()`: a loop that is also out of memory, exit code 0, a loop caught
 between back-offs, two Pending pods, a pod stuck in its init container (read
-with and without `initContainerStatuses`), and one that matches nothing.
+with and without `initContainerStatuses`), and one that matches nothing. The two
+lines about the init container are the ones to compare.
 """
 
 from __future__ import annotations

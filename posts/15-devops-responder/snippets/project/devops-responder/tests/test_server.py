@@ -19,7 +19,8 @@ import inspect as pyinspect
 import unicodedata
 
 import pytest
-from kubernetes.client import ApiClient
+import urllib3
+from kubernetes.client import ApiClient, Configuration, CoreV1Api
 from mcp import Client
 from mcp_types import ElicitResult
 
@@ -85,7 +86,7 @@ async def test_reads_are_hinted_read_only_and_writes_are_hinted_destructive():
     """The hints have to be honest even though nothing enforces them.
 
     `read_only_hint` does not stop a tool from writing and does not suppress
-    anything in a host: a host is free to show an approval dialog for every
+    anything in a host: a host is free to show an approval dialogue for every
     call, or for none. These flags are metadata for a UI to use as it sees fit.
     What actually stops the read tools writing is that they contain no writing
     code, and what actually stops a remediation is the elicitation below.
@@ -131,11 +132,10 @@ async def test_the_approval_parameter_is_hidden_from_the_model():
 
 
 def test_the_read_modules_contain_no_mutating_api_calls():
-    """The read/write split is structural, and this is the proof.
+    """The read/write split is structural, and this test watches over it.
 
-    Not a naming convention and not a review habit: there is no call in either
-    module that could change the cluster, so there is no path from a read tool
-    to a mutation regardless of what any annotation claims.
+    It searches the source of both read modules for the four verbs that this
+    project could write with.
     """
     for module in (inspect_module, diagnose_module):
         source = pyinspect.getsource(module)
@@ -156,10 +156,7 @@ def test_the_read_modules_contain_no_mutating_api_calls():
 async def test_kubernetes_calls_run_on_a_worker_thread(fake):
     """The kubernetes client is synchronous. On the loop it freezes the transport.
 
-    A blocking HTTP call made directly from an `async def` tool stops
-    everything: no other tool call, no progress notification, no cancellation,
-    until the API server answers. `cluster.call` exists to make that impossible,
-    and this asserts it rather than trusting it.
+    `cluster.call` exists to prevent that, and this checks it for three tools.
     """
     async with Client(mcp) as c:
         await c.call_tool("list_pods", {})
@@ -322,6 +319,44 @@ async def test_get_logs_on_a_missing_pod_reports_it_without_raising(fake):
         result = await c.call_tool("get_logs", {"pod_name": "ghost"})
     assert result.structured_content["logs"] == ""
     assert "No pod named" in result.structured_content["note"]
+
+
+def real_client_answering(status: int, body: bytes) -> cluster.Connection:
+    """The real Kubernetes client, with only its network layer replaced."""
+
+    class Pool:
+        def request(self, method, url, **kwargs):
+            return urllib3.HTTPResponse(body=body, status=status, reason="from the test")
+
+    api = ApiClient(Configuration(host="http://cluster.invalid"))
+    api.rest_client.pool_manager = Pool()
+    return cluster.Connection(core_v1=CoreV1Api(api), apps_v1=None, describe="real client")
+
+
+async def test_get_logs_gets_whole_lines_out_of_the_real_client():
+    """A fake returns what its author expects. This asks the client itself."""
+    for log in ("first line\nKeyError: 'K\u00f6ln'\n", '{"level": "error", "ok": null}'):
+        cluster.use(real_client_answering(200, log.encode("utf-8")))
+        try:
+            async with Client(mcp) as c:
+                result = await c.call_tool("get_logs", {"pod_name": "checkout-3c-aaa"})
+        finally:
+            cluster.use(None)
+        assert result.structured_content["logs"] == log
+
+
+async def test_get_logs_understands_a_refusal_from_the_real_client():
+    for status, note in ((404, "No pod named"), (400, "never restarted")):
+        cluster.use(real_client_answering(status, b"{}"))
+        try:
+            async with Client(mcp) as c:
+                result = await c.call_tool(
+                    "get_logs", {"pod_name": "checkout-3c-aaa", "previous": True}
+                )
+        finally:
+            cluster.use(None)
+        assert result.is_error is False
+        assert note in result.structured_content["note"]
 
 
 # --------------------------------------------------------------------------

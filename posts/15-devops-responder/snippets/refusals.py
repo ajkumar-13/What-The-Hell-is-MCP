@@ -1,12 +1,16 @@
-"""Post 15, sections 3 and 10: what the model reads when a tool cannot answer.
+"""Post 15, sections 3 and 5: what the model reads when a tool cannot answer in full.
 
-Prints the class chain of the project's ClusterError, then
-calls the real tools over an in-memory client in four situations: a pod that
-does not exist, a cluster that forbids reading events, no credentials at all
-(KUBECONFIG pointed at a file that does not exist, so a real kubeconfig is
-never read and nothing is contacted), and, on a throwaway server, the same
-refusal raised as a plain Exception subclass instead. For each it prints what
-came back and the log records the server wrote at INFO or above.
+Calls the real tools over an in-memory client in four situations:
+
+1. a pod that does not exist;
+2. a cluster that forbids reading events;
+3. no credentials at all. KUBECONFIG points at a file that does not exist, so
+   the script never reads a real kubeconfig and contacts nothing;
+4. on a throwaway server, the first refusal again, raised as a plain Exception.
+
+For each it prints what came back, and what the server logged at INFO or above.
+Compare the first and the last: only one of them tells the model what is wrong.
+In the second, look at how little shows that something was refused.
 """
 
 from __future__ import annotations
