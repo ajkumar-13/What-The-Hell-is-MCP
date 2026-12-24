@@ -1,18 +1,17 @@
-"""Post 22, section 6: a dry run of the first server's publish workflow.
+"""Post 22, Sections 6 and 9: a dry run of the workflow that publishes the first server.
 
-Nothing is uploaded, nothing is published, and no GitHub runner is involved.
-The script reads posts/05-first-server/snippets/project/first-server/.github/workflows/publish.yml and prints
-its steps in order. For a pretend tag v0.2.1 on a commit whose pyproject.toml
-still says 0.2.0, it evaluates the "Check that the tag matches pyproject.toml"
-step, then shows what the "Stamp the version from the tag" step would do to a
-copy of server.json held in memory if that check were skipped. The step runs jq
-on the runner; here its filter is reproduced in Python. The copy is stamped
-twice: with the project's filter, which moves both version fields, and with the
-filter the registry's GitHub Actions page shows as optional, which moves only
-the top-level one. Each result is compared with the version `uv build` would
-put on the package, which comes from pyproject.toml and not from the tag.
-Last, it connects an in-memory client to the server itself and prints the
-version the server reports about itself.
+The script reads publish.yml, the workflow from post 05, and prints its steps
+in order, job by job. Then it pretends that somebody has pushed the tag v0.2.1 while
+pyproject.toml still says 0.2.0. It shows what the check in step 6 does, and
+what step 7 would write into server.json if there were no check: once with the
+workflow's own filter, and once with the shorter one from the registry's guide.
+
+Look at the two lines under each stamp. Do the two fields agree with each
+other, and do they name the package that is really built?
+
+At the end, a client asks the running server for its name and version. Nothing
+is uploaded or published, and the filters, which the workflow runs with jq, are
+repeated here in Python on a copy in memory.
 """
 
 from __future__ import annotations
@@ -26,7 +25,7 @@ from pathlib import Path
 
 import yaml
 
-sys.dont_write_bytecode = True  # leave no __pycache__ behind in the projects
+sys.dont_write_bytecode = True  # write no cache files into the project
 ROOT = Path(__file__).resolve().parents[3]
 PROJECT = ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server"
 sys.path.insert(0, str(PROJECT / "src"))
@@ -59,11 +58,13 @@ def report(label: str, entry: dict, built: str) -> None:
 
 async def main() -> None:
     workflow = yaml.safe_load((PROJECT / ".github" / "workflows" / "publish.yml").read_text(encoding="utf-8"))
-    steps = workflow["jobs"]["publish"]["steps"]
     print("== publish.yml, steps in order ==")
-    for number, step in enumerate(steps, start=1):
-        print(f"{number}. {step['name']}")
-    print(f"permissions: {workflow['jobs']['publish']['permissions']}")
+    number = 0
+    for name, job in workflow["jobs"].items():
+        print(f"{name}, permissions {job['permissions']}")
+        for step in job["steps"]:
+            number += 1
+            print(f"{number:4}. {step['name']}")
 
     entry = json.loads((PROJECT / "server.json").read_text(encoding="utf-8"))
     built = tomllib.loads((PROJECT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]

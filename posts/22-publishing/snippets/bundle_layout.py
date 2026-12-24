@@ -1,14 +1,17 @@
-"""Post 22, section 7: the layout of an MCPB bundle, and the hash the registry asks for.
+"""Post 22, Section 7: the layout of an MCPB bundle, and the hash that the registry asks for.
 
-This is not the `mcpb` tool, which is a Node.js package this repository does not
-install, and nothing here is signed or published. The script packs the minimal
-manifest that MANIFEST.md prints, plus a one-line placeholder entry point, into
-a ZIP file held in memory (stored, with fixed timestamps, so the bytes and the
-hash are the same on every run). It checks the fields the manifest schema
-requires, computes the `fileSha256` a registry entry for the file would carry,
-then appends a block in the signature layout MCPB documents (marker, four-byte
-little-endian length, signature, closing marker) with placeholder bytes where a
-real DER-encoded PKCS #7 signature would go, and computes the hash again.
+The script packs the minimal manifest from the MCPB repository and a
+placeholder for the program into a ZIP file in memory, and prints its
+`fileSha256`. Then it appends a block where `mcpb sign` in v2.1.2 puts the
+signature: a marker, a length of four bytes, the signature, and a closing marker. The
+signature is only a row of placeholder bytes, so nothing is really signed.
+
+Compare the two parts of the output: which bytes stay the same, what Python
+still finds in the ZIP file, and what happens to the hash. Python is a lenient
+reader here. A host may be stricter.
+
+The timestamps in the ZIP file are fixed, so every run prints the same hashes.
+The `mcpb` tool itself is not used.
 """
 
 from __future__ import annotations
@@ -20,7 +23,7 @@ import re
 import struct
 import zipfile
 
-# The minimal manifest from MANIFEST.md in the MCPB repository, verbatim.
+# The minimal manifest from MANIFEST.md in the MCPB repository, word for word.
 MANIFEST = {
     "manifest_version": "0.3",
     "name": "my-extension",

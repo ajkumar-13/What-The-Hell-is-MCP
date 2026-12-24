@@ -1,9 +1,32 @@
 # 22 - Publishing: the registry, server.json, and MCPB bundles
 
-> **TL;DR.** A Model Context Protocol (MCP) server nobody can install is a private script, and two mechanisms fix that: an entry in the MCP Registry described by a `server.json` file, and an MCP Bundle (MCPB) file a user can double-click. Both come with caveats large enough that this post leads with them: the registry is in preview, and its moderation policy says it does not remove servers with security vulnerabilities. The post prepares the first server of [post 05](mcp-005) for publication with three offline scripts, shows every registry step as a command or a documented transcript without publishing anything, and dates the three places where the primary sources contradict each other.
+> **TL;DR.** Your server works, and a stranger would like to use it. In this post we take the first server of this series from its repository to that stranger's machine: with a file called `server.json`, the registry of the Model Context Protocol (MCP), and a bundle that installs with a double click. Nothing is really published. At every step somebody proves something, and it is seldom what the stranger wants to know.
+
+![Four routes from one repository to a user's machine, each drawn as three boxes: a package plus a registry entry that the host runs with uvx; a remote deployment whose entry carries a URL; a .mcpb release file with an optional entry that carries its hash; and, greyed, a git clone with a configuration file edited by hand. A dashed band behind the middle column marks what the registry stores, and three chips below name its limits: preview, minimal-to-no moderation, and entries that are hidden and not erased.](diagrams/01-distribution-paths.svg)
+
+*Four routes out of one repository. The dashed band is all that the registry stores: descriptions of three routes, and the code of none.*
+
+<details>
+<summary>In a hurry? The whole post in one minute</summary>
+
+Reading the full post? Leave this closed, because it gives away the answers.
+
+- **The registry stores a description, and no code.** Hiding an entry does not touch a package that somebody has installed.
+- **An entry proves control of a name.** It says nothing about safety: servers with known vulnerabilities stay listed.
+- **For most packages there is a second proof.** The package itself has to name the server. Bundles and remote addresses have no such marker.
+- **The schema is not the whole rule.** A version such as `^0.2.0` passes it, and the registry refuses it.
+- **A workflow can publish without a stored secret.** Its login covers every server of the repository's owner.
+- **A hash fixes the bytes.** Sign first and hash afterwards. Whoever can publish for you can publish a new hash too.
+
+**Have ten minutes?** Read [Section 4](#4-namespaces-and-proving-ownership) for the proofs, [Section 6](#6-automating-it-with-no-stored-secret) for the release, and [the end of Section 7](#what-each-proof-is-worth) for what each proof is worth.
+
+</details>
+
+> **Before you start.** The registry is a preview, and its rules change. Every fact about it and about bundles was read at its source on 24 December 2026.
 >
 > **Prerequisites:** [Post 21 - Deploying to production: containers, scaling, and observability](mcp-021).
-> **Safe to skip?** Skip it if the reader can already write a `server.json` that passes `mcp-publisher validate`, publish it from GitHub Actions with no stored token, and say what a registry listing does not guarantee.
+>
+> **Safe to skip?** You can skip this post if you can write a `server.json` that passes `mcp-publisher validate`, publish it from GitHub Actions with no stored token, and say what a registry listing does not guarantee.
 >
 > **After reading, you will be able to:**
 >
@@ -13,77 +36,80 @@
 > - Say precisely what the registry promises a consumer, and what a listing does not prove.
 > - Lay out an MCPB bundle and give a registry entry the `fileSha256` of the exact file users download.
 
-![Four routes from one repository to a user's machine, each drawn as three boxes: a package plus a registry entry that the host runs with uvx; a remote deployment whose entry carries a URL; a .mcpb release asset with an optional entry carrying its hash; and, greyed, a git clone with a hand-edited configuration file. A dashed band behind the middle column marks what the registry stores, and three chips list its caveats: preview, minimal-to-no moderation, no unpublish.](diagrams/01-distribution-paths.svg)
-
-*Four routes out of one repository. The dashed band is everything the registry stores: metadata about three of the routes, and the code of none of them.*
-
 ---
 
 ## 1. The question: what does it take for a stranger to install a server?
 
-Everything up to here in the series ended the same way: clone the repository, run `uv sync`, paste an absolute path into a configuration file. That works, and it reaches nobody. The question this post answers is what it takes to make a server something a stranger can install, and what the registry actually promises that stranger. Four routes exist, and they are layers rather than alternatives.
+There is a finished manuscript in your drawer. Friends who visit may read it. Then you have it printed, and a library adds a card to its catalogue: title, author, shelf. Now a stranger can find the book. The card is correct in every detail, and it does not say whether the book is any good.
+
+Our server from [post 05](mcp-005) is still in the drawer. To run it, you clone the repository, call `uv sync`, and paste a path into a configuration file. A stranger needs one of the other three routes:
 
 | Route | What the user does | Who hosts the code |
 |---|---|---|
 | Clone and configure by hand | Reads the README, edits a JavaScript Object Notation (JSON) file | The git host |
-| Package registry, plus a registry entry | The host resolves `uvx mcp-system-info` or similar | The Python Package Index (PyPI), npm, a container registry |
-| Remote server | The host connects to a Uniform Resource Locator (URL) | The publisher |
-| MCPB bundle | Double-clicks a `.mcpb` file | A GitHub or GitLab release |
+| Package, plus a registry entry | Lets the host run `uvx mcp-system-info` or similar | The Python Package Index (PyPI), npm, a container registry |
+| Remote server | Connects the host to a Uniform Resource Locator (URL) | The publisher |
+| MCP Bundle (MCPB) | Double-clicks a `.mcpb` file | A GitHub or GitLab release |
 
-The MCP Registry sits across the middle two and the last one, and the most useful thing to understand about it early is what it is not. Its About page says that it "focuses on namespace authentication and metadata hosting", and it leaves security scanning to the package registries upstream and the aggregators downstream. The code still lives on PyPI, npm, a container registry, or a release page. The registry is an index recording that a name maps to a package, and that the publisher proved ownership of both.
+The MCP Registry is the catalogue. Its [About page](https://modelcontextprotocol.io/registry/about) says that it "focuses on namespace authentication and metadata hosting", and leaves the scanning of code to others. Its main readers are the marketplaces that build on it ([post 01](mcp-001)).
 
-The second surprise is who it is for. The same page: "The MCP Registry is intended to be consumed primarily by downstream aggregators, such as MCP server marketplaces. … The MCP Registry is **not** intended to be directly consumed by host applications." Publishing there is publishing to a wholesale index, not to a shop front.
-
-Every registry and bundle fact here was read from the primary sources on 2026-07-26 and re-checked on 2026-10-09; they are the first to re-check again.
+So two questions go with us: **how does the server get to the stranger, and what does the stranger know about it when it arrives?**
 
 ## 2. Read this before relying on it
 
-Two caveats, and neither is small.
+**The registry is a preview.** Every page of its documentation opens with the same warning: "The MCP Registry is currently in preview. Breaking changes or data resets may occur before general availability." Its programming interface has been frozen at v0.1 since 24 October 2025, "[f]or the next month or more", says the [README](https://github.com/modelcontextprotocol/registry).
 
-**The registry is in preview, not generally available.** Every registry documentation page carried the same banner, verbatim:
+**Do not count on moderation.** The [moderation policy](https://modelcontextprotocol.io/registry/moderation-policy) says that "consumers should assume minimal-to-no moderation". It sorts what can be wrong with a server into two lists:
 
-> The MCP Registry is currently in preview. Breaking changes or data resets may occur before general availability.
+| Removed | Not removed |
+|---|---|
+| Illegal content | "Low-quality or buggy servers" |
+| Malware | "Servers with security vulnerabilities" |
+| Spam | "Servers that do the same thing as other servers" |
+| Servers that do not function | "Servers that provide or contain adult content" |
 
-The application programming interface (API) has been frozen at **v0.1 since 2025-10-24**, and the registry's README frames the freeze as a commitment to integrators: "For the next month or more, the API will remain stable with no breaking changes, allowing integrators to confidently implement support." The freeze is about the shape of the interface, not a promise that an entry survives.
+The [terms of service](https://modelcontextprotocol.io/registry/terms-of-service) agree: the registry comes "as is", and "we highly recommend that you evaluate each MCP server". [Post 19](mcp-019) shows why.
 
-**The moderation caveat is the headline.** The moderation policy opens cheerfully and then says the important part:
+> **Good to know.** By its change log, the registry now compares npm, PyPI, NuGet and Cargo packages with the malware records of OSV.dev, a public database of vulnerabilities. At first a match is only reported to the maintainers, and the entry goes through. Container images, bundles, and ordinary vulnerabilities are not covered.
 
-> The MCP Registry **does not** make guarantees about moderation, and consumers should assume minimal-to-no moderation.
+**What you publish stays.** A published version cannot be edited. You can only set its **status** to `active`, `deprecated` or `deleted`.
 
-It removes four kinds of thing: illegal content, malware, spam, and non-functioning servers. It explicitly does not remove these, quoted in full because the list is the caveat:
+> **Predict first.** You find a serious hole in version 0.2.0 of your server, and set its entry to `deleted`. A stranger installed that version from PyPI last month. What changes for them?
+>
+> - **A.** Their host stops the server at the next start, because the entry is gone.
+> - **B.** Their launcher replaces it with the version before.
+> - **C.** Nothing. The server goes on running, hole included.
 
-> * Low-quality or buggy servers
-> * Servers with security vulnerabilities
-> * Servers that do the same thing as other servers
-> * Servers that provide or contain adult content
+<details>
+<summary>Check your prediction</summary>
 
-The second bullet is the one to sit with. Presence in the registry is not a security signal. It is a claim that somebody proved control of a namespace, and nothing more. The terms of service say the same thing in legal register: the registry is provided "as is" with no warranties, and "we highly recommend that you evaluate each MCP server and its suitability for your intended use case(s) before deciding whether to use it." [post 19](mcp-019) is the reason that sentence matters.
+**C.** The registry never had the code, so it has nothing to take away. The package is still on PyPI and on the stranger's disk. Pulling a card from the catalogue does not empty anybody's bookshelf. You still have to publish a repaired package and tell people.
 
-There is a corollary for publishers: **there is no unpublish.** The registry's frequently asked questions answer the question of whether a server can be removed with, verbatim, "Currently, no." What a publisher can change is a version's `status`, between `active`, `deprecated` and `deleted`, and the moderation policy says that even a server it removes keeps its metadata readable through the API, except in extreme cases such as unlawful metadata. Publishing is append-only, so nothing goes into a [`server.json`](codebox) that might need retracting.
+</details>
+
+Even the card does not vanish. By the [FAQ](https://modelcontextprotocol.io/registry/faq), `deleted` hides a server from normal listings, and anybody can still ask for it with `include_deleted=true`: "Server metadata is never permanently removed from the registry." The policy makes an exception for extreme cases.
+
+> **Watch out.** Before you publish, read `server.json` once more for what should not be in it, such as an internal address or a private name. The old version stays readable beside every new one.
 
 ## 3. `server.json`, field by field
 
-The schema is dated, and the date is part of the URL:
+This file is the card. Its form is fixed by a JSON Schema whose date is part of the address. The current one is from 11 December 2025:
 
 ```text
 https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json
 ```
 
-It is a JSON Schema draft-07 document, and `2025-12-11` was the current version on 2026-07-26, when probes for later dated schemas returned 404 (Not Found). Three fields are required at the top level: `name`, `description`, and `version`.
-
-| Field | Required | Constraint worth knowing |
+| Field | Required | What to know |
 |---|---|---|
-| `name` | yes | Reverse domain name with exactly one `/`, 3 to 200 characters |
-| `description` | yes | 1 to **100** characters. This is the one that surprises people |
-| `version` | yes | The server's own release version, not a range |
+| `name` | yes | A reversed domain name, exactly one `/`, then the server. 3 to 200 characters |
+| `description` | yes | 1 to **100** characters, so one short sentence |
+| `version` | yes | The server's own release version, up to 255 characters |
 | `title` | no | A display name, up to 100 characters |
-| `repository` | no | `url` and `source` required if present, plus optional `id` and `subfolder` |
-| `packages` | no | Where the artifact lives. `registryType`, `identifier` and `transport` are each required |
-| `remotes` | no | For a hosted server: a type, a URL, and optional template variables |
+| `repository` | no | If present, it needs `url` and `source`. `id` and `subfolder` are optional |
+| `packages` | no | Where the code lies. Each needs `registryType`, `identifier` and `transport` |
+| `remotes` | no | For a hosted server: a type and a URL, which may contain variables |
 
-A hundred characters is short, about the length of this sentence. The description is a single clause naming what the server does; the prose belongs in the README.
-
-Here is the real file for this series' own server, committed at [`server.json`](codebox), with the address of this series' GitHub repository, which appears twice, shortened to `<repository URL>`:
+This is the file of our server, with the address of the repository shortened:
 
 ```json
 {
@@ -113,15 +139,15 @@ Here is the real file for this series' own server, committed at [`server.json`](
 }
 ```
 
-Two details in there are load-bearing. `identifier` is the **package** name on PyPI, `mcp-system-info`, which is not the same string as the **server** name in the registry. And `subfolder` exists because this project lives inside a larger repository, which is common and often left out.
+`name` belongs to the registry and `identifier` to PyPI, and only the second can be installed. `subfolder` is there because the project is one folder of a larger repository, and a reader should not have to search.
 
-The published schema is not cached in this repository and nothing in this post fetches it, so [`check_server_json.py`](codebox) does the next best thing offline. It transcribes the constraints in the table above into a draft-07 schema of its own, validates the file against that transcription with the `jsonschema` library, and then makes the cross-checks no schema can make, against the project's `pyproject.toml` and README:
+> **Good to know.** Besides `stdio` and `streamable-http`, `transport.type` accepts `sse`, which MCP has [deprecated](https://modelcontextprotocol.io/specification/2026-07-28/deprecated) since revision 2025-03-26. Publish it [only for existing clients](https://modelcontextprotocol.io/registry/remote-servers).
+
+### Checking the file
+
+[`check_server_json.py`](codebox) works offline. It tests our file against a copy, made by hand, of the constraints in the table. Then it compares the file with the package:
 
 ```text
-== first-server/server.json against the transcribed constraints ==
-$schema: https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json
-name: io.github.ajkumar-13/system-info (32 characters)
-description: 73 of at most 100 characters
 errors: none
 
 == the entry against the package it points at ==
@@ -132,7 +158,7 @@ ok   README is the package description on PyPI: 'README.md'
 ok   mcp-name marker in the README equals name: 'io.github.ajkumar-13/system-info'
 ```
 
-Passing a transcription is necessary, not sufficient: the real check is `mcp-publisher validate` in section 5, which reads the published schema and adds the registry's own semantic rules. The same script breaks two copies of the file to show what the schema layer catches:
+Section 4 explains the last line. The script also breaks two copies on purpose, one with a long description and one with a name that has no namespace:
 
 ```text
 description of 106 characters:
@@ -141,53 +167,79 @@ name 'system-info':
   name (pattern): 'system-info' does not match '^[a-zA-Z0-9.-]+/[a-zA-Z0-9._-]+$'
 ```
 
-One value deserves a note. `transport.type` accepts `stdio`, `streamable-http`, and `sse`. The third is still first-class in the registry schema, although the specification's Deprecated features page at revision 2026-07-28 lists the HyperText Transfer Protocol (HTTP) with Server-Sent Events (SSE) transport as deprecated, as it has been since revision 2025-03-26. The registry documentation carried no deprecation note on 2026-07-26; on 2026-10-09 its Remote Servers page called the SSE transport deprecated, published only for existing clients.
+> **Find the mistake.** A colleague opens the published schema. Under `version` it says: "Version ranges are rejected (e.g., '^1.2.3', ...". The colleague concludes: "We validate against the schema before every release. So an entry with the version `^0.2.0` cannot get past us." What is overlooked here?
 
-A last quotable from the schema itself, on the `Argument` type, because it explains why hosts are cautious about what they will run:
+<details>
+<summary>Show the mistake</summary>
 
-> Arguments construct command-line parameters that may contain user-provided input. This creates potential command injection risks… a malicious argument value like ';rm -rf ~/Development' could execute dangerous commands.
+**The sentence stands in a `description`, and a description is for people.** The part that a validator applies asks for a string of at most 255 characters, and `^0.2.0` is one. We tried it: the published schema and our copy both let it through. The registry does refuse it, by a rule in its own program.
+
+</details>
+
+So there are three checks: the schema, the registry's own rules, and the comparison with the package. Our script does the first in part, the last for one project, and the middle one not at all. The real check comes in Section 5.
+
+If you write a host, heed a warning in the schema. An entry can list command-line arguments, and "a malicious argument value like ';rm -rf ~/Development' could execute dangerous commands." Start servers without a shell.
 
 ## 4. Namespaces, and proving ownership
 
-The `name` field is a namespace plus a server name, and the publisher has to prove the namespace. Two families, as the Authentication page tabulates them:
+The part of `name` before the slash is the **namespace**, and you have to show that it is yours. The [Authentication page](https://modelcontextprotocol.io/registry/authentication) accepts two kinds of proof:
 
-| Authentication | Name format |
+| You prove control of | Names you may use |
 |---|---|
-| GitHub | `io.github.username/*` or `io.github.orgname/*` |
-| Domain | `com.example.*/*` |
+| a GitHub account | `io.github.username/*` or `io.github.orgname/*` |
+| a domain | `com.example.*/*` |
 
-GitHub is a login. Domain ownership is a public key the publisher posts, either as a Domain Name System (DNS) `TXT` record, in the form the Authentication page gives:
+For GitHub you log in. For a domain you make a pair of keys, publish the public one, and sign with the private one. The public key goes into a `TXT` record of the Domain Name System (DNS), directly at the domain:
 
 ```text
 example.com. IN TXT "v=MCPv1; k=ed25519; p=${PUBLIC_KEY}"
 ```
 
-or as a file at `https://example.com/.well-known/mcp-registry-auth` containing only what is inside the quotes. The key is Ed25519 or ECDSA P-384 (the Elliptic Curve Digital Signature Algorithm on the P-384 curve), and the private key given to the login command is 64 hexadecimal characters for Ed25519 and 96 for P-384.
+Or you put the text between the quotes into a file at `https://example.com/.well-known/mcp-registry-auth`. The key is of the type Ed25519, with a private key of 64 hexadecimal characters, or ECDSA P-384, with 96. For the second you must add `--algorithm ecdsap384` when you log in.
 
-There is a **second, separate proof** that catches people out. Owning the namespace does not prove ownership of the package the entry points at, so each package type has its own marker:
+> **Predict first.** Mallory has a real GitHub account and logs in correctly. Mallory's `server.json` is called `io.github.mallory/system-info`, and its `identifier` is your package on PyPI, `mcp-system-info`. What does the registry do?
+>
+> - **A.** It refuses, because the README of your package names your server.
+> - **B.** It accepts, because the namespace belongs to Mallory.
+> - **C.** It accepts, and marks the package as not confirmed.
 
-| Type | Proof |
+<details>
+<summary>Check your prediction</summary>
+
+**A.** Your package contains the line `mcp-name: io.github.ajkumar-13/system-info`, and Mallory cannot change your README. But nothing here stops Mallory from copying your code into another package, with another marker.
+
+</details>
+
+### The second proof lies in the package
+
+The [Package Types page](https://modelcontextprotocol.io/registry/package-types) says where each type of package carries its marker:
+
+| Type | What the registry looks for |
 |---|---|
 | npm | `"mcpName": "io.github.user/x"` in `package.json` |
-| PyPI | `<!-- mcp-name: io.github.user/x -->` in the README |
-| NuGet | the same comment in the README |
-| Open Container Initiative (OCI) image | `LABEL io.modelcontextprotocol.server.name="…"` |
-| MCPB | the URL must contain the string `mcp`, and `fileSha256` is required |
+| PyPI, NuGet | `mcp-name: io.github.user/x` in the README, which may be hidden in a comment |
+| Cargo | the same text in the README, visible, because crates.io removes comments |
+| Container image (OCI) | `LABEL io.modelcontextprotocol.server.name="..."` |
+| MCPB | no marker: a release address on GitHub or GitLab that contains `mcp`, and a `fileSha256` |
 
-For a Python package the marker is a HyperText Markup Language (HTML) comment in the README, which `pyproject.toml` makes the package's description on PyPI and which PyPI's rendering hides. It is already in [`README.md`](codebox), directly under the heading, and the last check line of section 3 confirms that it names the same server as [`server.json`](codebox). If the marker is missing, the quickstart's troubleshooting table gives the error as "Registry validation failed for package".
+Ours is a comment in [`README.md`](codebox), directly under the heading, and `pyproject.toml` sends that README to PyPI.
 
-One gap has closed since 2026-07-26, when the public Package Types page omitted Cargo and Quay.io, which the repository's official-registry requirements document listed, and no ownership-verification method for Cargo was documented anywhere. Re-checked on 2026-10-09, the page covers Cargo with the same `mcp-name:` README marker, written as visible text because crates.io strips HTML comments; Quay.io is still missing from its container list.
+> **Watch out.** Write the marker before you upload the package. If it is missing or names another server, the registry answers "Registry validation failed for package". By then the version is on PyPI, which takes no version twice, so a forgotten comment costs a release. Not even a full stop may stick to the name.
+
+**Look at what has no marker.** For a bundle, the registry checks the form of the address and that something answers there. It does not ask whose file it is. For a remote server, it "does **not** verify that you control the remote URL", and several entries may name the same one. Of the link in `repository`, too, its [code](https://github.com/modelcontextprotocol/registry) checks only the form.
 
 ## 5. Publishing with the CLI
 
-![Five command boxes left to right, init, validate, login, publish and status. Below publish, two panels: namespace ownership, proved by a GitHub login, a DNS TXT record or a well-known file, and package ownership, proved by a marker inside the package. A lower track shows the same flow in continuous integration with only the id-token write permission and a login github-oidc line.](diagrams/02-publish-flow.svg)
+`mcp-publisher` is the registry's command-line interface (CLI), from a release on GitHub (1.8.41 when we looked) or with `brew install mcp-publisher`.
 
-*Five commands, and two independent ownership proofs at the moment of publishing. The second proof lives inside the package, not in the command-line tool.*
+![Five command boxes from left to right: init, validate, login, publish and status. Below publish, two panels: the namespace, proved by a GitHub login, a DNS TXT record or a well-known file, and the package, which names the server in a marker, while bundles and remotes have none. A lower track shows the same flow in continuous integration, with the id-token write permission and a login github-oidc line, beside two errors that are easy to meet.](diagrams/02-publish-flow.svg)
 
-`mcp-publisher` is the registry's command-line interface (CLI), a single binary installed from a release archive or with `brew install mcp-publisher`. The command surface, as the repository's command reference documents it:
+*Five commands, and two separate checks when you publish. The marker for the second one lies in the package.*
+
+The [command reference](https://github.com/modelcontextprotocol/registry/blob/main/docs/reference/cli/commands.md) lists them:
 
 ```bash lesson
-mcp-publisher init [-y]                      # write a server.json template
+mcp-publisher init                           # write a server.json template
 mcp-publisher validate [file]                # default ./server.json
 mcp-publisher login <method> [...]
 mcp-publisher publish [PATH]
@@ -195,7 +247,12 @@ mcp-publisher logout
 mcp-publisher status --status <active|deprecated|deleted> [--message M] [--all-versions] <name> [version]
 ```
 
-`validate` is the cheap one and the one people skip. On a bad file it names the field and says whether the problem is a schema error or a semantic one; the registry's command reference prints this run (its leading status symbol left out here):
+**`validate`** applies the schema and the registry's own rules, names every problem at once, and publishes nothing. It is not an offline check, though: it sends your file to the registry and prints the answer.
+
+<details>
+<summary>Show a failed validation, from the command reference</summary>
+
+We have left out the status symbol and one long reference.
 
 ```text
 $ mcp-publisher validate custom-server.json
@@ -209,73 +266,107 @@ Validation failed with 2 issue(s):
    Reference: invalid-server-name
 ```
 
-Login has several methods. Interactive GitHub uses a device code and grants `io.github.{username}/*` and `io.github.{org}/*`. Domain login takes the private key matching the record the publisher posted:
+"Semantic" means one of the registry's own rules.
+
+</details>
+
+**`login`** has a form for each proof:
 
 ```bash lesson
 mcp-publisher login github
-mcp-publisher login dns  --domain=example.com --private-key=HEX_KEY
-mcp-publisher login http --domain=example.com --private-key=HEX_KEY
+mcp-publisher login dns  --domain=example.com --private-key-file=PATH
+mcp-publisher login http --domain=example.com --private-key-file=PATH
 mcp-publisher login github-oidc
 ```
 
-Then `mcp-publisher publish`, and a search against `https://registry.modelcontextprotocol.io/v0.1/servers?search=...` to confirm the entry is listed.
+The first shows a code that you enter on GitHub's website. The last is for workflows (Section 6). There is also `--private-key=HEX_KEY`, but a key that you type can stay in the history of your shell.
 
-**Deprecating a server** is the `status` command, and it is the only lever left afterwards:
+> **Watch out.** `login github` gives you your personal namespace only. For an organisation you must be one of its owners, and at present this login cannot show that ([issue 1468](https://github.com/modelcontextprotocol/registry/issues/1468)). Publish from GitHub Actions instead, or pass a personal access token with `--token`.
+
+**`publish`** comes after the package has been uploaded, because the registry looks for the marker there. To see the result, search `https://registry.modelcontextprotocol.io/v0.1/servers?search=...`.
+
+**`status`** is all that you can change afterwards. A deprecated version stays in the listings with your message:
 
 ```bash lesson
 mcp-publisher status --status deprecated --message "Please upgrade to 2.0.0" io.github.user/my-server 1.0.0
 mcp-publisher status --status deprecated --all-versions --message "Project archived" io.github.user/my-server
 ```
 
-Metadata is immutable per version. A publisher publishes a new version and never edits an old one.
-
 ## 6. Automating it, with no stored secret
 
-The interesting part of the continuous integration (CI) story is that there is nothing to store. GitHub Actions can mint an OpenID Connect (OIDC) token for a job, and the registry validates it directly. The first server's workflow asks for one permission beyond reading the repository:
+A release by hand depends on what you remember on a Friday evening. So we leave it to continuous integration (CI): GitHub Actions runs a workflow, a list of steps, when a version tag is pushed. The job must log in to PyPI and to the registry, and the usual way is a password stored in the repository.
+
+With **OpenID Connect (OIDC)**, GitHub gives the running job a short-lived token, signed by GitHub, that says where the job comes from. PyPI and the registry check the signature. The job that publishes asks for the permission:
 
 ```yaml
     permissions:
       id-token: write     # OIDC. Used twice: PyPI trusted publishing, and mcp-publisher.
-      contents: read
 ```
 
-and logs in with one line:
+and logs in with `./mcp-publisher login github-oidc`. For PyPI, you register the workflow once as a Trusted Publisher. After that, no secret is stored on either side.
 
-```yaml
-      - name: Authenticate to the MCP Registry
-        run: ./mcp-publisher login github-oidc
-```
+> **Predict first.** The organisation `tidewater` has forty repositories, and one of them publishes the server `io.github.tidewater/tides`. Now a job in another one, `old-website`, asks for the same permission and logs in to the registry. What may it publish?
+>
+> - **A.** Nothing, because no server belongs to that repository.
+> - **B.** Any server of the organisation, including a new version of `tides`.
+> - **C.** Only a server with the name `old-website`.
 
-OIDC grants the **repository owner's** namespace, which is why `io.github.ajkumar-13/*` works from a repository owned by that account with no configuration. The PyPI half needs a Trusted Publisher configured once on the PyPI project, which the workflow's header comment lists as its first prerequisite; after that, no token is stored on either side.
+<details>
+<summary>Check your prediction</summary>
 
-One mechanism is worth knowing before it bites. The audience claim is derived, not configured; the command reference says:
+**B.** From the token, the registry reads the *owner* of the repository, and it opens the whole namespace `io.github.tidewater/*`.
 
-> The CLI derives the OIDC `aud` claim from `--registry` (scheme + host, e.g. `https://registry.modelcontextprotocol.io`) so tokens are bound to the specific deployment they were minted for.
+</details>
 
-The same page adds that publishers running an older `mcp-publisher` fail with `invalid audience` and need to upgrade; the fix is a newer `mcp-publisher`, not a change to the workflow's permissions.
+So the least guarded repository of an owner is a door to all of its servers. Look at who can push a workflow there. PyPI is stricter: it trusts one workflow file in one repository. No stored secret does not mean no risk.
 
-The complete workflow lives at [`publish.yml`](codebox) and runs on a `v*` tag. [`stamp_version.py`](codebox) is a dry run of it: it uploads nothing and needs no runner, and starts by printing the steps in the order the file declares them:
+> **Tip.** If a workflow that used to work fails with `invalid audience`, leave its permissions alone. The token names the registry for which it was made, and an old `mcp-publisher` asks for the wrong name. Install a newer one.
+
+### The order of the steps
+
+[`publish.yml`](codebox) is the workflow of our server. [`stamp_version.py`](codebox) reads it without running it, and prints its three jobs. Here they are without the steps that fetch code and tools:
 
 ```text
-== publish.yml, steps in order ==
-1. Check out the repository
-2. Install uv
-3. Install dependencies
-4. Run the tests
-5. Install mcp-publisher
-6. Check that the tag matches pyproject.toml
-7. Stamp the version from the tag
-8. Validate server.json
-9. Build the wheel and the sdist
-10. Publish to PyPI
-11. Authenticate to the MCP Registry
-12. Publish to the MCP Registry
-permissions: {'id-token': 'write', 'contents': 'read'}
+test, permissions {'contents': 'read'}
+   3. Run the tests
+build, permissions {'contents': 'read'}
+   6. Check that the tag matches pyproject.toml
+   7. Stamp the version from the tag
+   8. Build the wheel and the sdist
+   9. Hand over the package and server.json
+publish, permissions {'id-token': 'write'}
+  12. Validate server.json
+  13. Publish to PyPI
+  14. Authenticate to the MCP Registry
+  15. Publish to the MCP Registry
 ```
 
-The order is the design. Nothing before step 10 is public, and steps 4 to 8 are the checks, so a failing test, a mistagged commit or a malformed [`server.json`](codebox) stops the job with nothing public. Steps 9 and 10 put the package on PyPI, which never accepts the same version number twice. The registry entry comes last because the registry checks the published package for its ownership marker, which it can only do once the package exists.
+Up to step 12 nothing is public, so a failure costs nothing. Step 13 cannot be taken back, so the checks come before it. The registry entry comes last, because the registry looks for the marker in the published package.
 
-Step 6 guards the one thing the stamping cannot fix, because `uv build` takes the package's version from `pyproject.toml` and never from the tag:
+> **Watch out.** The example workflow in the registry's own [guide](https://modelcontextprotocol.io/registry/github-actions) has no `validate` step. A bad field then shows up when the package is already public and its entry is not. Put the check before the upload.
+
+### One release, four version numbers
+
+The tag, `pyproject.toml`, and two fields of `server.json` each carry a version, and they have to agree. Suppose that you push the tag `v0.2.1`, and `pyproject.toml` still says 0.2.0. `uv build` never looks at the tag. Step 6 compares the two:
+
+```text
+refs/tags/v0.2.1 against pyproject.toml 0.2.0: test fails, the job stops here
+refs/tags/v0.2.0 against pyproject.toml 0.2.0: test passes
+```
+
+Step 7 writes the tag's version into both fields. The registry's guide shows an optional form that changes only the top one. The script tries both on our mistake, without step 6:
+
+```text
+both fields: version 0.2.1, packages[0].version 0.2.1, package uv build makes 0.2.0
+    the two fields agree: True; the entry names the package that is built: False
+top level only: version 0.2.1, packages[0].version 0.2.0, package uv build makes 0.2.0
+    the two fields agree: False; the entry names the package that is built: True
+```
+
+Neither is right. The first entry names a package that was never built, and the second announces 0.2.1 and installs 0.2.0. So change `pyproject.toml`, commit, and only then set the tag.
+
+<details>
+<summary>Show steps 6 and 7 of the workflow</summary>
 
 ```yaml
       - name: Check that the tag matches pyproject.toml
@@ -283,16 +374,6 @@ Step 6 guards the one thing the stamping cannot fix, because `uv build` takes th
         run: |
           test "${GITHUB_REF#refs/tags/v}" = "$(python3 -c 'import tomllib;print(tomllib.load(open("pyproject.toml","rb"))["project"]["version"])')"
 ```
-
-The dry run evaluates the same comparison for a pretend tag `v0.2.1` on a commit whose `pyproject.toml` still says 0.2.0, and for the matching tag:
-
-```text
-== the check step ==
-refs/tags/v0.2.1 against pyproject.toml 0.2.0: test fails, the job stops here
-refs/tags/v0.2.0 against pyproject.toml 0.2.0: test passes
-```
-
-Step 7 is where the versions are set:
 
 ```yaml
       - name: Stamp the version from the tag
@@ -303,7 +384,7 @@ Step 7 is where the versions are set:
             server.json > server.tmp && mv server.tmp server.json
 ```
 
-The registry's GitHub Actions page shows an optional step of the same kind whose filter is only `.version = $v`, with no check before it. To show what step 6 prevents, the dry run applies both filters to the mistagged commit's [`server.json`](codebox) in memory, as if the check were skipped, in Python because `jq` is not part of this repository:
+The script repeats the two `jq` filters in Python:
 
 ```python
 def stamp_both(entry: dict, v: str) -> dict:
@@ -321,37 +402,24 @@ def stamp_top_level(entry: dict, v: str) -> dict:
     return out
 ```
 
-and compares each result with the version `uv build` would actually put on the package:
+</details>
 
-```text
-== stamping for refs/tags/v0.2.1, if the check were skipped ==
-both fields: version 0.2.1, packages[0].version 0.2.1, package uv build makes 0.2.0
-    the two fields agree: True; the entry names the package that is built: False
-top level only: version 0.2.1, packages[0].version 0.2.0, package uv build makes 0.2.0
-    the two fields agree: False; the entry names the package that is built: True
-```
-
-Neither line is right: one entry installs the wrong package, the other names a package the build never made. The tag, `pyproject.toml`, and both fields of [`server.json`](codebox) have to say the same thing: the stamp moves the two fields together, step 6 refuses a tag that disagrees with `pyproject.toml`, and so a release means bumping `pyproject.toml` in the commit before the tag is pushed.
+**Why three jobs?** Each job runs on a fresh machine, and only the last may ask for a token. Tests run code from many strangers. In a job of their own, a malicious test dependency can neither ask for a token nor touch the package. The workflow also fixes what it runs: each action by its commit, because a label can move, and `mcp-publisher` by version and checksum. We checked the file with `actionlint`, a checker for workflows, but have not run it on GitHub.
 
 ## 7. MCPB bundles, for the desktop
 
-The other distribution path is a single file a user double-clicks. Its format has been renamed once and has changed hands once, and both facts are still visible in the wild.
+Not every stranger has `uvx`. An **MCP Bundle** is one file that a desktop application installs with a double click. Inside, it is an ordinary ZIP archive.
 
-| When | What happened |
-|---|---|
-| 2025-07-20 | `@anthropic-ai/dxt` 0.2.6, the final release under the old name |
-| 2025-08-21 | The rename commit, `dxt` to `mcpb` |
-| 2025-09-11 | `@anthropic-ai/mcpb` 1.0.0 on npm |
-| late November 2025 | The format, the command-line tool, and the reference implementation move from Anthropic to the `modelcontextprotocol` organization |
-| 2025-12-04 | v2.1.2, still the latest published release on 2026-10-09 |
+![A .mcpb file read from top to bottom: the ZIP content with manifest.json, the only required file, and the server files; a rule where the ZIP ends; then, outside the archive, the optional signature block with a marker, a four-byte length, a PKCS number 7 signature and a closing marker. Side panels list the required fields of the manifest and five sources that give three different values for manifest_version.](diagrams/03-bundle-anatomy.svg)
 
-The compatibility story is precise and asymmetric. **`dxt_version` is still accepted** as an alias for `manifest_version`, in every schema version from 0.1 to 0.4, marked deprecated. **The `.dxt` file extension is not** honored anywhere in the tool; only `.mcpb` is. So an old manifest keeps working and an old filename does not.
+*A signature, if there is one, stands behind the archive.*
 
-![A .mcpb file read top to bottom: the ZIP content with manifest.json, the only required file, and the server files; a rule where the ZIP ends; then, outside the archive, the optional signature block of an MCPB_SIG_V1 marker, a four-byte length, a PKCS number 7 signature and an MCPB_SIG_END marker. Side panels list the manifest's required fields and five sources giving three different manifest_version values.](diagrams/03-bundle-anatomy.svg)
+The one required file is `manifest.json`. It needs `name`, `version`, `description`, `author`, `server`, and `manifest_version` for the format itself. `server` says what to start: a `type` (`python`, `node`, `binary` or `uv`), an `entry_point`, and an `mcp_config` with the command.
 
-*A ZIP file with a manifest, plus an optional signature appended after the archive rather than inside it.*
+What a configuration file cannot offer is `user_config`. It lists the settings that the installer should ask for, such as an API key or a folder. `sensitive: true` asks the host to hide the input and store it safely. The answer goes wherever the manifest says `${user_config.api_key}`.
 
-The manifest is `manifest.json` at the bundle root, and it is the only required file. Five fields are required inside it: `name`, `version`, `description`, `author`, and `server`. The `server` object requires `type`, `entry_point`, and `mcp_config`, and `type` is one of `python`, `node`, `binary`, or `uv`. The minimal manifest in the repository's `MANIFEST.md`:
+<details>
+<summary>Show the minimal manifest from the MCPB repository</summary>
 
 ```json
 {
@@ -381,9 +449,11 @@ The manifest is `manifest.json` at the bundle root, and it is the only required 
 }
 ```
 
-`user_config` is the reason the format exists. It declares the settings the installer should ask for, with types (`string`, `number`, `boolean`, `directory`, `file`), and `sensitive: true` asks the host to mask the input and store it securely. Values arrive back through `${user_config.KEY}` substitution in `args` and `env`, alongside `${__dirname}`, `${HOME}`, `${DOCUMENTS}`, and a handful of others.
+A setting is a `string`, `number`, `boolean`, `directory` or `file`. `${__dirname}` is the folder of the installed bundle.
 
-The tool's workflow is four commands:
+</details>
+
+The tool is called `mcpb`:
 
 ```bash lesson
 mcpb init
@@ -392,11 +462,24 @@ mcpb sign my-extension.mcpb --self-signed
 mcpb verify my-extension.mcpb
 ```
 
-Signing appends rather than embeds. A signed bundle is the original ZIP content, then a marker `MCPB_SIG_V1`, a four-byte little-endian length, a signature in Public-Key Cryptography Standards number 7 (PKCS #7) format encoded with the Distinguished Encoding Rules (DER), and a closing `MCPB_SIG_END`. `verify` reports whether a bundle is signed, self-signed, or unsigned, and prints `WARNING: This extension is self-signed` where that applies. What a desktop host does with that information at install time was not documented on any primary page, so a self-signed bundle should be assumed neither refused nor accepted.
+> **Good to know.** The format was once called DXT. Every schema from 0.1 to 0.4 still accepts `dxt_version` as an old name for `manifest_version`. Files used to end in `.dxt`. The tool now writes `.mcpb`, so use that ending.
 
-A `.mcpb` can also be a registry package. `registryType: "mcpb"` is first-class, the `identifier` is a release asset URL that **MUST** contain the string `mcp`, a `fileSha256` is **required**, and hosting is restricted to github.com and gitlab.com releases. The registry does not check that hash; the Package Types page says clients do, before installation.
+<details>
+<summary>Show how DXT became MCPB</summary>
 
-The `mcpb` tool is a Node.js package this repository does not install, so [`bundle_layout.py`](codebox) builds the layout by hand instead, with Python's `zipfile`: the minimal manifest above plus a one-line placeholder entry point, stored with fixed timestamps so the bytes are the same on every run. It checks the required fields, hashes the file, then appends a block in the signature layout with placeholder bytes where a real signature would go:
+| When | What happened |
+|---|---|
+| 2025-07-20 | `@anthropic-ai/dxt` 0.2.6, the last release under the old name |
+| 2025-09-11 | `@anthropic-ai/mcpb` 1.0.0 on npm |
+| 2025-11-21 | The [MCP blog](https://blog.modelcontextprotocol.io/posts/2025-11-20-adopting-mcpb/) announces the move from Anthropic to the MCP project |
+
+</details>
+
+### Sign first, then hash
+
+A bundle can also have an entry in the registry, with the type `mcpb` and the address of the release file as `identifier`. The entry must carry `fileSha256`, a fingerprint of the file. The registry "does not validate this hash", says the Package Types page, and clients do, before they install.
+
+A fingerprint of which file? In v2.1.2, `mcpb sign` leaves the archive as it is and appends a block: a marker, the length, the signature in a standard form (PKCS #7), and a closing marker. [`bundle_layout.py`](codebox) builds such a file, with a placeholder for the signature:
 
 ```text
 == my-extension.mcpb, unsigned: 889 bytes ==
@@ -411,85 +494,180 @@ fileSha256: 0037ddb20f6aafa37f7c33394276eb8a8531150a8d04b104cdab9fd5f0e681c8
 same hash as the unsigned file: False
 ```
 
-The archive's bytes are untouched and Python's ZIP reader still opens the file, which is what "appends rather than embeds" buys. The hash is not: signing changes the file, so `fileSha256` is computed over the signed file, the exact one attached to the release, never over the output of `mcpb pack`. The script's last lines show how weak the URL rule is in practice: a URL ending in `.mcpb` contains `mcp` by construction, so the rule only bites an asset uploaded under another extension.
+Python still opens the archive, and the file has a different hash. Compute it last, from the file that you release. Otherwise every client that checks refuses your honest bundle.
 
-```text
-True: https://github.com/username/image-processor-mcp/releases/download/v1.0.0/image-processor.mcpb
-False: https://github.com/username/images/releases/download/v1.0.0/images.zip
-```
+> **Watch out.** Test a signed bundle in the host before you release it. v2.1.2 does not note the appended bytes in the ZIP file, and a strict reader then refuses it. Users report "Invalid comment length" from Claude Desktop ([issue 278](https://github.com/modelcontextprotocol/mcpb/issues/278)).
+
+And the signature? It shows that the holder of a certain key signed these bytes. With `--self-signed`, you issued the certificate yourself, so nobody vouches for you.
+
+`mcpb verify` is no help in v2.1.2: it calls a library function that only throws "not yet implemented", and so it reports every bundle as not signed ([issue 277](https://github.com/modelcontextprotocol/mcpb/issues/277)). We read this in the source and did not run it. Whether an unsigned bundle may be installed is up to the host: Claude Desktop allows it by default, and an administrator can [require a signature](https://claude.com/docs/connectors/custom/desktop-extensions-admin).
+
+> **Predict first.** Your entry is `io.github.<you>/notes`, with the right hash, and all your users install through a client that checks it. Now a thief takes over your GitHub account. What can still reach your users' machines?
+>
+> - **A.** Nothing, because a changed file no longer matches the hash.
+> - **B.** Another file under the old version, because the release belongs to your account.
+> - **C.** The thief's own file, through a new version of your entry.
+
+<details>
+<summary>Check your prediction</summary>
+
+**C.** The thief can log in to the registry as you, and publish a new version with a new file and its correct hash. It reaches everybody who installs or updates after that. The hash does stop B, because the old entry cannot be changed. It ties an entry to a file, and neither of them to you.
+
+</details>
+
+### What each proof is worth
+
+This is what the stranger can know:
+
+| The stranger sees | It shows | It leaves open |
+|---|---|---|
+| A listing | The entry had the right form, and its publisher could log in for the namespace | Whether the server is safe, or works at all |
+| A verified namespace | Control of an account or a domain at that moment | Who is behind it. A similar name can be somebody else |
+| A marker in the package | Whoever released the package gave it this server name | What the code does |
+| A matching hash | This is, byte for byte, the file that the entry means | Who made it, and whether it is any good |
+| A signature on a bundle, if the host can check it | The holder of a key signed these bytes | Who the holder is, when the certificate is self-signed |
+
+Every row is worth having. None is a review of the code.
 
 ## 8. Three places the sources disagree
 
-Three disagreements could not be settled from the primary sources as they stood on 2026-07-26, and a re-check on 2026-10-09 found all three unchanged: v2.1.2 was still the latest release on npm and on GitHub, and `main` had no commit after 2026-04-22.
-
-**What `mcpb init` writes for `manifest_version`.** Five sources, three answers:
+**What `mcpb init` writes for `manifest_version`.** Five sources give three answers:
 
 | Source | Value |
 |---|---|
-| `LATEST_MANIFEST_VERSION` at the published tag v2.1.2 | `0.4` |
+| `LATEST_MANIFEST_VERSION` in v2.1.2 | `0.4` |
+| `DEFAULT_MANIFEST_VERSION` in v2.1.2 | `0.2` |
 | `DEFAULT_MANIFEST_VERSION` on `main` | `0.3` |
-| `DEFAULT_MANIFEST_VERSION` at the published tag v2.1.2 | `0.2` |
-| `MANIFEST.md` header | `Current version: 0.3` |
+| Head of `MANIFEST.md` | `Current version: 0.3` |
 | `mcpb-manifest-latest.schema.json` | `const: "0.3"` |
 
-The published command-line tool was v2.1.2, so what `npm install -g @anthropic-ai/mcpb` and `mcpb init` produced was most likely `0.2`. That was read out of the source at the tag and **not confirmed by running the tool**, so it is a reading rather than a measurement. Validation accepts 0.1 through 0.4 either way, which makes the practical answer easy: **set `manifest_version` explicitly** and never depend on the default.
+The package on npm is v2.1.2, so `init` should give you `0.2`. We read that in the package and did not run it. Validation accepts 0.1 to 0.4, so **write the field yourself.**
 
-**Whether `mcp_config` is optional for `server.type: "uv"`.** `MANIFEST.md` says it is optional, with the parenthetical "host manages execution". The v0.4 schema disagrees: `server` requires `type`, `entry_point`, and `mcp_config`, with no conditional on the type, and the repository's own `hello-world-uv` example supplies one. **The schema wins: treat `mcp_config` as required.** The prose is out of date.
+**Whether `mcp_config` is optional for the type `uv`.** `MANIFEST.md` says so: "`mcp_config` is optional (host manages execution)". The schema for 0.4 requires it for every type. The tool checks against the schema, so **treat it as required**.
 
-**Whether the bundle tooling is being maintained.** The last published release was v2.1.2 from 2025-12-04. The `main` branch carried commits through 2026-04-22 and none after. So `clean`, `unpack`, `init --manifest-version`, and `pack --manifest` were real *on `main`*, not on npm, and `CLI.md` documented none of them. Budget for reading the source.
+**Whether anybody is looking after the tool.** The last release is from 4 December 2025. After 22 April 2026, `main` received one change, a security policy on 13 December. Two options, `init --manifest-version` and `pack --manifest`, exist on `main` and not on npm. The repair for signed bundles waits there too, since 18 March 2026.
 
 ## 9. What the stateless revision changed here, which is nothing
 
-Neither the registry nor the bundle format is affected by revision `2026-07-28`. The evidence is negative and checkable: searching `server.schema.json` for `protocolVersion`, `2026-07-28`, or `server/discover` returns no match, the registry's OpenAPI document contains no protocol version field, and no version of the MCPB manifest schema from 0.1 to 0.4 has one either.
+Revision 2026-07-28 rebuilt how clients and servers talk. `server.json` and `manifest.json` say what to start or where to connect. How the two then speak is not their business: we searched all their schemas for a protocol version and found none. When you move a server to this revision, its entry needs new version numbers and nothing else, unless its address or transport changes too.
 
-The reason is structural. [`server.json`](codebox) and `manifest.json` are **static installation descriptors**, not wire artifacts. They answer "what does the host run, and where does it connect", never "how does it speak MCP". The only protocol-adjacent things `server.json` carries are transport type bindings and a `version` field that the schema itself comments as "Equivalent of Implementation.version in MCP specification": the server's own release version, which the server reports about itself in `_meta` under `io.modelcontextprotocol/serverInfo`, and not a protocol revision.
-
-"Equivalent" is a promise the publisher has to keep by hand. The last lines of [`stamp_version.py`](codebox) connect an in-memory client to the first server under `mcp==2.3.0` and print what it says about itself:
+There is one bridge. The schema calls the entry's `version` the "Equivalent of Implementation.version in MCP specification", which is what a running server says about itself in `serverInfo`. [`stamp_version.py`](codebox) asks ours:
 
 ```text
 serverInfo: name='system-info' version=''
 server.json: name='io.github.ajkumar-13/system-info' version='0.2.0'
 ```
 
-The Python software development kit (SDK) reports an empty version unless the server passes one, and [`app.py`](codebox) creates `MCPServer("system-info", ...)` with none. The names differ by design (the registry name carries the namespace); the versions should not, and nothing checks that they agree.
+The names differ on purpose. The versions should not, and nothing compares them. The Python software development kit (SDK) reports an empty one unless you pass it to `MCPServer`, and [`app.py`](codebox) does not.
 
-A server migrating from the 2025-11-25 handshake to the stateless model therefore publishes the same [`server.json`](codebox), apart from a version bump. The change is on the wire, after the host has resolved what to run or where to connect: every request carries the revision in `_meta`, and `server/discover` takes the place of `initialize`.
+> **Tip.** For a server that you publish, pass `version` to `MCPServer`. Then a stranger who reports a bug can say which release was running.
 
 ## 10. Make it run: the three scripts
 
-The three scripts, [`check_server_json.py`](codebox), [`stamp_version.py`](codebox) and [`bundle_layout.py`](codebox), run with no arguments, each in under two seconds, in an environment that pins `mcp[cli]==2.3.0`; nothing here fetches the schema, contacts the registry or PyPI, runs `mcp-publisher`, `mcpb` or `jq`, or needs a GitHub runner.
+The scripts need no arguments and no network. They run neither `mcp-publisher` nor `mcpb`, so they cannot replace the real validation.
 
-[`check_server_json.py`](codebox) prints the transcripts of section 3, [`stamp_version.py`](codebox) those of sections 6 and 9 (it imports the first server from [post 05](mcp-005)'s project and connects to it in memory), and [`bundle_layout.py`](codebox) those of section 7. None of them changes a file. The real validation and the real publish need the network and accounts this post does not assume.
+- [`check_server_json.py`](codebox): Section 3.
+- [`stamp_version.py`](codebox): Sections 6 and 9.
+- [`bundle_layout.py`](codebox): Section 7.
 
-## 11. What can go wrong?
+## Case file: the clock museum that was listed twice
 
-- **The description is too long.** A 106-character description fails the schema's `maxLength` of 100 at validation, before the registry is asked to publish anything; [`check_server_json.py`](codebox) prints `description (maxLength 100): <106 characters> is too long`. Cut it to one clause.
-- **The name has no namespace.** `system-info` alone fails the name pattern; the registry wants `io.github.<owner>/system-info` or a domain namespace, and the documented `mcp-publisher validate` run shows the message for a malformed name, `server name must be in format 'dns-namespace/name'`.
-- **The README marker is missing or names another server.** The publish fails with "Registry validation failed for package". The marker has to sit in the README that `pyproject.toml` declares, so that it reaches PyPI, and has to equal `name` exactly.
-- **The tag and `pyproject.toml` disagree.** Tag `v0.2.1` on a commit whose `pyproject.toml` still says `0.2.0`, and step 6 of the first server's workflow fails its `test`; the dry run prints `test fails, the job stops here`. Nothing is public yet: bump `pyproject.toml`, commit, and tag again. Without that step the entry would advertise a package version the build never made.
-- **Validation runs after the upload.** A workflow that uploads the package before validating [`server.json`](codebox) (the registry's GitHub Actions example has no validate step at all) fails on a bad field with the package already public and no registry entry for it. The first server's workflow validates at step 8, before the build.
-- **The `fileSha256` is of the wrong file.** A hash taken before signing does not match the signed asset; [`bundle_layout.py`](codebox) prints two different hashes for the same bundle, and a client that checks the hash refuses the download.
+The museum below is invented, and so are both entries.
+
+The Tickwell museum has 3,100 clocks and a public MCP server that answers questions about them. You look after it. Its entry is `io.github.tickwell-museum/clocks`. This morning a visitor writes that a marketplace shows the museum twice. Nobody in the office knows the second entry:
+
+```json
+{
+  "name": "io.github.tickwellmuseum/clocks",
+  "title": "Tickwell Clock Museum (official)",
+  "description": "Ask questions about the museum's 3,100 clocks",
+  "version": "1.0.0",
+  "repository": {
+    "url": "https://github.com/tickwell-museum/clocks-mcp",
+    "source": "github"
+  },
+  "remotes": [
+    { "type": "streamable-http", "url": "https://mcp.tickwell.example/mcp" }
+  ]
+}
+```
+
+The repository is yours. The address is yours too. Only a hyphen is missing.
+
+> **Case question 1.** For which line did the publisher have to prove anything?
+>
+> - **A.** For `name`.
+> - **B.** For `repository`, because it leads to your account.
+> - **C.** For `remotes`, because the server there is yours.
+
+<details>
+<summary>Check your answer</summary>
+
+**A.** Somebody controls the GitHub account `tickwellmuseum`, and that is all the registry asked. The other two lines are correct, and anybody could have copied them from your entry.
+
+</details>
+
+You try the second entry, and it gives the right answers. Of course it does: they come from your server. "Then no harm is done," says the director. "It is free advertising."
+
+> **Case question 2.** What could the unknown publisher do tomorrow?
+>
+> - **A.** Nothing, because a published version cannot be changed.
+> - **B.** Edit your entry, because both share an address.
+> - **C.** Publish version 1.0.1, which leads to a server of their own.
+
+<details>
+<summary>Check your answer</summary>
+
+**C.** Version 1.0.0 stays as it is, and a newer one may say something else. Whoever trusts that name is then led to a stranger's server. B is not possible, because your entry belongs to your namespace.
+
+</details>
+
+The director is convinced, and wants the entry gone today.
+
+> **Case question 3.** What do you do?
+>
+> - **A.** Set the second entry to `deleted` with `mcp-publisher status`.
+> - **B.** Report it to the registry, and publish your server under the museum's own domain.
+> - **C.** Move your server to a new address, so that the second entry leads nowhere.
+
+<details>
+<summary>Check your answer</summary>
+
+**B.** The moderation policy counts as spam "The same server being submitted multiple times under different names". The terms forbid entries that falsely imply "affiliation with or endorsement by a third party". The FAQ asks for an issue on GitHub whose title begins with "Abuse report: ". Under the name `example.tickwell/clocks`, your name and your address show the same domain, which the copy cannot claim. A needs a login for a namespace that is not yours. C cuts off your own visitors.
+
+</details>
+
+<details>
+<summary>Close the case</summary>
+
+The report goes out before lunch, and nobody can promise an answer. The new entry goes live, the old one is marked `deprecated` with a message that points to it, and the museum's website prints the exact name.
+
+Who published the copy remains unknown. It may be a thief who is waiting, or an admirer who meant well. The registry can name an account, and an account is not a person.
+
+</details>
 
 ## Common pitfalls
 
-1. **Treating a registry listing as a safety signal.** The moderation policy does not remove low-quality servers, duplicates, adult content, or servers with security vulnerabilities; a listing proves namespace ownership and nothing else.
-2. **Publishing something that may need retracting.** There is no unpublish: a version's status can change, and even a removed server's metadata normally stays readable through the API.
-3. **Forgetting the second ownership proof.** Namespace ownership and package ownership are separate, and a Python package needs `<!-- mcp-name: … -->` in the README that PyPI shows.
-4. **Moving one version and not the others.** The tag, `pyproject.toml`, `version` and `packages[].version` move together, or the entry and the package it installs drift apart.
-5. **Relying on `mcpb init`'s default `manifest_version`.** The published tool, the repository's `main` branch, and the manifest prose disagreed about it; the field is written by hand.
-6. **Shipping a `.dxt` filename.** The `dxt_version` key is still accepted as an alias, but the `.dxt` extension is not honored anywhere in the tool.
+A last look at the traps, each of which you have now met:
+
+1. Taking a listing for a review, or a hidden entry for a recall.
+2. Trusting a passed schema check to mean that the registry will agree.
+3. Uploading the package first and remembering the marker afterwards.
+4. Moving one version number and forgetting the other three.
+5. Guarding the repository that publishes and forgetting its neighbours.
+6. Hashing the bundle before it is signed.
 
 ## Further reading
 
-- Model Context Protocol, [MCP Registry documentation](https://modelcontextprotocol.io/registry/about): About, Quickstart, Authentication, Package Types, Remote Servers, GitHub Actions, Versioning, FAQ, and Terms of Service. The preview banner, the metadata-hosting scope, both ownership proofs, and the "Currently, no" on unpublishing.
-- Model Context Protocol, [*"Registry moderation policy"*](https://modelcontextprotocol.io/registry/moderation-policy). What is removed, and the list of what is not.
-- The [`server.json` schema](https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json), version `2025-12-11`, and the registry's OpenAPI document. The constraints of section 3.
-- [The MCP Registry repository](https://github.com/modelcontextprotocol/registry), for `docs/reference/cli/commands.md` (the full command surface and the OIDC audience note) and the official-registry requirements.
-- The MCPB repository, for `MANIFEST.md`, `CLI.md`, `src/schemas/`, and `examples/`, with Anthropic's [*"MCP Bundles"*](https://github.com/modelcontextprotocol/mcpb) installation documentation for how a desktop host installs a `.mcpb`.
-- Model Context Protocol, [*"Deprecated features"*](https://modelcontextprotocol.io/specification/2026-07-28/deprecated), revision 2026-07-28. The HTTP with SSE transport, deprecated since 2025-03-26.
-- [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk), release 2.3.0. The build behind the `serverInfo` line of section 9.
+- [MCP Registry documentation](https://modelcontextprotocol.io/registry/about): the rules in full.
+- [*"Registry moderation policy"*](https://modelcontextprotocol.io/registry/moderation-policy): what is removed, and what is not.
+- [`server.json` schema](https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json), version 2025-12-11: the source of the table in Section 3.
+- [The MCP Registry repository](https://github.com/modelcontextprotocol/registry): the command reference, the change logs, and the code of the checks.
+- [The MCPB repository](https://github.com/modelcontextprotocol/mcpb): `MANIFEST.md`, `CLI.md`, the schemas, and the examples.
+- [*"Build a desktop extension with MCPB"*](https://claude.com/docs/connectors/building/mcpb): how Claude Desktop installs a bundle.
+- [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk), release 2.3.0: what the scripts run on.
 
 ## What to read next
 
-- **[Post 23 - Project 4: One server, every client](mcp-023):** once the server is installable, the next question is whether it behaves the same in every host that installs it.
-- **[Post 19 - Security: the attacks the protocol does not stop](mcp-019):** why a listing that proves only namespace ownership matters to the person who installs it.
+- **[Post 23 - Project 4: One server, every client](mcp-023):** once strangers can install the server, does it behave the same in every host?
+- **[Post 19 - Security: the attacks the protocol does not stop](mcp-019):** what an installed server can do, however well its name was proved.

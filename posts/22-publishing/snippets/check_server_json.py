@@ -1,13 +1,15 @@
-"""Post 22, sections 3 and 4: check the first server's server.json by hand, offline.
+"""Post 22, Sections 3 and 4: check the server.json of the first server, offline.
 
-Nothing is fetched and nothing is published. The published schema lives at
-https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json and
-is not cached in this repository, so SUBSET below transcribes, by hand, the
-constraints of that schema which section 3's table lists. It is not the schema
-file: passing it is necessary, not sufficient, and `mcp-publisher validate` is
-the real check. The script then makes the cross-checks no schema can make (the
-entry against pyproject.toml and the README), and finally shows the error a
-too-long description and a name without its slash produce.
+Three things happen. The file is tested against the constraints of the
+published schema that the table in Section 3 lists. Then its fields are
+compared with pyproject.toml and the README of the package. Last, two copies
+are broken on purpose, so that you see what a failure looks like.
+
+Look at the last line of the second part: it finds the marker of Section 4.
+
+SUBSET was copied by hand and is only a part of the schema. A file that passes
+here still has to pass `mcp-publisher validate`. Nothing is fetched and nothing
+is published.
 """
 
 from __future__ import annotations
@@ -23,7 +25,7 @@ from jsonschema import Draft7Validator
 ROOT = Path(__file__).resolve().parents[3]
 PROJECT = ROOT / "posts" / "05-first-server" / "snippets" / "project" / "first-server"
 
-# Constraints of server.schema.json (2025-12-11) as section 3 tabulates them.
+# The constraints of server.schema.json (2025-12-11) that the table in Section 3 lists.
 SUBSET = {
     "$schema": "http://json-schema.org/draft-07/schema#",
     "type": "object",

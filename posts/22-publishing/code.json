@@ -1,0 +1,37 @@
+{
+  "standard": "2.1.0",
+  "post": "mcp-022",
+  "questions": [
+    {
+      "id": "mcp-022-q17",
+      "type": "code",
+      "track": "run",
+      "difficulty": 3,
+      "outcomes": [
+        "o1",
+        "o3"
+      ],
+      "section": "6",
+      "est_minutes": 12,
+      "tags": [
+        "workflow",
+        "versions",
+        "python"
+      ],
+      "status": "reviewed",
+      "updated": "2026-12-24",
+      "prompt": "A release job stamps `server.json` from the Git tag before it publishes. The starter moves only the top-level `version`. Fix `stamp` so that it also moves the version of every package, never changes its input, and raises `ValueError` in two cases: the ref is not `refs/tags/v<version>`, or its version differs from `pyproject_version`.",
+      "kind": "fix",
+      "language": "python",
+      "starter": "import copy\n\n\ndef stamp(entry, ref, pyproject_version):\n    \"\"\"Return a copy of server.json stamped with the version of a tag ref such as\n    'refs/tags/v0.2.1'. Refuse anything that is not a version tag, and a tag whose\n    version differs from the version in pyproject.toml.\"\"\"\n    version = ref.removeprefix(\"refs/tags/v\")\n    out = copy.deepcopy(entry)\n    out[\"version\"] = version\n    return out\n",
+      "solution": "import copy\n\nPREFIX = \"refs/tags/v\"\n\n\ndef stamp(entry, ref, pyproject_version):\n    \"\"\"Return a copy of server.json stamped with the version of a tag ref such as\n    'refs/tags/v0.2.1'. Refuse anything that is not a version tag, and a tag whose\n    version differs from the version in pyproject.toml.\"\"\"\n    if not ref.startswith(PREFIX):\n        raise ValueError(f\"not a version tag: {ref}\")\n    version = ref[len(PREFIX):]\n    if version != pyproject_version:\n        raise ValueError(f\"tag {version} does not match pyproject.toml {pyproject_version}\")\n    out = copy.deepcopy(entry)\n    out[\"version\"] = version\n    for package in out.get(\"packages\", []):\n        package[\"version\"] = version\n    return out\n",
+      "tests": "import copy as _copy\n\nentry = {\n    \"name\": \"io.github.ajkumar-13/system-info\",\n    \"version\": \"0.2.0\",\n    \"packages\": [{\"registryType\": \"pypi\", \"identifier\": \"mcp-system-info\", \"version\": \"0.2.0\", \"transport\": {\"type\": \"stdio\"}}],\n}\noriginal = _copy.deepcopy(entry)\nout = stamp(entry, \"refs/tags/v0.2.1\", \"0.2.1\")\nassert out[\"version\"] == \"0.2.1\", \"the top-level version must come from the tag\"\nassert out[\"packages\"][0][\"version\"] == \"0.2.1\", \"the package version must move with it\"\nassert entry == original, \"the input must not be modified\"\n\ntwo = {\"name\": \"x/y\", \"version\": \"1.0.0\", \"packages\": [{\"version\": \"1.0.0\"}, {\"version\": \"1.0.0\"}]}\nassert [p[\"version\"] for p in stamp(two, \"refs/tags/v1.1.0\", \"1.1.0\")[\"packages\"]] == [\"1.1.0\", \"1.1.0\"], \"every package moves\"\n\nremote = {\"name\": \"x/y\", \"version\": \"1.0.0\", \"remotes\": [{\"type\": \"streamable-http\", \"url\": \"https://e.example/mcp\"}]}\nassert stamp(remote, \"refs/tags/v1.0.1\", \"1.0.1\")[\"version\"] == \"1.0.1\", \"an entry without packages is stamped too\"\n\nfor ref, py in ((\"refs/tags/v0.2.1\", \"0.2.0\"), (\"refs/heads/main\", \"0.2.1\"), (\"0.2.1\", \"0.2.1\"), (\"refs/tags/0.2.1\", \"0.2.1\"), (\"refs/tags/v10.2.1\", \"0.2.1\")):\n    try:\n        stamp(entry, ref, py)\n    except ValueError:\n        pass\n    else:\n        raise AssertionError(f\"{ref!r} with pyproject {py!r} must be refused\")\nprint(\"all stamp tests passed\")\n",
+      "expected_output": "all stamp tests passed\n",
+      "explanation": "If only the top-level field moves, server 0.2.1 installs package 0.2.0. If both move and nobody looks at `pyproject.toml`, the entry names a package that was never built. The solution moves all versions together and refuses a tag that disagrees with `pyproject.toml`.",
+      "hints": [
+        "Three things are missing: the versions of the packages, the check of the tag, and the comparison with `pyproject_version`.",
+        "Test the prefix with `startswith` before you cut it off. `removeprefix` returns a ref without the prefix unchanged and says nothing."
+      ]
+    }
+  ]
+}

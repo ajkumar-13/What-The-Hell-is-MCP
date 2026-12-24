@@ -3,11 +3,11 @@ slug: 22-publishing
 title: "22 - Publishing: the registry, server.json, and MCPB bundles"
 summary: "What it takes to make an MCP server installable by strangers: a registry entry and its two ownership proofs, publishing from CI with no stored secret, MCPB bundles, and what a preview registry with minimal moderation does not promise."
 date: 2026-07-26
-updated: 2026-10-08
+updated: 2026-12-24
 status: complete
 part: "Part V - Production"
 level: intermediate
-reading_time: 26
+reading_time: 17
 tags: [mcp, registry, publishing, server-json, mcpb, github-actions]
 hero: diagrams/01-distribution-paths.svg
 prerequisites: [mcp-021]
