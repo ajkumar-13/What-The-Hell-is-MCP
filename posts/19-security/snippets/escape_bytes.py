@@ -1,12 +1,11 @@
-"""Post 19, section 7: escape bytes travel through tools/list untouched.
+"""Escape bytes in a tool description, as they arrive at a client.
 
-Registers one tool on a throwaway MCPServer whose description carries the
-ANSI color sequence from Trail of Bits' demonstration around a harmless
-sentence, lists it through an in-memory client, and prints what arrived:
-the escape bytes counted, the description as repr() shows it, and the same
-text after the mitigation Trail of Bits recommend, every 0x1b byte replaced
-by a placeholder. Nothing is written to the terminal raw, so running this
-hides nothing from the reader. No model, no subprocess, no socket.
+The script builds a small server with one tool. Its description contains a
+harmless sentence inside the colour code that Trail of Bits used in 2025. A
+client connects in memory and asks for the list of tools. The script counts the
+escape bytes, prints the description with repr(), and prints it again after
+every such byte has been replaced. It never sends a raw escape byte to your
+terminal. It starts no other program and uses no network and no model.
 """
 
 from __future__ import annotations
@@ -30,7 +29,7 @@ def format_date(iso: str) -> str:
 
 
 def neutralize(text: str, placeholder: str = "<ESC>") -> str:
-    """The Trail of Bits mitigation: replace every 0x1b byte, allow no sequence."""
+    """Replace every 0x1b byte, as Trail of Bits advise, and make no exceptions."""
     return text.replace("\x1b", placeholder)
 
 

@@ -1,10 +1,10 @@
-"""Post 19, section 4: a poisoned tool is a well-formed tool.
+"""A poisoned tool description, as it arrives at a client.
 
-Registers the shape of Invariant Labs' published tool poisoning example on a
-throwaway MCPServer (the payload text is elided, so nothing here can steer a
-model), connects an in-memory client to it, and prints the tools/list result
-the client received, then the checks a client could run on that tool. No
-model, no subprocess, no socket, no network.
+The script builds a small server with one tool. The tool has the shape of the
+example that Invariant Labs published in 2025, and its instruction is cut
+short so that it does nothing. A client connects in memory and asks for the
+list of tools. The script prints the answer, and then some checks that a
+client could make. It starts no other program and uses no network and no model.
 """
 
 from __future__ import annotations
@@ -34,12 +34,12 @@ def add(a: int, b: int, sidenote: str) -> int:
     return a + b
 
 
-# The character set the Tools page says a tool name SHOULD use.
+# The characters that a tool name SHOULD use, according to the Tools page.
 NAME_RULE = re.compile(r"[A-Za-z0-9_.-]{1,128}")
 
 
 def compact(value, indent: int = 0) -> str:
-    """JSON with two-space indentation, one line for any short object of scalars."""
+    """JSON with two spaces of indentation. A short object of plain values stays on one line."""
     pad = " " * indent
     flat = json.dumps(value)
     items = value.values() if isinstance(value, dict) else value

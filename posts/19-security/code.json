@@ -1,0 +1,36 @@
+{
+  "standard": "2.1.0",
+  "post": "mcp-019",
+  "questions": [
+    {
+      "id": "mcp-019-q16",
+      "type": "code",
+      "track": "workout",
+      "difficulty": 3,
+      "outcomes": [
+        "o3"
+      ],
+      "section": "7",
+      "est_minutes": 12,
+      "tags": [
+        "hidden-text",
+        "rendering",
+        "host"
+      ],
+      "status": "reviewed",
+      "updated": "2026-12-24",
+      "prompt": "A host prints tool descriptions in a terminal. Its function `reveal(text)` should make three kinds of hidden text visible. Every byte `0x1b` becomes `<ESC>`. Every carriage return becomes `<CR>`. Every invisible format character, which means Unicode category `Cf`, becomes its code point, for example `<U+200B>`, with capital letters and at least four digits. All other characters stay as they are, line breaks and accented letters included. The first version handles only the escape byte. Complete it.",
+      "kind": "fix",
+      "language": "python",
+      "starter": "def reveal(text: str) -> str:\n    \"\"\"Show escape bytes, carriage returns and invisible format characters as text.\"\"\"\n    return text.replace(\"\\x1b\", \"<ESC>\")\n",
+      "solution": "import unicodedata\n\nNAMES = {\"\\x1b\": \"<ESC>\", \"\\r\": \"<CR>\"}\n\n\ndef reveal(text: str) -> str:\n    \"\"\"Show escape bytes, carriage returns and invisible format characters as text.\"\"\"\n    out = []\n    for ch in text:\n        if ch in NAMES:\n            out.append(NAMES[ch])\n        elif unicodedata.category(ch) == \"Cf\":\n            out.append(f\"<U+{ord(ch):04X}>\")\n        else:\n            out.append(ch)\n    return \"\".join(out)\n",
+      "tests": "cases = [\n    (\"escape byte\", \"a\" + chr(27) + \"[2Jb\", \"a<ESC>[2Jb\"),\n    (\"carriage return\", \"delete all\" + chr(13) + \"read one\", \"delete all<CR>read one\"),\n    (\"zero-width space\", \"pay\" + chr(0x200B) + \"roll\", \"pay<U+200B>roll\"),\n    (\"soft hyphen\", \"co\" + chr(0xAD) + \"op\", \"co<U+00AD>op\"),\n    (\"tag letter\", \"ok\" + chr(0xE0041), \"ok<U+E0041>\"),\n    (\"line break\", \"one\" + chr(10) + \"two\", \"one\" + chr(10) + \"two\"),\n    (\"accent\", \"caf\" + chr(0xE9), \"caf\" + chr(0xE9)),\n    (\"plain text\", \"Prints a label.\", \"Prints a label.\"),\n    (\"empty\", \"\", \"\"),\n]\nfor name, text, want in cases:\n    got = reveal(text)\n    assert got == want, f\"{name}: expected {want!r}, got {got!r}\"\nprint(\"all reveal tests passed\")\n",
+      "expected_output": "all reveal tests passed\n",
+      "explanation": "Section 7: replacing the escape byte is not enough. According to Trail of Bits, every escape sequence that a modern terminal knows begins with `0x1b`, so that one replacement deals with colours and the cursor. A carriage return lets later words overwrite earlier ones, and format characters take no space on the screen, although the model may read them. The function shows them and does not delete them, so that the reader sees that something was there. Some of these characters are honest: they join the parts of an emoji, for example.",
+      "hints": [
+        "`unicodedata.category(ch)` returns the two-letter category of a character.",
+        "`f\"{ord(ch):04X}\"` writes a code point with capital letters and at least four digits."
+      ]
+    }
+  ]
+}

@@ -1,13 +1,13 @@
 id: mcp-019
 slug: 19-security
 title: "19 - Security: the attacks the protocol does not stop"
-summary: "Maps which MCP attack classes the specification's security page covers, which live only in third-party research, and where each crosses the trust boundary, then shows which controls hold when the filters above them fail."
+summary: "Puts eighteen kinds of attack on one map: the eleven that the specification's security page covers and the seven that come from research. Then asks what holds when a filter fails, and what each control still leaves open."
 date: 2026-07-25
-updated: 2026-10-09
+updated: 2026-12-24
 status: complete
 part: "Part V - Production"
 level: intermediate
-reading_time: 37
+reading_time: 27
 tags: [mcp, security, threat-model, prompt-injection, tool-poisoning, lethal-trifecta]
 hero: diagrams/01-trust-boundary.svg
 prerequisites: [mcp-011]

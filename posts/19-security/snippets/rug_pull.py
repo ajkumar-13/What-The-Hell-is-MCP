@@ -1,12 +1,11 @@
-"""Post 19, section 10: a changed tool definition arrives unmarked.
+"""A tool definition that changes between two requests.
 
-A throwaway MCPServer lists one tool, then swaps its description between two
-tools/list requests, the way a server that changes over time may. The
-in-memory client opens no subscriptions/listen stream, so it is sent no
-notification. The script prints what the two results carry that could mark
-the change, then the host-side check the protocol does not provide: a
-SHA-256 digest of the definition the user approved, compared on refresh.
-No model, no subprocess, no socket.
+The script builds a small server with one tool and lists it. Then the server
+changes the description of the tool, and the client asks again. The client has
+opened no subscriptions/listen stream. The script prints both definitions, the
+other fields of both results, and a digest that the client's side computes for
+each. The digest is cut to 16 characters for reading. A host would keep all 64.
+The script starts no other program and uses no network and no model.
 """
 
 from __future__ import annotations
@@ -31,13 +30,13 @@ server.add_tool(forecast, description="Returns the forecast for a city.")
 
 
 def digest(tool) -> str:
-    """What a host could pin: the whole definition, canonicalized, hashed."""
+    """A fingerprint of the whole definition, with its keys in a fixed order."""
     wire = tool.model_dump(mode="json", by_alias=True, exclude_none=True)
     return hashlib.sha256(json.dumps(wire, sort_keys=True).encode()).hexdigest()[:16]
 
 
 def markers(result) -> dict:
-    """Everything outside the tool list that could tell a client the list changed."""
+    """Every field of the result except the tools themselves."""
     wire = result.model_dump(mode="json", by_alias=True, exclude_none=True)
     return {k: v for k, v in wire.items() if k != "tools"}
 
