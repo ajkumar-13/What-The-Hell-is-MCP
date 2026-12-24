@@ -1,10 +1,10 @@
-"""Server-side summarization, without a back-channel.
+"""Server-side summarising, without a back channel.
 
 Post 18. The old answer to "the server needs a model" was **sampling**: the
 server asked the host's LLM through the MCP session. Sampling is deprecated as
-of revision 2026-07-28 (SEP-2577), and the modern transports have no
-server-to-client request channel at all -- `can_send_request` is hardcoded
-false on the 2026-07-28 streamable-HTTP path. There is nothing to call back to.
+of revision 2026-07-28 (SEP-2577), and in that revision a server no longer
+sends requests to the client. What is left of sampling is a request inside a
+server's answer, and a new server should not build on it.
 
 So a server that needs a model calls a provider **directly**, and that moves
 three things onto the server operator: the bill, the consent, and the prompt.
@@ -13,20 +13,25 @@ at all when no model is configured.
 
 That is the whole shape of this module:
 
-- `Summarizer` is a two-line Protocol.
+- `Summarizer` is a Protocol with two members.
 - `ExtractiveSummarizer` is the default. It needs no network, no key, and no
   budget: it ranks the document's own sentences by term frequency and returns
-  the best few, verbatim. Worse than a model. Always available.
-- `AnthropicSummarizer` is opt-in, and activates only when an API key is
-  present and the `anthropic` package is installed.
+  the best few, verbatim. Worse than a good model. Always available. It counts
+  words of the letters a to z and digits, so in other scripts it can only
+  return the beginning of the page.
+- `AnthropicSummarizer` is opt-in. It runs only if the `anthropic` package is
+  installed and the operator asked for it: with an API key, or with
+  `RESEARCH_BROWSER_SUMMARIZER=anthropic`.
 - `summarize()` wraps whichever one you hand it and **records which one
-  actually produced the text.** A provider call that fails falls back to the
-  extractive summarizer and says so in the result. Labeling a fallback as if
-  the model had run is the bug this module exists to not have.
+  actually produced the text.** A provider call that raises falls back to the
+  extractive summariser and says so in the result. Labelling a fallback as if
+  the model had run is the bug this module exists to not have. So the adapter
+  also raises for a refusal, a reply that was cut off, and an empty one.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import math
 import os
@@ -37,15 +42,21 @@ from typing import Any, Mapping, Protocol
 
 log = logging.getLogger("research-browser.summarize")
 
-DEFAULT_MODEL = "claude-opus-5"
+DEFAULT_MODEL = "claude-sonnet-5-6"
 DEFAULT_MAX_TOKENS = 4096
 DEFAULT_MAX_SENTENCES = 5
 
+# The longest that one summary may take, with every retry of the provider's
+# package. On its own, that package waits ten minutes and then tries again.
+PROVIDER_SECONDS = 60
+
 API_KEY_ENV = "ANTHROPIC_API_KEY"
 MODEL_ENV = "RESEARCH_BROWSER_MODEL"
-# Set this to force the no-network path even where a key is configured, which
-# is what you want in CI and when you are demonstrating the offline behavior.
+# Set this to `extractive` to force the no-network path even where a key is
+# configured, which is what you want in CI and when you are demonstrating the
+# offline behaviour. A value that is not in the list is refused.
 FORCE_ENV = "RESEARCH_BROWSER_SUMMARIZER"
+FORCE_VALUES = ("extractive", "anthropic")
 
 _SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+")
 _WORD = re.compile(r"[a-z0-9][a-z0-9'\-]*")
@@ -71,8 +82,8 @@ class Summary:
     """A summary and its provenance.
 
     `summarizer` is what actually ran. `requested` is what was asked for. When
-    they differ, `fell_back` is true and `note` says why. A caller can never be
-    told a model wrote this when it did not.
+    they differ, `fell_back` is true and `note` says why. So text that the
+    fallback wrote is not presented as the model's.
     """
 
     text: str
@@ -88,7 +99,7 @@ class Summary:
 class Summarizer(Protocol):
     """Anything that can shorten text.
 
-    Two members. That is the entire seam between "this server summarizes" and
+    Two members. That is the entire seam between "this server summarises" and
     "this server has an opinion about which vendor you pay".
     """
 
@@ -109,7 +120,7 @@ class Summarizer(Protocol):
 
 
 def split_sentences(text: str) -> list[str]:
-    """Split prose into sentences, treating blank lines as hard breaks."""
+    """Split prose into sentences, treating every line break as a hard break."""
     sentences: list[str] = []
     for block in text.split("\n"):
         block = block.strip()
@@ -130,9 +141,10 @@ class ExtractiveSummarizer:
     """Rank the document's own sentences by term frequency; keep the best few.
 
     No network, no key, no tokens billed to anyone. The sentences come back
-    verbatim and in document order, which has a property a generated summary
-    does not: every sentence provably appeared on the page. Post 18 leans on
-    that when it tracks citations.
+    verbatim and in document order, so each one can be found again in the
+    extracted text. Post 18 leans on that when it tracks citations. The
+    exception is a text without any counted word: its first sentences come
+    back joined with spaces.
     """
 
     name = "extractive"
@@ -165,7 +177,7 @@ class ExtractiveSummarizer:
             words = _content_words(sentence)
             if not words:
                 continue
-            # Normalizing by sqrt(length) stops a single long paragraph-sentence
+            # Normalising by sqrt(length) stops a single long paragraph-sentence
             # from winning on sheer word count alone.
             score = sum(frequencies[w] / peak for w in words) / math.sqrt(len(words))
             if focus_terms:
@@ -177,8 +189,8 @@ class ExtractiveSummarizer:
             return "\n".join(sentences[:max_sentences])
 
         # Sort by score, then by position, so ties resolve the same way every
-        # run. A summarizer that returns different text for identical input is
-        # impossible to test and impossible to cache.
+        # run. A summariser that returns different text for identical input is
+        # hard to test, and hard to compare with yesterday's output.
         scored.sort(key=lambda pair: (-pair[0], pair[1]))
         chosen = sorted(index for _, index in scored[:max_sentences])
 
@@ -201,10 +213,10 @@ _SYSTEM_PROMPT = (
 
 
 class AnthropicSummarizer:
-    """Calls the Claude API directly. Requires a key the operator supplies.
+    """Calls the Claude API directly, with credentials the operator supplies.
 
-    Nothing in this class is reachable unless the operator installed the extra
-    and set a key. That is the point: the capability is opt-in, the cost lands
+    The server never picks this class unless the operator installed the extra
+    and set a key, or named `anthropic` in the override. That is the point: the capability is opt-in, the cost lands
     on whoever opted in, and the prompt above is the server author's to defend.
     """
 
@@ -253,7 +265,7 @@ class AnthropicSummarizer:
         if focus:
             instruction += f" Focus on: {focus}."
 
-        message = await self._require_client().messages.create(
+        request = self._require_client().messages.create(
             model=self.model,
             max_tokens=self.max_tokens,
             system=_SYSTEM_PROMPT,
@@ -262,6 +274,15 @@ class AnthropicSummarizer:
             output_config={"effort": "low"},
             messages=[{"role": "user", "content": f"{instruction}\n\n{text}"}],
         )
+        try:
+            message = await asyncio.wait_for(request, PROVIDER_SECONDS)
+        except asyncio.TimeoutError as exc:
+            raise RuntimeError(f"no answer within {PROVIDER_SECONDS} seconds") from exc
+
+        # A refusal and a reply cut off at max_tokens arrive as HTTP 200. Only
+        # `end_turn` says that the model finished what it had to say.
+        if message.stop_reason != "end_turn":
+            raise RuntimeError(f"incomplete reply, stop_reason={message.stop_reason}")
 
         # content is a list of blocks, and the first one is not guaranteed to be
         # text. Filter by type rather than indexing.
@@ -270,7 +291,10 @@ class AnthropicSummarizer:
             for block in message.content
             if getattr(block, "type", None) == "text"
         ]
-        return "\n\n".join(part for part in parts if part).strip()
+        summary = "\n\n".join(part for part in parts if part).strip()
+        if not summary:
+            raise RuntimeError("the reply contains no text")
+        return summary
 
 
 # --------------------------------------------------------------------------
@@ -279,15 +303,22 @@ class AnthropicSummarizer:
 
 
 def default_summarizer(env: Mapping[str, str] | None = None) -> Summarizer:
-    """Pick a summarizer from the environment, defaulting to no network.
+    """Pick a summariser from the environment, defaulting to no network.
 
     The order matters. An explicit `RESEARCH_BROWSER_SUMMARIZER=extractive`
     wins over a configured key, so a deployment can turn the provider off
-    without unsetting credentials the rest of the box needs.
+    without unsetting credentials the rest of the box needs. A misspelt value
+    raises: whoever wrote `extractve` wanted to turn the paid path off. So does
+    an explicit `anthropic` without the package: that operator asked for the
+    provider by name, and a quiet substitute is not what they asked for.
     """
     env = os.environ if env is None else env
 
     forced = (env.get(FORCE_ENV) or "").strip().lower()
+    if forced and forced not in FORCE_VALUES:
+        raise ValueError(
+            f"{FORCE_ENV}={forced!r} is not one of: {', '.join(FORCE_VALUES)}"
+        )
     if forced == "extractive":
         return ExtractiveSummarizer()
 
@@ -298,6 +329,10 @@ def default_summarizer(env: Mapping[str, str] | None = None) -> Summarizer:
     try:
         import anthropic  # noqa: F401
     except ImportError:
+        if forced == "anthropic":
+            raise ValueError(
+                f"{FORCE_ENV}=anthropic, but the anthropic package is not installed"
+            ) from None
         log.warning(
             "%s is set but the anthropic package is not installed; "
             "using the extractive summarizer",
@@ -315,13 +350,14 @@ async def summarize(
     focus: str | None = None,
     max_sentences: int = DEFAULT_MAX_SENTENCES,
 ) -> Summary:
-    """Summarize, and record which summarizer actually produced the text.
+    """Summarise, and record which summariser actually produced the text.
 
     A provider call can fail for reasons that have nothing to do with the page:
     an expired key, a rate limit, a network that is down. When it does, the
-    extractive summarizer runs instead and the result says so. The one thing
+    extractive summariser runs instead and the result says so. The one thing
     this must never do is return provider-shaped metadata for text a fallback
-    wrote.
+    wrote. It notices only what raises, so a summariser has to raise when it has
+    no complete summary to give.
     """
     requested = summarizer.name
     input_words = len(text.split())
@@ -335,8 +371,8 @@ async def summarize(
         ran = requested
     except Exception as exc:
         fell_back = True
-        # str(exc) can be long and can echo the request; one line is enough to
-        # diagnose and short enough not to blow up the tool result.
+        # The message is passed on as it is. The provider wrote it, so it can be
+        # long, and it can echo parts of the request.
         note = f"{requested} failed ({type(exc).__name__}: {exc}); used extractive"
         log.warning("summarizer %s failed: %s", requested, exc)
         fallback = ExtractiveSummarizer()
@@ -360,7 +396,7 @@ async def summarize(
     )
 
 
-# The summarizer this process uses. Resolved lazily so that importing the
+# The summariser this process uses. Resolved lazily so that importing the
 # package never touches the environment, and replaceable so that tests never
 # depend on what the developer happens to have exported.
 _active: Summarizer | None = None

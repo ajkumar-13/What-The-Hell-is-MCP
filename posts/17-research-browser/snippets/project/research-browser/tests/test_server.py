@@ -21,7 +21,7 @@ import pytest
 from mcp import Client
 
 from conftest import ARTICLE_URL, MISSING_URL, PORTAL_URL, SPA_URL, FixtureFetcher
-from research_browser import mcp, tools
+from research_browser import mcp, research, tools
 from research_browser.browser import PageResult, browser
 from research_browser.cache import cache
 from research_browser.research import (
@@ -30,7 +30,11 @@ from research_browser.research import (
     MissingSourceError,
     run_research,
 )
-from research_browser.summarize import ExtractiveSummarizer, split_sentences
+from research_browser.summarize import (
+    ExtractiveSummarizer,
+    split_sentences,
+    use_summarizer,
+)
 
 SRC = pathlib.Path(__file__).resolve().parents[1] / "src"
 
@@ -558,6 +562,175 @@ async def test_a_dead_link_is_recorded_rather_than_ending_the_pass() -> None:
     assert report["pages_visited"] == 1
     assert report["pages_failed"] == 1
     assert any(MISSING_URL in failure for failure in report["failures"])
+    assert report["stopped_because"] == "completed: attempted every source"
+
+
+class Provider:
+    """Plays a paid summariser: fails for some pages, and keeps what it was given."""
+
+    name = "anthropic:stub"
+
+    def __init__(self, reply: str = "In its own words.", fails_for: str | None = None) -> None:
+        self.reply, self.fails_for = reply, fails_for
+        self.texts: list[str] = []
+
+    async def summarize(self, text: str, **_: object) -> str:
+        self.texts.append(text)
+        if self.fails_for is not None and self.fails_for in text:
+            raise RuntimeError("401 invalid x-api-key")
+        return self.reply
+
+
+async def call_research(**arguments: object) -> dict:
+    async with Client(mcp) as c:
+        result = await c.call_tool("research_urls", {"topic": "page weight", **arguments})
+    assert result.is_error is False
+    return result.structured_content
+
+
+async def test_the_report_names_the_model_only_if_it_wrote_every_summary() -> None:
+    use_summarizer(Provider())
+    report = await call_research(urls=[ARTICLE_URL, PORTAL_URL])
+
+    assert report["summarizer"] == report["requested_summarizer"] == "anthropic:stub"
+    assert report["pages_fell_back"] == 0
+    assert [source["note"] for source in report["sources"]] == ["", ""]
+
+
+async def test_a_report_of_fallbacks_does_not_name_the_model() -> None:
+    use_summarizer(Provider(fails_for=""))
+    report = await call_research(urls=[ARTICLE_URL, PORTAL_URL])
+
+    assert report["summarizer"] == "extractive"
+    assert report["requested_summarizer"] == "anthropic:stub"
+    assert report["pages_fell_back"] == 2
+    assert all("401 invalid x-api-key" in source["note"] for source in report["sources"])
+
+
+async def test_a_report_with_two_summarizers_says_mixed() -> None:
+    use_summarizer(Provider(fails_for="consultation"))
+    report = await call_research(urls=[ARTICLE_URL, PORTAL_URL])
+
+    assert report["summarizer"] == "mixed"
+    assert report["pages_fell_back"] == 1
+    assert [s["summarizer"] for s in report["sources"]] == ["anthropic:stub", "extractive"]
+
+
+@pytest.mark.parametrize("urls", [[], [MISSING_URL]])
+async def test_a_report_without_a_page_names_no_summarizer(urls: list[str]) -> None:
+    report = await call_research(urls=urls)
+
+    assert report["summarizer"] == "none"
+    assert report["requested_summarizer"] == "extractive"
+
+
+async def test_dead_links_run_into_the_attempt_limit() -> None:
+    dead = [f"https://example.com/invented/{n}" for n in range(200)]
+    report = await call_research(urls=[*dead, ARTICLE_URL], max_pages=3)
+
+    assert browser.require().fetched == dead[:6]
+    assert report["pages_failed"] == 6
+    assert report["stopped_because"] == (
+        "budget: attempt limit reached (6), 195 source(s) not visited"
+    )
+
+
+async def test_dead_links_to_the_end_of_the_list_are_not_a_limit() -> None:
+    report = await call_research(urls=[f"https://example.com/{n}" for n in range(6)], max_pages=3)
+
+    assert report["stopped_because"] == "stopped: no source could be read"
+
+
+async def test_one_long_page_cannot_go_over_the_word_budget() -> None:
+    provider = Provider("word word. The last sentence has eleven words and it stands here.")
+    use_summarizer(provider)
+    body = "word " * 65_000 + "word. The last sentence has eleven words and it stands here."
+    browser.use(OnePage(f"<html><body><article><p>{body}</p></article></body></html>"))
+
+    report = await call_research(urls=[ARTICLE_URL, PORTAL_URL], max_words=600)
+
+    assert [len(text.split()) for text in provider.texts] == [600]
+    assert report["words_read"] == 600
+    assert report["sources"][0]["truncated"] is True
+    assert report["sources"][0]["word_count"] > 65_000
+    assert "word limit reached (600)" in report["stopped_because"]
+    # The flag looks at the whole page, not only at the part that was read.
+    assert report["citations"][-1]["claim"].startswith("The last sentence")
+    assert report["citations"][-1]["verbatim"] is True
+
+
+async def test_the_second_page_gets_what_the_first_one_left() -> None:
+    provider = Provider()
+    use_summarizer(provider)
+    report = await call_research(urls=[ARTICLE_URL, PORTAL_URL], max_words=750)
+
+    assert [len(text.split()) for text in provider.texts] == [707, 43]
+    assert report["words_read"] == 750
+    assert [source["truncated"] for source in report["sources"]] == [False, True]
+    assert report["stopped_because"] == "completed: attempted every source"
+
+
+@pytest.mark.parametrize("tool", ["research_urls", "summarize_page"])
+async def test_a_page_without_spaces_is_cut_too(tool: str) -> None:
+    provider = Provider()
+    use_summarizer(provider)
+    browser.use(OnePage(f"<html><body><article><p>{'会場は一九一一年に建てられました。' * 5000}</p></article></body></html>"))
+    arguments = {"urls": [ARTICLE_URL], "topic": "a"} if tool == "research_urls" else {"url": ARTICLE_URL}
+    async with Client(mcp) as c:
+        data = (await c.call_tool(tool, arguments)).structured_content
+
+    assert len(provider.texts[0]) <= 40_000 + len("[...]")
+    assert (data["sources"][0] if tool == "research_urls" else data)["truncated"] is True
+
+
+async def test_page_words_counts_the_whole_page_even_if_it_was_cut() -> None:
+    provider = Provider()
+    use_summarizer(provider)
+    browser.use(OnePage(f"<html><body><article><p>{'word ' * 15_000}</p></article></body></html>"))
+    async with Client(mcp) as c:
+        data = (await c.call_tool("summarize_page", {"url": ARTICLE_URL})).structured_content
+
+    assert len(provider.texts[0].split()) == 8_000
+    assert data["page_words"] == 15_000
+    assert data["truncated"] is True
+
+
+async def test_a_page_that_fits_is_handed_over_as_it_is() -> None:
+    provider = Provider()
+    use_summarizer(provider)
+    async with Client(mcp) as c:
+        page = (await c.call_tool("browse_url", {"url": ARTICLE_URL})).structured_content
+        data = (await c.call_tool("summarize_page", {"url": ARTICLE_URL})).structured_content
+
+    assert provider.texts == [page["text"]]
+    assert data["truncated"] is False
+
+
+async def test_a_sentence_that_our_own_cut_went_through_is_not_verbatim() -> None:
+    text = "It is known. The harbour will close only if the council votes for it."
+    short, truncated = research.cut(text, 7)
+
+    assert truncated is True
+    assert short == "It is known. The harbour will close[...]"
+    claim = split_sentences(short)[-1]
+    log = CitationLog()
+    assert log.add(claim, url=ARTICLE_URL, title="A", source_text=text).verbatim is False
+
+
+@pytest.mark.parametrize(("asked", "allowed"), [(10**9, 80_000), (100, 500), (900, 900)])
+async def test_the_tool_keeps_max_words_between_two_limits(
+    asked: int, allowed: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    budgets: list[Budget] = []
+
+    async def spy(*args: object, budget: Budget, **kwargs: object):
+        budgets.append(budget)
+        return await run_research(*args, budget=budget, **kwargs)
+
+    monkeypatch.setattr(research, "run_research", spy)
+    await call_research(urls=[ARTICLE_URL], max_words=asked)
+
+    assert budgets[0].max_words == allowed
 
 
 async def test_duplicate_urls_do_not_spend_the_budget_twice() -> None:

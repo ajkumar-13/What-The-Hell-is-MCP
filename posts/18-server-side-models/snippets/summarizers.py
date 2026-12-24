@@ -1,12 +1,16 @@
-"""Post 18, sections 4, 5 and 6: the offline default, the opt-in provider, and an honest label.
+"""Post 18, Sections 4, 5 and 6: the default without a model, the provider, and the label.
 
-Imports summarize.py of the research browser (posts/17-research-browser/snippets/project/research-browser/) in memory. It
-prints which summarizer the environment selects in four configurations (the environments
-are dictionaries built here, so the real environment and any real key are never read),
-the extractive summary of a six-sentence text, why sentences are joined with a newline,
-and three runs of the provider adapter on stub clients: one that answers, one whose
-first content block is not text, and one that raises. No provider is contacted and no
-package beyond the root environment is needed; the anthropic package is not installed.
+It prints, in this order:
+
+- which summariser is chosen in four environments. They are dictionaries written here,
+  so a real key on this machine is never read;
+- three sentences that the extractive summariser picks from a text of six;
+- what happens to a heading when sentences are joined with a space, and with a newline;
+- the provider's adapter with stubs: one answers, one sends a block first that is not
+  text, one raises an error, as an expired key would, and two send no complete summary.
+
+Look at the results of the last three: `summarizer` says what ran, and `requested` what was asked for.
+No provider is contacted, and the anthropic package need not be installed.
 """
 
 from __future__ import annotations
@@ -64,18 +68,25 @@ class Block:
 
 
 class StubMessages:
-    """Records each request and answers from a script; nothing leaves the process."""
+    """Plays the provider: records each request and gives a prepared answer. Nothing leaves the process."""
 
-    def __init__(self, blocks: list[Block] | None = None, error: Exception | None = None) -> None:
+    def __init__(
+        self,
+        blocks: list[Block] | None = None,
+        error: Exception | None = None,
+        stop_reason: str = "end_turn",
+    ) -> None:
         self.blocks = blocks or []
         self.error = error
+        self.stop_reason = stop_reason
         self.calls: list[dict] = []
 
     async def create(self, **kwargs: object) -> object:
         self.calls.append(kwargs)
         if self.error is not None:
             raise self.error
-        return type("Message", (), {"content": list(self.blocks)})()
+        reply = {"content": list(self.blocks), "stop_reason": self.stop_reason}
+        return type("Message", (), reply)()
 
 
 class StubClient:
@@ -94,9 +105,14 @@ async def main() -> None:
         ("a key, and the override set to extractive",
          {"ANTHROPIC_API_KEY": FAKE_KEY, "RESEARCH_BROWSER_SUMMARIZER": "extractive"}),
         ("a key, package missing", {"ANTHROPIC_API_KEY": FAKE_KEY}),
+        ("a key, and the override misspelt",
+         {"ANTHROPIC_API_KEY": FAKE_KEY, "RESEARCH_BROWSER_SUMMARIZER": "extractve"}),
     ):
         warnings.lines.clear()
-        chosen = default_summarizer(env=env).name
+        try:
+            chosen = default_summarizer(env=env).name
+        except ValueError as exc:
+            chosen = f"refused\n{'':42}    {exc}"
         print(f"{label:42} -> {chosen}")
         for line in warnings.lines:
             print(f"{'':42}    logged: {line}")
@@ -121,7 +137,7 @@ async def main() -> None:
 
     print("\n== the provider adapter, on a stub client that answers ==")
     messages = StubMessages([Block("text", "A model wrote this.")])
-    provider = AnthropicSummarizer(model="claude-opus-5", client=StubClient(messages))
+    provider = AnthropicSummarizer(client=StubClient(messages))
     result = await summarize(TEXT, summarizer=provider, max_sentences=3)
     print(f"summarizer={result.summarizer!r} requested={result.requested!r} "
           f"fell_back={result.fell_back} note={result.note!r}")
@@ -132,17 +148,25 @@ async def main() -> None:
 
     print("\n== a reply whose first content block is not text ==")
     messages = StubMessages([Block("thinking", ""), Block("text", "the summary")])
-    provider = AnthropicSummarizer(model="claude-opus-5", client=StubClient(messages))
+    provider = AnthropicSummarizer(client=StubClient(messages))
     print(f"content types: {[b.type for b in messages.blocks]} -> summary {await provider.summarize(TEXT)!r}")
 
     print("\n== the provider adapter, on a stub client that raises ==")
     warnings.lines.clear()
     messages = StubMessages(error=RuntimeError("401 invalid x-api-key"))
-    provider = AnthropicSummarizer(model="claude-opus-5", client=StubClient(messages))
+    provider = AnthropicSummarizer(client=StubClient(messages))
     result = await summarize(TEXT, summarizer=provider, max_sentences=3)
     print(json.dumps(asdict(result), indent=2))
     for line in warnings.lines:
         print(f"logged: {line}")
+
+    print("\n== two replies that arrive as a success, and are not a summary ==")
+    for reason, blocks in (("refusal", []), ("max_tokens", [Block("text", "Extraction removes")])):
+        messages = StubMessages(blocks, stop_reason=reason)
+        provider = AnthropicSummarizer(client=StubClient(messages))
+        result = await summarize(TEXT, summarizer=provider, max_sentences=3)
+        print(f"{reason}: summarizer={result.summarizer!r} fell_back={result.fell_back}")
+        print(f"  note: {result.note}")
 
 
 asyncio.run(main())

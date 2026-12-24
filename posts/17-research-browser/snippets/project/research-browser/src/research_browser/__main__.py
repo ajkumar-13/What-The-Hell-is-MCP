@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 
 from . import mcp
+from .summarize import active_summarizer
 
 
 def main() -> None:
@@ -24,6 +25,13 @@ def main() -> None:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
     args = parser.parse_args()
+
+    # Choose the summariser now. A misspelt setting should stop the operator at
+    # the start, not a user at the first call.
+    try:
+        active_summarizer()
+    except ValueError as exc:
+        parser.error(str(exc))
 
     if args.http:
         # Bind to loopback by default. This server drives a real browser and

@@ -1,12 +1,17 @@
-"""Post 18, sections 6, 7, 8 and 11: the two new tools, the research loop, its budget and its citations.
+"""Post 18, Sections 6, 7 and 8: one page summarised, several pages researched.
 
-Imports the research browser (posts/17-research-browser/snippets/project/research-browser/) in memory and installs the
-FixtureFetcher of its tests/conftest.py, so every page is one of the three committed
-HTML fixtures and nothing launches a browser or touches the network. Then, over an
-in-memory Client, it prints the published surface of summarize_page and research_urls,
-one summarize_page result, a research pass over the two article fixtures, the same
-pass stopped by each budget, a dead link, and a pass with a provider summarizer whose
-client is a local stub, so the label in the result changes without any key or provider.
+The research browser runs inside this script. Its pages are the three saved ones that
+its tests use, so no browser starts and no network is needed. It prints:
+
+- what the tools summarize_page and research_urls publish;
+- one summary, without its text;
+- a research pass over two pages, with some of its citations;
+- the same three pages under different budgets. Compare max_words with words_read;
+- a pass with a dead link, which still ends with "completed", and one with 200 of them;
+- a pass in which a stub plays the provider. Its sentence is not on the page: look at
+  `verbatim`;
+- a pass in which the stub's key expires after the first page: compare the label of the
+  report with those of its sources.
 """
 
 from __future__ import annotations
@@ -40,15 +45,22 @@ class StubBlock:
 
 
 class StubMessages:
-    """Stands in for a provider client's messages API. Nothing leaves the process."""
+    """Plays the provider: the same sentence each time, until the key expires. Nothing leaves the process."""
+
+    def __init__(self, answers: int) -> None:
+        self.answers = answers
 
     async def create(self, **kwargs: object) -> object:
+        if self.answers == 0:
+            raise RuntimeError("401 invalid x-api-key")
+        self.answers -= 1
         reply = "Most of a page's bytes are markup the reader never sees."
-        return type("Message", (), {"content": [StubBlock(reply)]})()
+        return type("Message", (), {"content": [StubBlock(reply)], "stop_reason": "end_turn"})()
 
 
 class StubClient:
-    messages = StubMessages()
+    def __init__(self, answers: int) -> None:
+        self.messages = StubMessages(answers)
 
 
 def fresh() -> None:
@@ -116,11 +128,24 @@ async def main() -> None:
         print(f"failures: {report['failures']}")
         print(f"stopped_because: {report['stopped_because']}")
 
+        print("\n== 200 invented addresses ==")
+        report = await research(client, urls=[f"https://example.com/invented/{n}" for n in range(200)])
+        print(f"pages_visited={report['pages_visited']} pages_failed={report['pages_failed']}  "
+              f"stopped_because: {report['stopped_because']}")
+
         print("\n== the article again, with a provider summarizer on a stub client ==")
-        use_summarizer(AnthropicSummarizer(model="claude-opus-5", client=StubClient()))
+        use_summarizer(AnthropicSummarizer(client=StubClient(answers=1)))
         report = await research(client, urls=[ARTICLE_URL])
-        print(f"summarizer: {report['summarizer']}, source summarizer: {report['sources'][0]['summarizer']}")
+        print(f"summarizer: {report['summarizer']}")
         print(json.dumps(report["citations"][0], indent=2))
+
+        print("\n== both articles, and the key expires after the first ==")
+        use_summarizer(AnthropicSummarizer(client=StubClient(answers=1)))
+        report = await research(client, urls=[ARTICLE_URL, PORTAL_URL])
+        labels = ("requested_summarizer", "summarizer", "pages_fell_back")
+        print(json.dumps({k: report[k] for k in labels}, indent=2))
+        for source in report["sources"]:
+            print(f"source: summarizer={source['summarizer']} fell_back={source['fell_back']}")
         use_summarizer(ExtractiveSummarizer())
 
 

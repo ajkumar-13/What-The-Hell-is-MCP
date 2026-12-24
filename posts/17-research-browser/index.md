@@ -612,7 +612,7 @@ An optional `size` in bytes lets a host estimate the cost before it reads. Our p
 
 ## 10. Make it run: the project and the scripts behind this post
 
-The project serves stdio, or Streamable HTTP on `127.0.0.1:8000` with `--http`. It publishes five tools from this post and two from [post 18](mcp-018), one resource, and one prompt. Its 146 tests cover both posts, and they need no network, no key, and no browser.
+The project serves stdio, or Streamable HTTP on `127.0.0.1:8000` with `--http`. It publishes five tools from this post and two from [post 18](mcp-018), one resource, and one prompt. Its 179 tests cover both posts, and they need no network, no key, and no browser.
 
 <details>
 <summary>Show the published tools and the test run</summary>
@@ -629,14 +629,14 @@ The project serves stdio, or Streamable HTTP on `127.0.0.1:8000` with `--http`. 
 ```
 
 ```
-tests\test_cache.py ..........                                           [  6%]
-tests\test_extract.py .............                                      [ 15%]
-tests\test_guard.py ...................................................  [ 50%]
-tests\test_server.py ................................................... [ 85%]
-...                                                                      [ 87%]
-tests\test_summarize.py ................s.                               [100%]
+tests\test_cache.py ..........                                           [  5%]
+tests\test_extract.py .............                                      [ 12%]
+tests\test_guard.py ...................................................  [ 41%]
+tests\test_server.py ................................................... [ 70%]
+....................                                                     [ 81%]
+tests\test_summarize.py ...............................s.                [100%]
 
-======================= 145 passed, 1 skipped in 5.44s ========================
+======================= 178 passed, 1 skipped in 6.14s ========================
 ```
 
 The skipped test needs an optional package of post 18.

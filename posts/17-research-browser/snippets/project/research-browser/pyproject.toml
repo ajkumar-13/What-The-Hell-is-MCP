@@ -30,7 +30,7 @@ dev = [
 # Post 18's optional provider-backed summarizer. The server runs, and the whole
 # test suite passes, without this installed and without an API key.
 provider = [
-    "anthropic>=0.60",
+    "anthropic>=0.78",
 ]
 
 [project.scripts]

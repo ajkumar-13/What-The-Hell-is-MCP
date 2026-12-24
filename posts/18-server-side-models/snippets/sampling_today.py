@@ -1,13 +1,16 @@
-"""Post 18, sections 2 and 11: what happened to sampling, measured against the SDK.
+"""Post 18, Section 2: what happened to sampling, tried out on the SDK.
 
-Builds a throwaway server with two tools that want the host's model: one calls the
-deprecated ctx.session.create_message() in its body, the old way; the other asks
-through MRTR with the SDK's Resolve and Sample. It prints the deprecation marker the
-SDK puts on the old call, then posts tools/call frames by hand to the server's
-Streamable HTTP application at revision 2026-07-28 and prints what comes back. The
-application runs in this process behind httpx's ASGI transport, so no port is opened,
-no host is involved, and no model is called: the sampling request is only returned,
-never answered.
+Two tools want to borrow the host's model. The first asks in the old way, with
+ctx.session.create_message() in its body. The second asks with Resolve and Sample, so
+the request travels inside the server's answer. We print the deprecation marker on the
+old method, and then what each tool answers to a hand-written tools/call of revision
+2026-07-28.
+
+Look at the three HTTP statuses. Only one call gets the request out, and only because
+the client declares the sampling capability.
+
+The server runs inside this script, so no port is opened. No model is called either:
+the sampling request is returned, and nobody answers it.
 """
 
 from __future__ import annotations
@@ -26,7 +29,7 @@ from mcp.server.session import ServerSession
 from mcp_types import CreateMessageResult, SamplingMessage, TextContent
 
 REVISION = "2026-07-28"
-logging.disable(logging.WARNING)  # the server logs each refusal; the frames below show them
+logging.disable(logging.WARNING)  # the server logs each refusal; the answers below show them
 
 mcp = MCPServer("sampling-today")
 

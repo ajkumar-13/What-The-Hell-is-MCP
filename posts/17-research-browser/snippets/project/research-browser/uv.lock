@@ -991,7 +991,7 @@ provider = [
 
 [package.metadata]
 requires-dist = [
-    { name = "anthropic", marker = "extra == 'provider'", specifier = ">=0.60" },
+    { name = "anthropic", marker = "extra == 'provider'", specifier = ">=0.78" },
     { name = "beautifulsoup4", specifier = ">=4.12" },
     { name = "markdownify", specifier = ">=1.0,<2" },
     { name = "mcp", extras = ["cli"], specifier = "==2.3.0" },

@@ -12,9 +12,15 @@ project.
 
 from __future__ import annotations
 
+import asyncio
+import sys
+
 import pytest
 
+from research_browser import __main__
+from research_browser import summarize as module
 from research_browser.summarize import (
+    DEFAULT_MODEL,
     AnthropicSummarizer,
     ExtractiveSummarizer,
     Summary,
@@ -112,8 +118,9 @@ async def test_empty_text_summarizes_to_nothing() -> None:
 
 
 class FakeMessage:
-    def __init__(self, text: str) -> None:
+    def __init__(self, text: str, stop_reason: str = "end_turn") -> None:
         self.content = [_FakeBlock(text)]
+        self.stop_reason = stop_reason
 
 
 class _FakeBlock:
@@ -123,33 +130,44 @@ class _FakeBlock:
 
 
 class FakeMessages:
-    def __init__(self, reply: str | None = None, error: Exception | None = None) -> None:
+    def __init__(
+        self,
+        reply: str | None = None,
+        error: Exception | None = None,
+        stop_reason: str = "end_turn",
+    ) -> None:
         self.reply = reply
         self.error = error
+        self.stop_reason = stop_reason
         self.calls: list[dict] = []
 
     async def create(self, **kwargs: object) -> FakeMessage:
         self.calls.append(dict(kwargs))
         if self.error is not None:
             raise self.error
-        return FakeMessage(self.reply or "")
+        return FakeMessage(self.reply or "", self.stop_reason)
 
 
 class FakeClient:
-    def __init__(self, reply: str | None = None, error: Exception | None = None) -> None:
-        self.messages = FakeMessages(reply, error)
+    def __init__(
+        self,
+        reply: str | None = None,
+        error: Exception | None = None,
+        stop_reason: str = "end_turn",
+    ) -> None:
+        self.messages = FakeMessages(reply, error, stop_reason)
 
 
 async def test_a_successful_provider_call_is_labeled_as_the_provider() -> None:
     client = FakeClient(reply="A model wrote this.")
-    provider = AnthropicSummarizer(model="claude-opus-5", client=client)
+    provider = AnthropicSummarizer(model="claude-sonnet-5-6", client=client)
 
     result = await summarize(TEXT, summarizer=provider, max_sentences=3)
 
     assert isinstance(result, Summary)
     assert result.text == "A model wrote this."
-    assert result.summarizer == "anthropic:claude-opus-5"
-    assert result.requested == "anthropic:claude-opus-5"
+    assert result.summarizer == "anthropic:claude-sonnet-5-6"
+    assert result.requested == "anthropic:claude-sonnet-5-6"
     assert result.fell_back is False
     assert result.note == ""
 
@@ -162,11 +180,11 @@ async def test_a_failed_provider_call_is_never_labeled_as_the_provider() -> None
     way to tell a model summary from a fallback.
     """
     client = FakeClient(error=RuntimeError("401 invalid x-api-key"))
-    provider = AnthropicSummarizer(model="claude-opus-5", client=client)
+    provider = AnthropicSummarizer(model="claude-sonnet-5-6", client=client)
 
     result = await summarize(TEXT, summarizer=provider, max_sentences=3)
 
-    assert result.requested == "anthropic:claude-opus-5"
+    assert result.requested == "anthropic:claude-sonnet-5-6"
     assert result.summarizer == "extractive"
     assert result.fell_back is True
     assert "401 invalid x-api-key" in result.note
@@ -178,7 +196,7 @@ async def test_a_failed_provider_call_is_never_labeled_as_the_provider() -> None
 
 async def test_the_fallback_still_produces_a_usable_reduction() -> None:
     client = FakeClient(error=TimeoutError("read timed out"))
-    provider = AnthropicSummarizer(model="claude-opus-5", client=client)
+    provider = AnthropicSummarizer(model="claude-sonnet-5-6", client=client)
 
     result = await summarize(TEXT, summarizer=provider, max_sentences=2)
 
@@ -186,18 +204,67 @@ async def test_the_fallback_still_produces_a_usable_reduction() -> None:
     assert result.reduction_percent > 0
 
 
+@pytest.mark.parametrize(
+    ("reply", "stop_reason", "reason"),
+    [
+        ("", "refusal", "stop_reason=refusal"),
+        ("The council will", "refusal", "stop_reason=refusal"),
+        ("The council will", "max_tokens", "stop_reason=max_tokens"),
+        ("The council", "model_context_window_exceeded", "context_window_exceeded"),
+        ("", "end_turn", "no text"),
+        ("  \n ", "end_turn", "no text"),
+    ],
+)
+async def test_a_reply_without_a_complete_summary_is_not_a_success(
+    reply: str, stop_reason: str, reason: str
+) -> None:
+    """All of these arrive as HTTP 200, so nothing in the client raises."""
+    client = FakeClient(reply=reply, stop_reason=stop_reason)
+    provider = AnthropicSummarizer(client=client)
+
+    result = await summarize(TEXT, summarizer=provider, max_sentences=2)
+
+    assert result.fell_back is True
+    assert result.summarizer == "extractive"
+    assert reason in result.note
+    assert len(split_sentences(result.text)) == 2
+    assert all(sentence in TEXT for sentence in split_sentences(result.text))
+
+
+async def test_a_provider_that_does_not_answer_is_given_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The limit lies outside the provider's package, so it covers its retries."""
+
+    class Endless(FakeMessages):
+        async def create(self, **kwargs: object) -> FakeMessage:
+            while True:
+                await asyncio.sleep(3600)
+
+    monkeypatch.setattr(module, "PROVIDER_SECONDS", 0.05, raising=False)
+    client = FakeClient()
+    client.messages = Endless()
+    provider = AnthropicSummarizer(client=client)
+
+    result = await asyncio.wait_for(summarize(TEXT, summarizer=provider), 5)
+
+    assert result.fell_back is True
+    assert result.summarizer == "extractive"
+    assert "no answer within" in result.note
+
+
 async def test_the_provider_prompt_carries_the_focus_and_the_budget() -> None:
     client = FakeClient(reply="ok")
-    provider = AnthropicSummarizer(model="claude-opus-5", client=client)
+    provider = AnthropicSummarizer(model="claude-sonnet-5-6", client=client)
 
     await provider.summarize(TEXT, focus="citations", max_sentences=4)
 
     call = client.messages.calls[0]
-    assert call["model"] == "claude-opus-5"
+    assert call["model"] == "claude-sonnet-5-6"
     prompt = call["messages"][0]["content"]
     assert "at most 4 sentences" in prompt
     assert "Focus on: citations" in prompt
-    # Sampling parameters were removed on this model line; sending one is a 400.
+    # With the current API version, either of them is a 400 on this model.
     assert "temperature" not in call
     assert "top_p" not in call
 
@@ -215,7 +282,7 @@ async def test_provider_reads_text_blocks_by_type_not_by_position() -> None:
 
     client = FakeClient()
     client.messages = ThinkingFirst()
-    provider = AnthropicSummarizer(model="claude-opus-5", client=client)
+    provider = AnthropicSummarizer(model="claude-sonnet-5-6", client=client)
 
     assert await provider.summarize(TEXT) == "the summary"
 
@@ -233,6 +300,53 @@ def test_no_key_means_no_network() -> None:
 def test_an_explicit_override_beats_a_configured_key() -> None:
     env = {"ANTHROPIC_API_KEY": "sk-ant-not-a-real-key", "RESEARCH_BROWSER_SUMMARIZER": "extractive"}
     assert default_summarizer(env=env).name == "extractive"
+
+
+@pytest.mark.parametrize("value", ["extractve", "off", "claude-sonnet-5-6"])
+def test_an_unknown_override_is_refused_and_names_the_allowed_values(value: str) -> None:
+    env = {"ANTHROPIC_API_KEY": "sk-ant-not-a-real-key", "RESEARCH_BROWSER_SUMMARIZER": value}
+    with pytest.raises(ValueError, match="extractive, anthropic") as caught:
+        default_summarizer(env=env)
+    assert repr(value) in str(caught.value)
+
+
+@pytest.mark.parametrize("value", ["", "  ", " Extractive "])
+def test_an_empty_or_untidy_override_is_not_a_misspelt_one(value: str) -> None:
+    assert default_summarizer(env={"RESEARCH_BROWSER_SUMMARIZER": value}).name == "extractive"
+
+
+def test_the_server_does_not_start_with_an_unknown_override(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    started: list[str] = []
+    monkeypatch.setattr(__main__.mcp, "run", lambda *a, **k: started.append("run"))
+    monkeypatch.setattr(module, "_active", None)
+    monkeypatch.setattr("sys.argv", ["research-browser"])
+    monkeypatch.setenv("RESEARCH_BROWSER_SUMMARIZER", "extractve")
+
+    with pytest.raises(SystemExit):
+        __main__.main()
+
+    assert started == []
+    captured = capsys.readouterr()
+    assert "extractive, anthropic" in captured.err
+    assert captured.out == ""
+
+
+def test_the_override_anthropic_without_the_package_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # None in sys.modules makes `import anthropic` fail, installed or not.
+    monkeypatch.setitem(sys.modules, "anthropic", None)
+    env = {"RESEARCH_BROWSER_SUMMARIZER": "anthropic"}
+
+    with pytest.raises(ValueError, match="package is not installed"):
+        default_summarizer(env=env)
+
+
+def test_the_default_model_is_a_current_one() -> None:
+    assert DEFAULT_MODEL == "claude-sonnet-5-6"
+    assert AnthropicSummarizer().name == "anthropic:claude-sonnet-5-6"
 
 
 def test_a_key_selects_the_provider_when_the_sdk_is_installed() -> None:

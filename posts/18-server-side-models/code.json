@@ -1,0 +1,66 @@
+{
+  "standard": "2.1.0",
+  "post": "mcp-018",
+  "questions": [
+    {
+      "id": "mcp-018-q11",
+      "type": "code",
+      "track": "run",
+      "difficulty": 3,
+      "outcomes": [
+        "o3"
+      ],
+      "section": "6",
+      "est_minutes": 15,
+      "tags": [
+        "provenance",
+        "fallback"
+      ],
+      "status": "reviewed",
+      "updated": "2026-12-24",
+      "prompt": "`labeled_summary(text, primary, fallback)` has the mistake that Section 6 describes. When the provider fails, the text comes from the fallback, and the label still names the provider. It also catches only one kind of failure. Repair it, so that any exception from `primary.summarize` leads to the fallback, and the result says what ran:\n\n- `summarizer` is the name of whatever wrote the text.\n- `requested` is always `primary.name`.\n- `fell_back` says whether the fallback ran.\n- `note` is empty on success. On failure it reads `<requested> failed (<ExceptionType>: <message>); used <fallback name>`.\n\nUse only the standard library.",
+      "kind": "fix",
+      "language": "python",
+      "starter": "def labeled_summary(text, primary, fallback):\n    \"\"\"Summarize `text` with `primary`; on any failure, use `fallback`.\n\n    `primary` and `fallback` each have a `name` (str) and a\n    `summarize(text) -> str` method. Return a dict with the keys\n    text, summarizer, requested, fell_back and note.\n    \"\"\"\n    try:\n        summary = primary.summarize(text)\n    except RuntimeError:\n        summary = fallback.summarize(text)\n    return {\n        \"text\": summary,\n        \"summarizer\": primary.name,\n        \"requested\": primary.name,\n        \"fell_back\": False,\n        \"note\": \"\",\n    }\n",
+      "solution": "def labeled_summary(text, primary, fallback):\n    \"\"\"Summarize `text` with `primary`; on any failure, use `fallback`.\n\n    `primary` and `fallback` each have a `name` (str) and a\n    `summarize(text) -> str` method. Return a dict with the keys\n    text, summarizer, requested, fell_back and note.\n    \"\"\"\n    requested = primary.name\n    try:\n        summary = primary.summarize(text)\n    except Exception as exc:\n        note = f\"{requested} failed ({type(exc).__name__}: {exc}); used {fallback.name}\"\n        return {\n            \"text\": fallback.summarize(text),\n            \"summarizer\": fallback.name,\n            \"requested\": requested,\n            \"fell_back\": True,\n            \"note\": note,\n        }\n    return {\n        \"text\": summary,\n        \"summarizer\": requested,\n        \"requested\": requested,\n        \"fell_back\": False,\n        \"note\": \"\",\n    }\n",
+      "tests": "\nclass Fixed:\n    def __init__(self, name, reply=None, error=None):\n        self.name = name\n        self.reply = reply\n        self.error = error\n        self.calls = 0\n\n    def summarize(self, text):\n        self.calls += 1\n        if self.error is not None:\n            raise self.error\n        return self.reply\n\n\n# The provider answers: it is named as what ran, and the fallback is never called.\nmodel = Fixed(\"anthropic:claude-sonnet-5-6\", reply=\"A model wrote this.\")\nbackup = Fixed(\"extractive\", reply=\"First sentence.\")\nr = labeled_summary(\"Some page text.\", model, backup)\nassert r[\"text\"] == \"A model wrote this.\", r\nassert r[\"summarizer\"] == \"anthropic:claude-sonnet-5-6\" and r[\"requested\"] == \"anthropic:claude-sonnet-5-6\", r\nassert r[\"fell_back\"] is False and r[\"note\"] == \"\", r\nassert backup.calls == 0, \"the fallback ran although the provider answered\"\n\n# The provider fails with an expired key: the label says what really ran.\nmodel = Fixed(\"anthropic:claude-sonnet-5-6\", error=RuntimeError(\"401 invalid x-api-key\"))\nbackup = Fixed(\"extractive\", reply=\"First sentence.\")\nr = labeled_summary(\"Some page text.\", model, backup)\nassert r[\"text\"] == \"First sentence.\", r\nassert r[\"summarizer\"] == \"extractive\", \"a fallback was labeled as the model\"\nassert r[\"requested\"] == \"anthropic:claude-sonnet-5-6\", r\nassert r[\"fell_back\"] is True, r\nassert \"RuntimeError: 401 invalid x-api-key\" in r[\"note\"], r[\"note\"]\nassert \"extractive\" in r[\"note\"], r[\"note\"]\n\n# A timeout is a failure too, not only RuntimeError.\nmodel = Fixed(\"anthropic:claude-sonnet-5-6\", error=TimeoutError(\"read timed out\"))\nr = labeled_summary(\"Some page text.\", model, Fixed(\"extractive\", reply=\"x\"))\nassert r[\"fell_back\"] is True and r[\"summarizer\"] == \"extractive\", r\nassert \"TimeoutError: read timed out\" in r[\"note\"], r[\"note\"]\n\n# The fallback's own name is reported, whatever it is called, and the note has the stated form.\nmodel = Fixed(\"anthropic:claude-sonnet-5-6\", error=RuntimeError(\"401 invalid x-api-key\"))\nr = labeled_summary(\"Some page text.\", model, Fixed(\"lead-sentences\", reply=\"y\"))\nassert r[\"summarizer\"] == \"lead-sentences\", \"the fallback's name was not reported\"\nassert r[\"note\"] == \"anthropic:claude-sonnet-5-6 failed (RuntimeError: 401 invalid x-api-key); used lead-sentences\", r[\"note\"]\n\nassert set(r) == {\"text\", \"summarizer\", \"requested\", \"fell_back\", \"note\"}, sorted(r)\nprint(\"ok\")\n",
+      "expected_output": "ok\n",
+      "explanation": "The wrapper of Section 6 notes `requested` before the call and catches every `Exception`. On failure it runs the fallback, puts the fallback's name into `summarizer`, sets `fell_back` to true, and gives the reason in `note`. With the provider's name on it, the text would be taken for a model's summary.",
+      "hints": [
+        "There are three separate mistakes: what is caught, what `summarizer` says, and what `fell_back` and `note` say.",
+        "Note the requested name before the call, and build a different result in the `except` branch.",
+        "Use `type(exc).__name__` and `str(exc)` for the note."
+      ]
+    },
+    {
+      "id": "mcp-018-q15",
+      "type": "code",
+      "track": "run",
+      "difficulty": 3,
+      "outcomes": [
+        "o4"
+      ],
+      "section": "8",
+      "est_minutes": 15,
+      "tags": [
+        "citations",
+        "provenance"
+      ],
+      "status": "reviewed",
+      "updated": "2026-12-24",
+      "prompt": "The project's `verbatim` flag accepts any part of a sentence. Write a stricter version: `add_citation(entries, claim, url, title, source_text=\"\")`.\n\n- Strip the claim. If it is then empty, or if `url` is empty or only whitespace, raise `MissingSourceError` and append nothing.\n- Otherwise append and return a dictionary with the keys `claim`, `url`, `title`, and `verbatim`. The URL is stripped.\n- `verbatim` is true only if the stripped claim is one whole sentence of `source_text`. A sentence ends at a line break, or after `.`, `!` or `?` with whitespace behind it. Spaces around a sentence do not count.\n\nUse only the standard library.",
+      "kind": "implement",
+      "language": "python",
+      "starter": "import re\n\n\nclass MissingSourceError(ValueError):\n    \"\"\"A claim with no source, or no claim at all.\"\"\"\n\n\ndef add_citation(entries, claim, url, title, source_text=\"\"):\n    \"\"\"Validate, then append one citation dict to `entries` and return it.\n\n    The dict has the keys claim, url, title and verbatim.\n    \"\"\"\n    raise NotImplementedError\n",
+      "solution": "import re\n\n\nclass MissingSourceError(ValueError):\n    \"\"\"A claim with no source, or no claim at all.\"\"\"\n\n\ndef add_citation(entries, claim, url, title, source_text=\"\"):\n    \"\"\"Validate, then append one citation dict to `entries` and return it.\n\n    The dict has the keys claim, url, title and verbatim.\n    \"\"\"\n    claim = claim.strip()\n    if not claim:\n        raise MissingSourceError(\"a claim cannot be empty\")\n    if not url.strip():\n        raise MissingSourceError(f\"refusing to record a claim with no source URL: {claim[:60]!r}\")\n    sentences = [\n        sentence.strip()\n        for line in source_text.split(\"\\n\")\n        for sentence in re.split(r\"(?<=[.!?])\\s+\", line)\n    ]\n    citation = {\n        \"claim\": claim,\n        \"url\": url.strip(),\n        \"title\": title,\n        \"verbatim\": claim in sentences,\n    }\n    entries.append(citation)\n    return citation\n",
+      "tests": "\nPAGE = \"Where the bytes actually go\\nThe article is not the page.\\nMost of it is markup.\"\n\nlog = []\nc = add_citation(log, \"  The article is not the page.  \", url=\" https://example.com/a \", title=\"A\", source_text=PAGE)\nassert c == {\"claim\": \"The article is not the page.\", \"url\": \"https://example.com/a\", \"title\": \"A\", \"verbatim\": True}, c\nassert log == [c]\n\n# A heading has no full stop and is still a claim.\nassert add_citation(log, \"Where the bytes actually go\", url=\"https://example.com/a\", title=\"A\", source_text=PAGE)[\"verbatim\"] is True\n\n# Part of a sentence is cited, but it is not a whole sentence of the page.\nNOTICE = \"Opening hours\\nNobody has said that the pool is safe. Is it open? No! Version 2.5 of the plan follows.\"\nfor part in (\"the pool is safe.\", \"Nobody has said\", \"Is it open? No!\", \"5 of the plan follows.\"):\n    c = add_citation(log, part, url=\"https://example.com/b\", title=\"B\", source_text=NOTICE)\n    assert c[\"verbatim\"] is False, f\"{part!r} is not one whole sentence\"\nfor whole in (\"Nobody has said that the pool is safe.\", \"Is it open?\", \"No!\", \"Version 2.5 of the plan follows.\", \"Opening hours\"):\n    c = add_citation(log, whole, url=\"https://example.com/b\", title=\"B\", source_text=NOTICE)\n    assert c[\"verbatim\"] is True, f\"{whole!r} is a whole sentence\"\n\n# A paraphrase is cited, but not marked verbatim.\np = add_citation(log, \"Pages are mostly markup.\", url=\"https://example.com/a\", title=\"A\", source_text=PAGE)\nassert p[\"verbatim\"] is False and p[\"url\"] == \"https://example.com/a\", p\n\n# No source text to check against: never verbatim.\nassert add_citation(log, \"The article is not the page.\", url=\"https://example.com/a\", title=\"A\")[\"verbatim\"] is False\n\nbefore = list(log)\nfor bad_url in (\"\", \"   \", \"\\t\"):\n    try:\n        add_citation(log, \"The article is not the page.\", url=bad_url, title=\"A\", source_text=PAGE)\n    except MissingSourceError:\n        pass\n    else:\n        raise AssertionError(f\"a claim with url {bad_url!r} was recorded\")\nfor bad_claim in (\"\", \"   \"):\n    try:\n        add_citation(log, bad_claim, url=\"https://example.com/a\", title=\"A\", source_text=PAGE)\n    except MissingSourceError:\n        pass\n    else:\n        raise AssertionError(\"an empty claim was recorded\")\nassert log == before, \"a refused claim was appended before it was refused\"\nassert issubclass(MissingSourceError, ValueError)\nprint(\"ok\")\n",
+      "expected_output": "ok\n",
+      "explanation": "`add` in Section 8 checks first and appends last, and so does this version. The difference is the flag. The project looks for the claim anywhere in the text, so half a sentence passes, even if the other half turns its meaning round. Here the text is split first, and the claim has to be equal to one of its sentences. Such a claim can still mislead without its neighbours, and it can still be false.",
+      "hints": [
+        "Check first, append last.",
+        "Split the text into lines, and each line into sentences. `re.split` with a lookbehind keeps the punctuation.",
+        "`claim in some_string` finds parts. `claim in some_list` compares whole entries."
+      ]
+    }
+  ]
+}
