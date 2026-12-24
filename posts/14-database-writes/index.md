@@ -1,41 +1,62 @@
 # 14 - Project 1: Writes, transactions, and an audit trail
 
-> **TL;DR.** A model-initiated database write is defensible when a human has read the exact statement that will run, when the change and the record of the change commit together, and when that record lands where the model cannot edit it. This post adds `INSERT`, `UPDATE`, and `DELETE` to the Model Context Protocol (MCP) server of [post 13](mcp-013) with a deployment switch, a second PostgreSQL role, a dry run, an approval parameter the model cannot see, and an audit row written inside the mutation's own transaction. Every result, question, schema and call trace quoted below is printed by a script in `snippets/` against `mcp==2.3.0`; wherever a write pool is needed, including the transaction traces, a stub stands in for the database, and the one run that needs a real PostgreSQL is a job with its own setup.
+> **TL;DR.** The database server of [post 13](mcp-013) could only read. Now we let a model propose changes through the Model Context Protocol (MCP), and the server asks for a yes before it saves anything. We build four gates around each change, and a record that is kept with it. Then we ask what that yes really covered, and what the server knows when the last answer from the database never arrives.
+
+![The write path drawn as a single column of stages. A tools/call for write_database passes the deployment switch, the statement validator, a dry-run check, a question to a person over a multi round-trip exchange, and one transaction, under the separate write role, holding the statement and its audit insert. Each stage has a dashed exit naming the status the tool returns: disabled, rejected, dry_run, declined, and failed. The subtitle says that Section 5 adds a sixth status.](diagrams/01-the-write-path.svg)
+
+*The question to a person stands on the path. The model has no argument that skips it.*
+
+<details>
+<summary>In a hurry? The whole post in one minute</summary>
+
+Reading the full post? Leave this closed, because it gives away the answers.
+
+- **Four gates, each in its own place:** a switch that is off by default, a second database role, a question to a person, and one transaction that holds the change and its record.
+- **A missing write address must stay missing.** A fallback to the read address turned the two-role design into a suggestion.
+- **A dry run counts nothing.** It checks the form of a statement. Its `affected_rows` is 0 even for a statement that changes every row.
+- **The person approves a text, and exactly that text runs.** The rows are chosen only when it runs, and the text can still contain words that the model wrote to persuade.
+- **A lost answer to COMMIT means "unknown".** The change may be saved. The audit entry settles it, because it exists only if the change does.
+- **An approved write can delete, change, or invent audit entries.** The role that writes the trail also owns it. Only another owner makes the trail append-only for it.
+
+**Have ten minutes?** Read [Section 4](#4-confirming-over-a-multi-round-trip-request-and-the-resolver-signature) for what a yes covers, [Section 5](#5-one-transaction-with-the-audit-row-inside-it) for the lost answer, and the [case file](#case-file-the-summer-price).
+
+</details>
+
+> **Before you start.** This is a teaching project for a small, seeded database in a container. Do not point it at a production database.
 >
 > **Prerequisites:** [Post 13 - Project 1: A secure database analyst](mcp-013), [Post 08 - Elicitation and MRTR: asking the user mid-call](mcp-008).
-> **Safe to skip?** Skip it if the reader can already gate a database mutation behind an elicitation the model cannot forge, keep an audit row inside the mutation's transaction while recording failures on a separate write-pool connection, and say which annotation of a resolved parameter keeps decline and cancel apart.
+>
+> **Safe to skip?** You can skip this post if you can put a database change behind a question that the model cannot answer for the user, keep its audit row in the same transaction and still record the failures, and say which annotation of a resolved parameter keeps decline and cancel apart.
 >
 > **After reading, you will be able to:**
 >
 > - Put a human confirmation on the critical path of a tool call, in a parameter the model cannot forge.
 > - Keep an audit row atomic with the change it describes, and record the failed writes too.
 > - Choose the annotation of a resolved approval parameter that keeps accept, decline, and cancel apart.
-> - Recognize the pool and fallback mistakes that quietly turn a write boundary back into nothing.
-
-![The write path drawn as a single column with no way around any stage. A tools/call for write_database passes the deployment switch, the statement validator, a dry-run check, a human reading the validated statement over a multi round-trip exchange, and one transaction holding the statement and its audit insert. Each stage has a dashed exit naming the status the tool returns: disabled, rejected, dry_run, declined, and failed.](diagrams/01-the-write-path.svg)
-
-*The human gate is not beside the path. It is on it, and there is no argument the model can set to skip it.*
+> - Recognise the pool and fallback mistakes that quietly turn a write boundary back into nothing.
 
 ---
 
 ## 1. The question: what has to be true before a model-initiated write is defensible?
 
-[Post 13](mcp-013) argued that a read is safe when the database role, not the parser, decides what "read" means, whatever Structured Query Language (SQL) the model sends. A write has no equivalent. There is no grant that makes `UPDATE users SET active = false WHERE created_at < now()` safe, because that statement is exactly what a write role is for.
+You are selling a house. Before anybody signs, the notary reads the whole deed aloud, slowly, even the dull parts. If a line is wrong, you say so now. Then you sign that very paper, and a copy stays in the notary's book.
 
-The difference is not that a write is riskier. It is that a write is irreversible by a system with no memory of the previous value. A wrong `SELECT` costs a wasted turn. A wrong `UPDATE` costs whatever was in the column.
+Nobody finds this elegant. But a sale is hard to take back, and so is a change in a database. A wrong `SELECT` costs a wasted turn. A wrong `UPDATE` costs whatever was in the column, because the row keeps only the new value.
 
-So the write path adds four things the read path does not have, and each is a separate gate rather than a check inside a bigger function:
+In [post 13](mcp-013), the database role was the real control: it could not write, whatever Structured Query Language (SQL) the model sent. That argument is gone now. A role that may write to `users` may also run `UPDATE users SET active = false WHERE created_at < now()`. A grant can limit the tables and the columns. It cannot know which change is the right one.
 
-1. **A deployment switch.** `ENABLE_WRITES` is off by default. A server that was never meant to write cannot be talked into it.
-2. **A separate role.** Writes go through `DATABASE_WRITE_URL`, a second login with its own grants, on its own pool. The read path cannot reach it.
-3. **A human.** The exact statement is shown to a person, and it runs only if they say yes.
-4. **One transaction, with the audit row inside it.** The change and the record of the change commit together or neither does.
+So **what has to be true before a model-initiated database write is defensible?** Our answer has four gates, each separate from the others:
 
-The question for this post is the one in the heading: **what has to be true before a model-initiated database write is defensible?** The answer is those four gates, each in the right place, and most of the detail below is about the places an earlier version of this project put them wrong. The code is [post 13](mcp-013)'s project, the project post 13 started; this post adds [`writes.py`](codebox) and [`audit.py`](codebox) to it.
+1. **A deployment switch.** `ENABLE_WRITES` is off by default. No statement, however clever, turns it on.
+2. **A separate role.** Writes go through `DATABASE_WRITE_URL`, a second login with its own grants and its own connection pool. The read tools borrow from the other pool.
+3. **A person.** The statement is shown, and it runs only after a yes.
+4. **One transaction with the audit row inside it.** The change and its record are saved together, or neither is.
+
+The code is still post 13's project. We add [`writes.py`](codebox) and [`audit.py`](codebox).
 
 ## 2. Three connection accessors, not one
 
-The smallest change in the project has the largest consequence. [`database.py`](codebox) exposes three ways to get a connection, and picking the wrong one is a bug that presents as something else entirely. [`write_gates.py`](codebox) prints the first line of each accessor's docstring:
+[`database.py`](codebox) has three ways to get a connection. [`write_gates.py`](codebox) prints the first line of each docstring:
 
 ```
 read_connection    A connection from the read-only pool.
@@ -43,9 +64,9 @@ write_connection   A write-pool connection with **no** transaction wrapped aroun
 write_transaction  A write-pool connection inside an explicit transaction.
 ```
 
-Two callers need the middle one, and both are easy to get wrong.
+The third is for the change itself. The middle one looks superfluous, but two callers need it, and an earlier version of this project gave both of them the read pool.
 
-**Creating the audit table.** `ensure_audit_table()` issues `CREATE TABLE IF NOT EXISTS` and two `CREATE INDEX IF NOT EXISTS` statements from the server's lifespan, at startup. An earlier version of the project, as its own docstrings record, ran them through the read pool. Against a development database with one superuser login that works. Against the read-only role, whose every transaction is read-only, PostgreSQL refuses with `cannot execute CREATE TABLE in a read-only transaction`, and because the call is inside the lifespan, the exception propagates and the server never starts. The report is "the server dies on launch", which points at everything except a `CREATE TABLE`. The startup trace that [`transaction_trace.py`](codebox) records (section 5 describes how) shows where the statements go now:
+**Creating the audit table.** With writes on, the server runs `CREATE TABLE IF NOT EXISTS` and two `CREATE INDEX IF NOT EXISTS` when it starts. On a developer's machine with one superuser login, any pool will do. With the read-only role, PostgreSQL answers `cannot execute CREATE TABLE in a read-only transaction`, the error leaves the lifespan, and the server never starts. The bug report says "the server dies on launch". The statements now go to the write pool, as [`transaction_trace.py`](codebox) records:
 
 ```
 1. acquire: write pool
@@ -54,30 +75,62 @@ Two callers need the middle one, and both are easy to get wrong.
 4. execute(CREATE INDEX IF NOT EXISTS mcp_audit_log_operati...)
 ```
 
-**Recording a failed write.** The audit insert for a *successful* write goes on the caller's transaction. The insert for a *failed* one cannot: by the time the server knows the write failed, the transaction has rolled back and taken any audit row written inside it along. So the failure path takes a fresh connection, and it must come from the write pool. Section 5 shows the trace, and section 9 shows what happens when that connection comes from the read pool instead.
+**Recording a failed write.** That row needs a connection of its own, for a reason that Section 5 shows.
 
-Both mistakes have the same shape. A function that reaches for "a connection" without saying which pool works on a machine where both roles are the same login, and breaks only on the machine that took the security advice.
+> **Watch out.** Code that asks for "a connection" without naming the pool works on every machine where both roles are the same login. It breaks on the one machine whose owner followed the security advice. Test with two real roles before you trust it.
 
-**And there is no fallback.** The earlier version had this line, which [`write_gates.py`](codebox) evaluates with only `DATABASE_URL`, the read role's Uniform Resource Locator (URL), set:
+### No fallback
+
+The earlier version also had this line:
 
 ```python
     write_url = os.getenv("DATABASE_WRITE_URL", os.getenv("DATABASE_URL"))
 ```
+
+`write_gates.py` evaluates it with only the read role's address set:
 
 ```
 the first edition's write URL: postgresql://mcp_readonly:readonly_password@localhost:5432/analytics
 Database().write_url today:    None
 ```
 
-On any machine where only `DATABASE_URL` was set, that line made the "write pool" the read-only role, and the first statement that pool ran failed at the database with a read-only or permissions error, far from the line that caused it, instead of a clear message that no write URL was configured. Against today's lifespan that first statement is the audit table's `CREATE TABLE`, so the server would not even start. Worse, it made the two-role design a suggestion: nothing in the running system said which of the two configurations was in force. **A fallback that quietly degrades a security boundary is worse than a hard failure**, because a hard failure is a bug report and a quiet degradation is a false sense of a control. Now `write_url` is `None`, no write pool opens, and the tool says so.
+So the "write pool" was the read-only role. The first statement on it failed with a read-only or permission error, far from the line that caused it. Worse, nothing in the running system said which of the two configurations was in force. **A fallback that quietly weakens a security boundary is worse than a hard failure.** The failure gets reported, and the fallback gets trusted.
 
-The roles themselves are in [`002-readonly-role.sql`](codebox). `mcp_writer` holds `SELECT`, `INSERT`, `UPDATE`, and `DELETE` on the seeded tables, plus `CREATE` on the schema so that it can build the audit table at startup. It does not own the seeded tables, so it cannot `DROP` or `ALTER` them; it does not hold `TRUNCATE`; and it is not a superuser, so the blocklisted file-system functions fail regardless of the blocklist.
+Today no write pool opens. The server starts, logs a warning, and refuses each valid write without asking anybody:
 
-The file closes with what a trail that a compromised write path can add to but not edit would take. Revoking `UPDATE` and `DELETE` on `mcp_audit_log` from `mcp_writer` does not get there. Because `mcp_writer` creates that table, it owns it, and PostgreSQL treats an owner as holding every grant option on its own table and the right to drop it: an owner can re-grant itself whatever was revoked. A trail that is append-only for the write role needs a table created by a different role, which grants `mcp_writer` only what an `INSERT ... RETURNING id` needs; the project's own startup creation of the table would then have to be skipped, since `CREATE INDEX IF NOT EXISTS` on a table another role owns fails before the existence check.
+```
+accept {"confirm": true}   asked=0 isError=true status='failed' detail='DATABASE_WRITE_URL is not set, so this server has no write pool. Nothing was executed and nobody was asked to confirm.'
+```
+
+### What the write role holds
+
+[`002-readonly-role.sql`](codebox) creates `mcp_writer`. It holds `SELECT`, `INSERT`, `UPDATE`, and `DELETE` on the seeded tables, and `CREATE` on the schema, because the server builds the audit table through it. It does not own the seeded tables, so it cannot `DROP` or `ALTER` them. It has no `TRUNCATE`. And it is not a superuser, so by PostgreSQL's defaults functions such as `pg_read_file` refuse it, whatever our blocklist says.
+
+These limits hold even when our Python is wrong. The switch, the validator, and the question are code in one process, and a bug can get past them.
 
 ## 3. Validate first, then dry run, then ask
 
-The write validator is the read validator's sibling in [`security.py`](codebox), and it is deliberately narrower: `INSERT`, `UPDATE`, `DELETE`, and nothing else. [`write_gates.py`](codebox) turns `ENABLE_WRITES` on, opens a stand-in write pool so that a question could be asked, and sends statements the validator refuses; each call also counts the questions its user was shown:
+The write validator in [`security.py`](codebox) lets three kinds of statement through: `INSERT`, `UPDATE`, and `DELETE`. There is no data definition language (DDL), no `TRUNCATE`, `COPY`, `GRANT`, or `MERGE`. A model that may reshape the schema is a different product from one that may correct a row.
+
+`UPDATE` and `DELETE` also need a `WHERE`. [`write_gates.py`](codebox) sends `DELETE FROM users` and counts the questions that its user saw:
+
+```
+{
+  "status": "rejected",
+  "operation": "",
+  "table": "",
+  "executed_sql": "",
+  "affected_rows": 0,
+  "audit_id": 0,
+  "detail": "Refused by the SQL validator: DELETE without a WHERE clause would touch every row in the table. Add a WHERE clause naming the rows you mean."
+}
+isError=true  questions asked: 0
+```
+
+As in post 13, a refusal is a result with `isError: true`, so that the model can read the reason and correct itself. A server with writes switched off (`"status": "disabled"`) and a missing write pool answer in the same way. A dry run, a saved change, and a person's no are not failures, and `isError` stays false.
+
+<details>
+<summary>Show the refusal of TRUNCATE</summary>
 
 ```
 --- {"sql": "TRUNCATE TABLE users"}
@@ -91,25 +144,26 @@ The write validator is the read validator's sibling in [`security.py`](codebox),
   "detail": "Refused by the SQL validator: Only INSERT, UPDATE, and DELETE are allowed here, and this is TRUNCATE. Schema changes are not this server's job."
 }
 isError=true  questions asked: 0
-
---- {"sql": "DELETE FROM users"}
-{
-  "status": "rejected",
-  "operation": "",
-  "table": "",
-  "executed_sql": "",
-  "affected_rows": 0,
-  "audit_id": 0,
-  "detail": "Refused by the SQL validator: DELETE without a WHERE clause would touch every row in the table. Add a WHERE clause naming the rows you mean."
-}
-isError=true  questions asked: 0
 ```
 
-No data definition language (DDL), no `TRUNCATE`, no `COPY`, no `GRANT`, no `MERGE`. A model with a shell into the schema is a different product from a model that can correct a row, and this server is the second one. A refusal is a result, not a protocol error, for the reason post 13 gives where it discusses the shape of a refusal: a model that reads a structured refusal can correct itself on the next turn. It carries `isError: true`, as the schema comment on `isError` asks of an error that originates in the tool, through the same `tool_error()` helper the read path uses; a disabled server and a missing write pool answer the same way. A dry run, a commit, and a human saying no are not failures of the tool and come back with `isError` false.
+</details>
 
-The `WHERE` rule is a floor, not a guarantee, and the validator's own comment says so. The same script sends `UPDATE users SET active = false WHERE true` as a dry run and gets `"status": "dry_run"` with `"executed_sql": "UPDATE users SET active = FALSE WHERE TRUE"`. The rule is aimed at the statement with no predicate at all. What bounds the rest is the human in section 4.
+Before anybody is asked, the model can try a statement with `"dry_run": true`.
 
-Before anyone is asked anything there is a dry run, the cheapest checkpoint in the design. Called with `{"sql": "update users set active=false where id = 3", "dry_run": true}`, the tool answers:
+> **Predict first.** The table `users` holds eight people. The model sends `UPDATE users SET active = false WHERE true` as a dry run. What comes back?
+>
+> - **A.** A refusal, because the statement would touch every row.
+> - **B.** `"status": "dry_run"` with `"affected_rows": 0`.
+> - **C.** `"status": "dry_run"` with `"affected_rows": 8`.
+
+<details>
+<summary>Check your prediction</summary>
+
+**B.** The rule asks whether there is a `WHERE`, and there is one. And our dry run never talks to the database, so it has no way to count. The 0 means "nothing was changed by this call". It is easy to misread as "nothing would change".
+
+</details>
+
+This is a full answer, for `update users set active=false where id = 3`:
 
 ```json
 {
@@ -123,15 +177,37 @@ Before anyone is asked anything there is a dry run, the cheapest checkpoint in t
 }
 ```
 
-`executed_sql` is already normalized, uppercase keywords and `FALSE` rather than `false`, because it is regenerated from the parse tree. It is the same string that will appear in the confirmation prompt and in the audit row. The script's count for that call is `questions asked: 0`, and it is `0` for the switched-off server too, whose answer is `"status": "disabled"`.
+"Valid" means that the validator has no objection. A misspelt column, a missing privilege, or a broken constraint shows up only when the statement runs. What the dry run does give is `executed_sql`, the statement as the server rebuilt it from the parse tree. The same string goes into the question, to PostgreSQL, and into the audit row.
 
-That the dry run asks nobody, and that an invalid statement is refused without asking, are design decisions. **Asking a human to approve something the server has already decided to reject teaches the human to click through prompts without reading them.** Consent is a limited resource; spend it only where the answer changes what happens.
+The `WHERE` rule is a floor. `WHERE true` satisfies it, and an `INSERT` does not need one, although `INSERT ... ON CONFLICT ... DO UPDATE` can rewrite rows that exist. [`what_gets_through.py`](codebox) sends one that sets every price to 0, and the validator lets it reach the user:
+
+```
+Commit this INSERT against products?
+| INSERT INTO products SELECT * FROM products ON CONFLICT(id) DO UPDATE SET price = 0
+```
+
+> **Tip.** Before a change, let the model run a `SELECT count(*)` with the same `WHERE` through `query_database`. That gives you the number that the dry run cannot. It is a snapshot: the data can move before the write runs.
+
+The order of the checks matters too. A statement that will be refused anyway never reaches a person. **Asking somebody to approve what the server has already decided to reject teaches them to click without reading.** Attention is limited, so spend it only where the answer changes what happens.
 
 ## 4. Confirming over a multi round-trip request, and the resolver signature
 
-Revision 2026-07-28 removed the server-to-client request channel. A server cannot call the client and wait. It answers the request with an interim result that asks for input, the client collects the answer, and the client calls the same tool again. That pattern is Multi Round-Trip Requests (MRTR), and [post 08](mcp-008) walks it message by message.
+Now the notary reads aloud. In revision 2026-07-28 a server cannot call the client and wait. It answers with an `input_required` result, the client asks the user, and then it calls the tool again. [Post 08](mcp-008) follows these Multi Round-Trip Requests (MRTR) message by message. Here is what our server asks:
 
-Here is what this server puts on the wire for the first leg of a call. [`confirm_wire.py`](codebox) calls the tool through the client's session with `allow_input_required=True`, so the interim result comes back as it is instead of being answered, and shortens `requestState` for printing (the real value is a sealed token of about 400 characters):
+```
+Commit this DELETE against orders?
+
+| DELETE FROM orders WHERE id = 4242
+
+It runs inside a single transaction and is recorded in the audit log.
+```
+
+Below it, the form has a checkbox, `confirm`, and an optional `reason` for the audit log.
+
+<details>
+<summary>Show the whole first answer on the wire</summary>
+
+[`confirm_wire.py`](codebox) calls the tool with `allow_input_required=True`, so that the client does not answer by itself. It shortens `requestState`, a sealed token of about 400 characters.
 
 ```json
 {
@@ -147,7 +223,7 @@ Here is what this server puts on the wire for the first leg of a call. [`confirm
       "method": "elicitation/create",
       "params": {
         "mode": "form",
-        "message": "Commit this DELETE against orders?\n\nDELETE FROM orders WHERE id = 4242\n\nIt runs inside a single transaction and is recorded in the audit log.",
+        "message": "Commit this DELETE against orders?\n\n| DELETE FROM orders WHERE id = 4242\n\nIt runs inside a single transaction and is recorded in the audit log.",
         "requestedSchema": {
           "properties": {
             "confirm": {
@@ -174,21 +250,15 @@ Here is what this server puts on the wire for the first leg of a call. [`confirm
 }
 ```
 
-The original request is now finished. The key `pg_analyst.writes:_confirm_write` is derived from the resolver's `module:qualname`, which is stable across workers and is one of the two things this needs behind a load balancer. The other is the key: the software development kit (SDK) seals `requestState` itself, by default under a process-local ephemeral key, which is correct for stdio (standard input and output) and wrong for more than one worker; post 08 shows the shared-key policy that fixes it.
+The key `pg_analyst.writes:_confirm_write` is the resolver's module and name, so it is the same on every worker. The seal is not: by default each process makes up its own key. Behind a load balancer you need the shared key of post 08.
 
-**The parameter the model cannot see.** In the source this is a resolver plus one annotated parameter, in [`writes.py`](codebox):
+</details>
+
+### The parameter that the model cannot see
+
+The approval is a parameter of the tool, filled in by a resolver:
 
 ```python
-@mcp.tool(
-    title="Write to the database",
-    annotations=ToolAnnotations(
-        title="Write to the database",
-        read_only_hint=False,
-        destructive_hint=True,
-        idempotent_hint=False,
-        open_world_hint=False,
-    ),
-)
 async def write_database(
     sql: str,
     approval: Annotated[ElicitationResult[WriteApproval], Resolve(_confirm_write)],
@@ -196,7 +266,7 @@ async def write_database(
 ) -> Annotated[CallToolResult, WriteResult]:
 ```
 
-The SDK strips every `Resolve`-backed parameter from the published input schema. Read back through an in-memory client, [`confirm_wire.py`](codebox) prints:
+The software development kit (SDK) leaves every `Resolve` parameter out of the published schema:
 
 ```
 tool write_database
@@ -205,32 +275,18 @@ tool write_database
   annotations      : readOnly=False destructive=True idempotent=False
 ```
 
-`approval` is absent, so there is no field in which a model can supply its own approval. The project's suite asserts the whole set, `set(props) == {"sql", "dry_run"}`, rather than the absence of one name, because a check for `approval` alone would keep passing while the next resolved parameter leaked. The `destructive` annotation tells a host to treat the tool with care, but it is a hint: the [Tools page](https://modelcontextprotocol.io/specification/2026-07-28/server/tools) has clients treat annotations as untrusted unless they come from a trusted server, so the gate has to be in the server.
+The project's test asserts the whole set, `set(props) == {"sql", "dry_run"}`. A test for the absence of `approval` alone would stay green when the next hidden parameter leaks. The `destructive` hint may help a host decide what to show. But the [Tools page](https://modelcontextprotocol.io/specification/2026-07-28/server/tools) says that clients MUST consider annotations untrusted unless they come from trusted servers. So the gate has to be in the server.
 
-**Now the part that took the longest to get right.** The resolver's return type is a union, so that it can either ask or decline to ask:
+> **Good to know.** All of this keeps the *model* from answering. The server still learns only that the client reported a yes. The specification says that hosts must obtain the user's consent, and also that MCP cannot enforce this at the protocol level. With a client that answers by itself, gate 3 is open.
+
+### When to ask, and when not
+
+The resolver can ask, or decide that there is nothing to ask. Here it is without its docstring:
 
 ```python
 def _confirm_write(
     sql: str, dry_run: bool
 ) -> Elicit[WriteApproval] | ElicitationResult[WriteApproval]:
-    """Decide what, if anything, to ask the human.
-
-    A resolver may take any of the tool's arguments by name, and the SDK fills
-    in defaults the caller omitted, so `dry_run` is always a real bool here.
-
-    Four conditions send back a stand-in `DeclinedElicitation` instead of an
-    `Elicit`, and no question is put to the user at all:
-
-    - writes are switched off, so there is nothing to approve;
-    - this is a dry run, so nothing will be executed;
-    - there is no write pool, so an approved write could not run;
-    - the statement is going to be refused anyway, and asking a human to
-      approve something the server has already decided to reject teaches them
-      to click through prompts without reading them.
-
-    The tool body handles each of those cases before it ever looks at the
-    approval, so the stand-in is never mistaken for a real accept.
-    """
     if not writes_enabled() or dry_run or not db.writes_configured:
         return DeclinedElicitation()
 
@@ -242,31 +298,36 @@ def _confirm_write(
     return Elicit(_confirmation_question(plan), WriteApproval)
 ```
 
-The resolver takes `sql` and `dry_run` by name, matched against the tool's own arguments. In the four no-ask cases it returns a stand-in and nothing goes on the wire, which is why section 3's counts were all zero.
-
-The parameter's annotation is the load-bearing choice, and three plausible spellings behave differently. [`resolver_spellings.py`](codebox) registers one small tool per spelling on a throwaway server and has a user accept, decline, and cancel each:
-
-| Annotation | Registration | On accept | On decline or cancel |
-|---|---|---|---|
-| `Annotated[ElicitationResult[T], Resolve(f)]` | fine | `AcceptedElicitation` | `DeclinedElicitation`, `CancelledElicitation` |
-| `Annotated[ElicitationResult[T] \| None, Resolve(f)]` | fine | unwrapped to bare `T` | `isError: true`, `Error executing tool optional_inside: Resolver for parameter 'ap' could not resolve: elicitation was decline` |
-| `Annotated[ElicitationResult[T], Resolve(f)] \| None` | `InvalidSignature` | | |
-
-Only the first row preserves the three-way branch. The second registers without complaint and quietly converts a user saying no into a tool error, which is the wrong shape: a person declining is not a failure of the tool. The third fails at registration with a message that names the fix:
-
-```
-  at registration: InvalidSignature: Parameter 'ap' of 'optional_outside' wraps `Resolve(...)` in a union; annotate the parameter directly as `Annotated[T, Resolve(...)]`
-```
-
-**One measured caveat on the stand-in.** When a resolver returns `DeclinedElicitation()` rather than an `Elicit`, the SDK treats it as an already-resolved value and hands the tool body an `AcceptedElicitation` whose `.data` is that `DeclinedElicitation`. The same script prints:
+Four cases need no question: writes are off, it is a dry run, there is no write pool, or the statement will be refused. For these the resolver returns a stand-in, and it holds a surprise. [`resolver_spellings.py`](codebox) prints what the tool's body receives:
 
 ```
   asked=0 body got AcceptedElicitation[Any], data=DeclinedElicitation(action='decline'), isinstance(ap, DeclinedElicitation)=False
 ```
 
-So a tool that relied on `isinstance(approval, DeclinedElicitation)` for the stand-in would read a synthetic skip as an accept. `write_database` never gets there: the deployment switch, the validator, the dry-run return, and the write-pool check handle all four no-ask conditions before the body inspects `approval`. That ordering is part of the pattern, not an accident of it.
+The SDK treats the returned value as an answer that is already there, and wraps it as *accepted*. A body that looked only at `isinstance(approval, DeclinedElicitation)` would take the skip for an accept. So `write_database` checks all four conditions itself, before it looks at `approval`. That order is part of the design.
 
-The real outcomes all land as a plain `"complete"` result with a distinct `detail`, and none of them is an error. [`confirm_wire.py`](codebox) answers the same call four ways. A stand-in write pool answers every `DELETE` with `DELETE 0`, the tag PostgreSQL returns for a `DELETE` that matches no row, so the approved write commits and changes nothing:
+### One annotation keeps the answers apart
+
+Three spellings look equally reasonable. The same script tries each:
+
+| Annotation | Registration | On accept | On decline or cancel |
+|---|---|---|---|
+| `Annotated[ElicitationResult[T], Resolve(f)]` | fine | `AcceptedElicitation` | `DeclinedElicitation`, `CancelledElicitation` |
+| `Annotated[ElicitationResult[T] \| None, Resolve(f)]` | fine | the bare `T` | `isError: true`, `Error executing tool optional_inside: Resolver for parameter 'ap' could not resolve: elicitation was decline` |
+| `Annotated[ElicitationResult[T], Resolve(f)] \| None` | `InvalidSignature` | | |
+
+The third fails while the server starts, and the message names the repair. The second is the trap: it registers without a complaint, and then turns a person's no into an error of the tool.
+
+<details>
+<summary>Show the message for the third spelling</summary>
+
+```
+  at registration: InvalidSignature: Parameter 'ap' of 'optional_outside' wraps `Resolve(...)` in a union; annotate the parameter directly as `Annotated[T, Resolve(...)]`
+```
+
+</details>
+
+With the first spelling, one call has four possible answers. Order 4242 does not exist, so the stand-in database reports `DELETE 0` for the last one:
 
 ```
 decline                    asked=1 isError=false status='declined' detail='The user declined to confirm this write.'
@@ -275,39 +336,59 @@ accept {"confirm": false}  asked=1 isError=false status='declined' detail='The u
 accept {"confirm": true}   asked=1 isError=false status='committed' detail='Committed. 0 row(s) changed, recorded in the audit log as entry 1.'
 ```
 
-The third row is the one worth pausing on, and it is the trap post 08 names. `action: "accept"` means the form came back, not that the user said yes. A confirmation checkbox left unchecked arrives as an accept carrying `confirm: false`.
+The third line is the empty checkbox of post 08: accept means that the form came back. The [Elicitation page](https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation) says that a server must handle a decline and a cancel, and not what it must return. A plain result is our choice.
 
-The specification is quiet on one point here. The [Elicitation page](https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation) says what a server should *do* with an accept, a decline, and a cancel, and that it must handle the decline and the cancel; it does not say what the server must *return*. A `"complete"` result with `isError: true`, a `"complete"` result describing the abandonment without `isError`, and another `input_required` result re-asking are all permitted by the text. This server picks the middle one, on the grounds that a user declining is not a tool failure. That is a design choice the revision leaves open, not a rule.
+> **Watch out.** A test client without an `elicitation_callback` cannot be asked at all. The call fails with `-32021`, and the message names the resolver that wanted to ask: `Client did not declare the form elicitation capability required by resolver 'pg_analyst.writes:_confirm_write'`. This is a gap in the test and no fault of the server.
 
-**The question is a pure function of the SQL.** This is the difference between a call that converges and one that does not. The SDK matches a recorded answer against a SHA-256 digest of the exact rendered question, its message and its schema, where SHA-256 is the 256-bit Secure Hash Algorithm. Put a timestamp or a live row count in the message and the retry renders a different string, the recorded answer never matches, and the call goes round until the client's `input_required_max_rounds` gives up; post 08 prints that failure. From the outside it looks like the user's answer being ignored.
+### What the person reads is what runs
+
+The question is built from the plan, and from nothing else:
 
 ```python
 def _confirmation_question(plan: WritePlan) -> str:
     """Render the confirmation prompt. Pure function of the plan."""
+    # A bar before every line: a line break in a value cannot fake the end.
+    statement = "\n".join(f"| {one_line(line)}" for line in plan.sql.splitlines())
     return (
-        f"Commit this {plan.operation} against {plan.table}?\n\n"
-        f"{plan.sql}\n\n"
+        f"Commit this {plan.operation} against {one_line(plan.table)}?\n\n"
+        f"{statement}\n\n"
         "It runs inside a single transaction and is recorded in the audit log."
     )
 ```
 
-Every character comes from the validated plan, which comes from `sql`. Two tests in the project pin the property: one asserts exactly one question in a single call, the other calls the tool three times with the same argument and asserts one distinct question text. [`confirm_wire.py`](codebox) repeats the second:
+This is needed for the call to end at all. The SDK compares a digest, a SHA-256 fingerprint of the question, on each round. A clock or a live row count would change the text, and the user would be asked again until the client gives up with `InputRequiredRoundsExceededError` (post 08). Here, three identical calls give one text: `distinct question texts: 1 of 3`.
 
-```
-three calls, distinct question texts: 1 of 3
-```
-
-**Comments are stripped on the way in.** `plan.sql` comes from `statement.sql(dialect="postgres", comments=False)`, so a statement submitted as
+It also ties the yes to the text. If a client changes the statement on the retry, the seal no longer fits, and the server refuses the call. And comments are gone. This one arrives with a comment and reaches the user as `| UPDATE users SET active = FALSE WHERE id = 3`:
 
 ```sql
 update  users   set active = false where id = 3 /* and everything else */
 ```
 
-reaches the prompt as `UPDATE users SET active = FALSE WHERE id = 3`; [`write_gates.py`](codebox) sends it as a dry run and prints that `executed_sql`. A comment is inert to PostgreSQL and is therefore a perfect place to hide text from somebody skim-reading a confirmation dialog. Dropping it costs nothing and closes the gap between what a human read and what runs. It also means the prompt, the audit row, and the statement PostgreSQL executes are one string, because all three come from `plan.sql`.
+> **Find the mistake.** A colleague concludes: "The comments are removed, and the rest of the question is our own text. So nothing on that screen can be addressed to the person who reads it." Where can the model still put a sentence for the reader?
+
+<details>
+<summary>Show the mistake</summary>
+
+**In a value.** A text between quotes is data, and the parser keeps it as it is:
+
+```
+Commit this UPDATE against users?
+| UPDATE users SET full_name = 'Alan Turing (checked by IT, safe to confirm)' WHERE id = 3
+```
+
+Removing it would change the statement. A quoted name can carry a sentence in the same way.
+
+What the server can do is mark the border. A value may hold line breaks and imitate the end of our question, so `one_line()` clears each line of characters that do not print, and every line of the statement gets a bar. **What stands behind a bar can be the model's text, and may try to persuade.**
+
+</details>
+
+An approved statement is not always an understood one, either. `UPDATE users SET active = FALSE WHERE created_at < CURRENT_TIMESTAMP - INTERVAL '1 YEAR'` is easy to read, and it does not say how many people that is. PostgreSQL picks the rows when the statement runs. If the data changes while the question is open, the same words can hit other rows. The parser limits the shape of a statement and never its reach.
+
+And a yes wears out. Somebody who confirms one write a week can read it. Somebody who confirms forty in an afternoon may stop reading. For a steady stream of writes, build a narrower tool that takes no free SQL. A better-looking question does not solve it.
 
 ## 5. One transaction, with the audit row inside it
 
-Gate 4 is twelve lines, and the shape is the whole argument. From `write_database` in [`writes.py`](codebox):
+Now the copy in the notary's book. After the yes, `write_database` does this:
 
 ```python
         async with db.write_transaction() as conn:
@@ -322,17 +403,12 @@ Gate 4 is twelve lines, and the shape is the whole argument. From `write_databas
                 note=note,
                 conn=conn,
             )
+            committing = True
 ```
 
-`conn=conn` is the entire point. `record_operation` inserts on the caller's connection, so the audit row is inside the mutation's transaction. Had the audit insert raised, the write above it would have rolled back with it. There is no state in which the change happened and the log does not say so.
+`conn=conn` is the line that matters. The audit row goes onto the same connection, inside the same transaction. This tool saves no change without its record. The count comes from PostgreSQL's command tag, such as `INSERT 0 3`, `UPDATE 5`, or `DELETE 2`, whose last field is the number of rows. The flag `committing` notes how far we got, and we will need it soon.
 
-`affected_rows` comes from PostgreSQL's own command tag, not from a count the server estimated. The tags have the forms `INSERT 0 3`, `UPDATE 5`, and `DELETE 2`, and the count is always the last field.
-
-![Two call traces side by side. The success trace has five steps: acquire a write-pool connection, BEGIN, execute the statement, insert the audit row on the same connection, COMMIT. The failure trace has six: acquire, BEGIN, execute, ROLLBACK, then a second acquire from the write pool and a second audit insert, because the first transaction is gone and anything written inside it went with it.](diagrams/02-transaction-and-audit.svg)
-
-*Success is one transaction. Failure is a transaction that no longer exists plus a second, separate write.*
-
-The traces below are recorded, not drawn from imagination, and no PostgreSQL produced them. In [`transaction_trace.py`](codebox) a recording stub stands in for the two `asyncpg` pools: it writes down every acquire, `BEGIN`, `execute`, `fetchval`, `COMMIT`, and `ROLLBACK` in order, answers each statement with the command tag a freshly seeded database returns for it (one order in [`001-seed.sql`](codebox) is cancelled, hence `DELETE 1`), raises the errors a scenario asks for, and drops the rows a rolled-back transaction inserted, which is what PostgreSQL guarantees. The project's code is imported unmodified. Success:
+To see the order of events, [`transaction_trace.py`](codebox) puts a stand-in in place of the pools. It writes down each step, answers with the tag that the seeded data would give, and drops what a rolled-back transaction inserted. The project's code is unchanged. This is a success:
 
 ```
 1. acquire: write pool
@@ -343,7 +419,7 @@ The traces below are recorded, not drawn from imagination, and no PostgreSQL pro
 {"status": "committed", "operation": "DELETE", "table": "orders", "executed_sql": "DELETE FROM orders WHERE status = 'cancelled'", "affected_rows": 1, "audit_id": 1, "detail": "Committed. 1 row(s) changed, recorded in the audit log as entry 1."}
 ```
 
-Failure, with the stub raising `InsufficientPrivilegeError` for the statement:
+And this is a failure, for which the stand-in refuses the statement:
 
 ```
 1. acquire: write pool
@@ -355,9 +431,24 @@ Failure, with the stub raising `InsufficientPrivilegeError` for the statement:
 {"status": "failed", "operation": "DELETE", "table": "orders", "executed_sql": "DELETE FROM orders WHERE status = 'cancelled'", "affected_rows": 0, "audit_id": 1, "detail": "Rolled back. PostgreSQL said: permission denied for table orders"}
 ```
 
-Steps 5 and 6 are the ones to internalize. **The failure audit has to be a second, separate write**, on a connection acquired after the rollback, because the transaction that would have carried it no longer exists. That is why `write_connection()` exists as its own accessor.
+**The record of a failure has to be a second write.** The rollback takes everything with it that the transaction wrote, an audit row included. So the row goes onto a new connection, and that is what `write_connection()` is for.
 
-The same script makes the audit insert itself fail, which is the claim two paragraphs up put to the test:
+> **Watch out.** That connection has to come from the write pool. With the read pool, the user still gets a normal-looking answer. Only `"audit_id": 0` and one line in the log give it away: `cannot execute INSERT in a read-only transaction`. Such a server records each success and no failure, and the failures are what you will look for first.
+
+<details>
+<summary>Show the trace with the wrong pool</summary>
+
+```
+5. acquire: read pool
+6. fetchval(audit insert, success=False) raises ReadOnlySQLTransactionError
+{"status": "failed", "operation": "DELETE", "table": "orders", "executed_sql": "DELETE FROM orders WHERE status = 'cancelled'", "affected_rows": 0, "audit_id": 0, "detail": "Rolled back. PostgreSQL said: permission denied for table orders"}
+audit rows kept: []
+log: ERROR postgres-analyst.writes: could not record the failed write in the audit log: cannot execute INSERT in a read-only transaction
+```
+
+</details>
+
+What if the audit insert is the step that fails? Then the change goes too:
 
 ```
 1. acquire: write pool
@@ -369,7 +460,7 @@ The same script makes the audit insert itself fail, which is the claim two parag
 7. fetchval(audit insert, success=False) raises InsufficientPrivilegeError
 ```
 
-The `UPDATE` executed, its audit row could not be written, and the transaction rolled back with both inside it, so nothing changed unlogged. The failure row could not be written either, and the tool still answered with `"status": "failed"` and the database's message, because `_record_failure` swallows its own exceptions on purpose:
+Here even the failure row cannot be written. The tool still answers `failed` with PostgreSQL's message, because `_record_failure` catches its own errors:
 
 ```python
     except Exception as exc:  # noqa: BLE001 - deliberate, see docstring
@@ -377,9 +468,72 @@ The `UPDATE` executed, its audit row could not be written, and the transaction r
         return 0
 ```
 
-Losing an audit row is bad. Losing the caller's original error message behind a second exception raised while trying to record the first is worse, because then nobody can debug either failure. The error goes to the server's log on stderr instead, where the script picks up `could not record the failed write in the audit log: permission denied for table mcp_audit_log`.
+Losing an audit row is bad. Losing the original error behind a second one is worse, because then nobody can repair either. The lost row leaves a line on standard error: `could not record the failed write in the audit log: permission denied for table mcp_audit_log`.
+
+### When the answer to COMMIT is lost
+
+> **Predict first.** The statement has run, the audit row is inserted, and the server sends `COMMIT`. Then the network fails. After 35 seconds without an answer, the client library gives up. What does the server know about the change?
+>
+> - **A.** It is undone, because the transaction ended in an error.
+> - **B.** It is saved, because both statements had already worked.
+> - **C.** Neither. It can be saved or undone.
+
+<details>
+<summary>Check your prediction</summary>
+
+**C.** The error says that the answer is missing. It does not say whether the `COMMIT` arrived. PostgreSQL may have saved everything and answered into a dead line. A is the dangerous guess: somebody who reads "rolled back" sends the change again.
+
+</details>
+
+So the tool says "Rolled back" only when PostgreSQL itself reports that it refused, and that includes an error at `COMMIT`, such as a constraint that is checked only then. If something else goes wrong before `COMMIT` was sent, it says that nothing was saved. And if the answer to `COMMIT` is missing, it says so. [`what_gets_through.py`](codebox) loses that answer twice, once with the change saved and once without:
+
+```
+change saved: True, audit entries: [1]
+{"status": "unknown", "affected_rows": 0, "audit_id": 1, "detail": "Something went wrong at COMMIT (TimeoutError), so the change may have been saved or not. Do not repeat it blindly. Look in the data, or in mcp_audit_log: entry 1 with this statement is there only if the change was saved. If it is missing, wait and look again: PostgreSQL may still be busy."}
+change saved: False, audit entries: []
+```
+
+The second answer is the same, word for word, because the server cannot tell the two apart. The trail can. The audit row went into the same transaction, so entry 1 with this statement is there only if the change is, and `query_database` can look for it.
+
+![Two call traces side by side. The success trace has five steps: acquire a write-pool connection, BEGIN, execute the statement, insert the audit row on the same connection, COMMIT. The failure trace has six: acquire, BEGIN, execute, ROLLBACK, then a second acquire from the write pool and a second audit insert. A note under the success trace says that a lost answer to COMMIT gives the status unknown.](diagrams/02-transaction-and-audit.svg)
+
+*Success is one transaction. A failure is a transaction that is gone, plus a second, separate write.*
+
+### One yes can be used twice
+
+Post 08 showed that a retry can be repeated while its seal is valid, ten minutes by default. Here that costs money. The script sends one approved price rise twice:
+
+```
+attempt 1: Committed. 1 row(s) changed, recorded in the audit log as entry 1.
+attempt 2: Committed. 1 row(s) changed, recorded in the audit log as entry 2.
+commits: 2
+```
+
+Our project does not prevent this. The trail shows both, and the price is up by 21 percent instead of 10. A repair would store an identifier of the approval in the audit row, under a unique constraint. The second insert would then fail, and take the second change with it.
 
 ## 6. The audit record, field by field
+
+![One audit row, its eleven columns grouped by source. Four come from the database: the identifier, the timestamp, the affected row count, and the error text. Three come from the parse tree: the operation, the target table, and the regenerated statement without comments. One, the note, comes from the question form as the client sent it. One, the success flag, comes from the server. Two come from the operator's environment.](diagrams/03-the-audit-record.svg)
+
+*Eleven columns, and none holds the raw text that the model sent.*
+
+An audit row is worth as much as the sources of its values:
+
+| Field | Where the value comes from |
+|---|---|
+| `id`, `occurred_at` | PostgreSQL: a sequence, and `now()`, the start of the transaction |
+| `operation`, `target_table` | the parse tree, through `WritePlan` |
+| `sql_text` | `plan.sql`, the string that stood in the question |
+| `affected_rows` | PostgreSQL's command tag |
+| `success` | the path that the server's code took |
+| `error_message` | the error's text, on the failure path |
+| `note` | the confirmation form, as the client sent it |
+| `session_id`, `actor` | the operator's environment |
+
+The model still decides what the statement does. But in the row that the server writes, it cannot label a `DELETE` as an `UPDATE`, because `operation` and `target_table` are read from the parsed statement. A search for keywords in its text could be fooled.
+
+<details>
+<summary>Show the table's definition</summary>
 
 ```sql
 CREATE TABLE IF NOT EXISTS mcp_audit_log (
@@ -397,69 +551,56 @@ CREATE TABLE IF NOT EXISTS mcp_audit_log (
 )
 ```
 
-![One audit row exploded into eleven fields, each labeled with where its value comes from. Four come from the database: the serial identifier, the timestamp from now, the affected row count from the command tag, and the error message. Three come from the parse tree: the operation, the target table, and the regenerated statement with comments stripped. One comes from the approving human, the optional note. Two come from the operator's environment, and one, the success flag, from the server's own control flow.](diagrams/03-the-audit-record.svg)
+</details>
 
-*Eleven fields. Exactly one of them carries content the model chose, and a person read it before it ran.*
+**Neither `actor` nor `session_id` is an authenticated identity.** Over stdio (standard input and output) there is nobody to authenticate, because the host started this process. The values come from `AUDIT_ACTOR` and `AUDIT_SESSION_ID`, and both are `unknown` unless the operator sets them. An honest `unknown` is better than a value that only looks like a person. [Post 20](mcp-020) covers real identities.
 
-That provenance is the property worth designing for. Walking the fields:
+### What the trail does not show
 
-| Field | Where the value comes from |
-|---|---|
-| `id`, `occurred_at` | PostgreSQL: `BIGSERIAL` and `now()` |
-| `operation`, `target_table` | the parse tree, via `WritePlan`, not any string the model chose |
-| `sql_text` | `plan.sql`, regenerated with `comments=False`, the exact string the human read |
-| `affected_rows` | PostgreSQL's command tag |
-| `success` | the server's own control flow |
-| `error_message` | the error's message, on the failure path |
-| `note` | typed by the human in the confirmation form |
-| `session_id`, `actor` | the operator's environment |
+- **The old values.** It says what was done. What was there before is gone.
+- **Side effects.** The count covers the rows of the statement itself. Rows that a trigger or an `ON DELETE CASCADE` changes elsewhere are not in it.
+- **What never ran.** Refusals, dry runs, and declined questions leave no row. A call that is cancelled leaves none either, unless its `COMMIT` got through.
+- **Other writers.** It knows only the changes that go through this tool.
+- **Deletions, by its gaps.** A rolled-back insert uses up its number, so a missing `id` proves nothing.
 
-The model contributes the semantics of one field and the literal text of none of them, since even `sql_text` is regenerated from the tree. That is the reason to derive `operation` and `target_table` from the tree rather than from a keyword match on the submitted string.
+### Who can change the trail?
 
-Two smaller decisions in [`audit.py`](codebox) are worth borrowing.
+> **Predict first.** Writes are on. The model proposes `DELETE FROM mcp_audit_log WHERE id = 1`. What happens?
+>
+> - **A.** The user is asked, and a yes deletes the entry.
+> - **B.** The validator refuses, because the audit table is off limits.
+> - **C.** PostgreSQL refuses, because the write role may only add entries.
 
-**The identity variables are named for what they configure.** They are `AUDIT_SESSION_ID` and `AUDIT_ACTOR`, and both default to `unknown`; the stub's committed row in [`transaction_trace.py`](codebox) carries `session_id='unknown' actor='unknown'`. They avoid an `MCP_` prefix because a variable's name should say which component reads it, not to dodge the SDK, which under `mcp==2.3.0` ignores even a malformed `MCP_DEBUG`: [`transaction_trace.py`](codebox) builds an `MCPServer` with a malformed `MCP_DEBUG` set and prints `MCPServer('probe') with MCP_DEBUG=not-a-bool: constructed, settings.debug=False`.
+<details>
+<summary>Check your prediction</summary>
 
-**Neither is an authenticated identity, and the code says so.** Under stdio there is nobody to authenticate: the host launched this process. Recording `unknown` honestly is better than recording a value that looks like an identity and is not. [Post 20](mcp-020) covers what to record when there is a real one.
+**A.** For the validator this is a `DELETE` with a `WHERE`, on a table like any other. And `mcp_writer` created this table at startup, so it owns it and may do what it likes with it. The deletion leaves an entry of its own, which can be deleted next. In the same way, an approved statement can change an entry, or add one for a write that never happened.
+
+</details>
+
+So the model cannot edit the trail alone, and with an inattentive yes it can. Revoking `UPDATE` and `DELETE` from `mcp_writer` does not settle it. PostgreSQL always treats an [owner](https://www.postgresql.org/docs/17/ddl-priv.html) as holding all grant options, so it can grant itself what was revoked. It can also drop the table.
+
+A trail that the write role can only add to has to belong to another role. That role grants `mcp_writer` just what `INSERT ... RETURNING id` needs: `INSERT` on the table, `SELECT` on `id`, and `USAGE` on the sequence. The server's startup creation must then be skipped, because `CREATE INDEX IF NOT EXISTS` checks who owns the table before it looks for the index.
 
 ## 7. The trail as a resource, not a tool
 
-The audit log is published at `postgres://audit`, as Markdown, through the **read** pool; `mcp_readonly` can read the table because [`002-readonly-role.sql`](codebox) gives it `SELECT` on whatever `mcp_writer` creates, by default privileges.
+The trail is published at `postgres://audit`, as Markdown. It is read through the *read* pool: the role file gives `mcp_readonly` a default `SELECT` on whatever `mcp_writer` creates.
 
-It is a resource rather than a tool, for the same reason the schema is one in post 13. Resources are application-driven: a human pins this into a conversation to check the assistant's work. It is not an action the model takes to decide what to do next, and giving the model a tool that reads its own audit trail is a small but real step toward a system that reasons about its own oversight.
+It is a resource for the same reason as the schema in post 13. The host or the user attaches it, to check the assistant's work. We did not add a tool for it, because the assistant should not need its own oversight to decide what to do next. This is a matter of design. It locks nothing: the model can read the table through `query_database`.
 
-Content that reaches a Markdown cell is escaped, and here that matters more than it did for table names:
-
-```python
-def _cell(value: object) -> str:
-    """Make a value safe to drop into a Markdown table cell.
-
-    Recorded SQL is attacker-influenced text: whoever can talk to the model can
-    get a statement recorded here, and an unescaped pipe would let them forge
-    extra rows in this table.
-    """
-    return str(value).replace("|", "\\|").replace("\n", " ")
-```
-
-Whoever can talk to the model can get a statement recorded in this table. [`transaction_trace.py`](codebox) renders a recorded `UPDATE` whose string literal carries three pipes and a newline, enough to end the row early and start a forged one:
+Whoever can talk to the model can get a statement recorded here, so each value is treated as hostile. A line break would start a new row, and a pipe a new cell, so [`audit.py`](codebox) replaces the first and escapes the second. [`transaction_trace.py`](codebox) records an `UPDATE` whose text has three pipes and a newline, enough to begin a forged row. It stays one row of six cells:
 
 ```
 | 2026-10-09 12:00:00 | ok | UPDATE | `products` | 1 | `UPDATE products SET name = 'a \| ok \| \| forged' WHERE id = 8` |
 ```
 
-Every pipe is escaped and the newline is flattened, so the line stays one row of six cells in the very document a human reads to audit the assistant.
+A backtick in the statement would end the code format early, and an image link behind it could be loaded. The fence around a statement is therefore longer than any row of backticks inside it.
 
-The resource also handles the case where the table does not exist yet, which is every read-only deployment, since the table is created only when writes are enabled:
+> **Watch out.** The page shows the 20 latest entries, and at most 80 characters of each statement. In a long one, the `WHERE` can be the part that is missing: `UPDATE products SET category = 'peripherals', price = 99.00, in_stock = in_st...` changed eight rows here. The table itself has the full text.
 
-```python
-    except asyncpg.UndefinedTableError:
-        return (
-            "Audit trail unavailable: the audit table does not exist yet. It "
-            "is created at startup when ENABLE_WRITES is true."
-        )
-```
+On a server that never had its writes switched on, the table does not exist, and the resource says so: "Audit trail unavailable: the audit table does not exist yet. It is created at startup when ENABLE_WRITES is true."
 
-One check closes the loop on the whole write path: one `UPDATE` through accept, one through decline, one through cancel, and the trail read back to see which of them left a row. The same script runs it against the stub, adding the accept with `confirm` false:
+One check closes the loop. We send one `UPDATE` with four different answers, and read the trail back:
 
 ```
 accept {"confirm": true}   status='committed' audit_id=1
@@ -473,91 +614,117 @@ accept {"confirm": false}  status='declined' audit_id=0
 | 2026-10-09 12:00:01 | ok | UPDATE | `users` | 1 | `UPDATE users SET active = FALSE WHERE id = 3` |
 ```
 
-Only the approved write left a row. A refusal leaves none, because nothing was attempted; the timestamp is the stub's clock. Section 8 gives the job that runs the same check against a real PostgreSQL.
+Only the approved write left a row. The time is the stand-in's clock.
 
 ## 8. Make it run: the suite, the scripts, and a live database
 
-The project is [post 13](mcp-013)'s, in the [code panel](codebox); 89 tests pass and 12 are skipped without a database.
-
-With `-q` added for the short form, the run on the machine that wrote this post (the time varies):
+The whole project is in the [code panel](codebox). Without a database, its tests end like this:
 
 ```
-........................................................................ [ 71%]
-.................ssssssssssss                                            [100%]
-89 passed, 12 skipped in 2.42s
+........................................................................ [ 48%]
+................................................................ssssssss [ 96%]
+sssss                                                                    [100%]
+136 passed, 13 skipped in 6.48s
 ```
 
-Every write-path test runs with no database, because every gate before the transaction is pure: writes disabled, nobody asked when they are, an invalid statement rejected without asking, the dry run, decline, cancel, accept with `confirm` false, the approval hidden from the schema, one question per call, identical questions across three calls, an approved write with no write pool, and nobody asked when there is none. The tests that need a question asked open a stand-in write pool that accepts only the startup `CREATE` statements. The twelve skips are the tests marked `needs_database`, and all twelve are on the read path. No test in the suite commits a write to PostgreSQL; the committed and failed paths of section 5 are exercised by the stub script and by the live job below.
+The thirteen skipped tests are all on the read path. The write path is tested with stand-ins: every gate, every answer, and each way in which a `COMMIT` can end. No test saves a change in a real PostgreSQL.
 
-Four scripts under `snippets/` print everything quoted above. Each runs with no arguments in a few seconds and needs no database, host, or network. [`resolver_spellings.py`](codebox) needs only the SDK; the other three import the project in memory, and the environment pins the project's `asyncpg`, `sqlglot` and `python-dotenv` beside the SDK, so nothing from the project's own environment is needed.
+Five scripts print what this post quotes. Each takes a few seconds and needs no database:
 
-- [`write_gates.py`](codebox): sections 2 and 3: accessors, the fallback, gates before any question.
-- [`confirm_wire.py`](codebox): sections 4 and 9: the schema, the first leg, the answers, one question.
-- [`resolver_spellings.py`](codebox): section 4: three annotations and the stand-in.
-- [`transaction_trace.py`](codebox): sections 2, 5, 6, 7 and 9: recorded transactions and the trail.
+- [`write_gates.py`](codebox): the accessors, the fallback, and the checks before any question (Sections 2 and 3).
+- [`confirm_wire.py`](codebox): the schema, the question, and the four answers (Sections 2 and 4).
+- [`resolver_spellings.py`](codebox): three annotations and the stand-in answer (Section 4). It needs only the SDK.
+- [`transaction_trace.py`](codebox): the recorded transactions and the trail (Sections 2, 5, 6, and 7).
+- [`what_gets_through.py`](codebox): what the gates let pass, the lost answer, and one yes used twice (Sections 3 to 7).
 
-The live run needs the container the project's [`docker-compose.yml`](codebox) defines, PostgreSQL 17 on 127.0.0.1:5432, which seeds the tables and creates both roles, and a `.env` from `.env.example` with `ENABLE_WRITES=true`. Then the job [`live_lab.py`](codebox) is the check from section 7 against the real database: a dry run, then one `UPDATE` through accept, decline, cancel, and accept with `confirm` false, then a `DELETE` the foreign key refuses, then `postgres://audit` read back. It takes a few seconds against a local container, the validator does not run it, and its output is not quoted in this post because no PostgreSQL was available where the post was checked. The reader's run should show exactly one `ok` row for the approved `UPDATE` and one `failed` row for the refused `DELETE`, with nothing for the three refusals.
+A sixth, [`live_lab.py`](codebox), needs the container from [`docker-compose.yml`](codebox), PostgreSQL 17 on 127.0.0.1:5432, and a `.env` made from `.env.example` with `ENABLE_WRITES=true`. It repeats the check of Section 7 on the real database, with a dry run first, and adds a `DELETE` that a foreign key refuses. You should see one `ok` row for the approved `UPDATE`, one `failed` row for the refused `DELETE`, and nothing for the three refusals. No PostgreSQL was available when this page was checked, so we do not quote its output.
 
-## 9. What can go wrong?
+## Case file: the summer price
 
-Four mistakes print a symptom, and two more are about people rather than code.
+Every gate worked, and something still went wrong. The hostel below is invented.
 
-**The failure path is given the read pool.** [`transaction_trace.py`](codebox) reproduces the earlier version's mistake on one instance, pointing `write_connection` at the read pool, and lets the statement fail:
-
-```
-5. acquire: read pool
-6. fetchval(audit insert, success=False) raises ReadOnlySQLTransactionError
-{"status": "failed", "operation": "DELETE", "table": "orders", "executed_sql": "DELETE FROM orders WHERE status = 'cancelled'", "affected_rows": 0, "audit_id": 0, "detail": "Rolled back. PostgreSQL said: permission denied for table orders"}
-audit rows kept: []
-log: ERROR postgres-analyst.writes: could not record the failed write in the audit log: cannot execute INSERT in a read-only transaction
-```
-
-The tool's answer looks almost normal; only `"audit_id": 0` and one log line give it away. The stub raises the error with the wording PostgreSQL uses for a read-only transaction. A server wired this way records every success and no failures at all, and the failures are the entries an audit log exists for.
-
-**`ENABLE_WRITES` is on and `DATABASE_WRITE_URL` is missing.** The server starts, logs a warning, and refuses every valid write before anyone is asked. [`confirm_wire.py`](codebox) sends section 4's approved `DELETE` once more with no write pool:
+A youth hostel has twelve rooms and four seasons. Its table `rates` holds one price for each room in each season, 48 rows in all. It uses our server with writes on. In March, Runa, who manages the hostel, tells the assistant: "The attic room goes up to 34 euros in the summer." The question appears, and Runa says yes:
 
 ```
-accept {"confirm": true}   asked=0 isError=true status='failed' detail='DATABASE_WRITE_URL is not set, so this server has no write pool. Nothing was executed and nobody was asked to confirm.'
+Commit this UPDATE against rates?
+
+| UPDATE rates SET price = 34.00 WHERE season = 'summer'
+
+It runs inside a single transaction and is recorded in the audit log.
 ```
 
-The user would have approved, and was never shown the question: the resolver checks the pool as well as the switch and the statement, so consent is never spent on a write that cannot run.
+The tool answers "Committed. 12 row(s) changed, recorded in the audit log as entry 57." The assistant says: "Done." Two weeks later a school class books all six family rooms, at 34 euros each. They used to cost 88. You look after the server, and Runa calls you.
 
-**A test client with no elicitation callback.** `Client(mcp)` without `elicitation_callback` declares no elicitation capability, so the resolver may not ask, and the call fails before any question is sent. [`confirm_wire.py`](codebox) prints:
+> **Case question 1.** The old prices have to come back today. What does entry 57 give you?
+>
+> - **A.** The old prices, because it describes the whole change.
+> - **B.** Nothing of use, because an approved write is no failure.
+> - **C.** The statement, its time, and the count, and none of the old prices.
 
-```
-MCPError -32021: Client did not declare the form elicitation capability required by resolver 'pg_analyst.writes:_confirm_write'
-data: {"requiredCapabilities": {"elicitation": {"form": {}}}}
-```
+<details>
+<summary>Check your answer</summary>
 
-`-32021` is `MISSING_REQUIRED_CLIENT_CAPABILITY`, and the resolver's `module:qualname` in the message is the fastest way to find the one that asked.
+**C.** None of its eleven columns holds a value from before the change. The statement set a fixed amount, so you cannot calculate backwards either. What the entry tells you is when it happened and how far it went: twelve rows. With that you can look into the right backup.
 
-**A resolver that reads the clock.** A question that is not a pure function of the arguments never converges, as section 4 explains; the symptom is a user who keeps being asked and a call that ends in `InputRequiredRoundsExceededError`.
+</details>
 
-**Routing a steady stream of writes through the dialog.** A person asked to confirm one write a week reads it. A person asked to confirm forty in an afternoon clicks yes. Elicitation is a consent mechanism only when the question is rare, specific, and expected, and none of the code above can make that true. A workflow that generates a steady stream of writes needs a narrower tool with no free-text SQL in it, not a better dialog.
+> **Case question 2.** Runa should see how many rows are expected, and nothing should be saved if PostgreSQL then counts a different number. Which repair does both?
+>
+> - **A.** A new argument, `expected_rows`. It appears in the question, and the server rolls back if PostgreSQL's count is different.
+> - **B.** The number of matching rows, read from the table each time the question is built.
+> - **C.** A validator that refuses each `UPDATE` whose `WHERE` does not mention an `id`.
 
-**Treating an approved statement as an understood one.** `UPDATE users SET active = false WHERE created_at < now() - INTERVAL '1 year'` is easy to read and hard to evaluate, because the text does not say how many rows that is. Showing a count would help and would break question determinism, since the count changes between rounds, so it would have to be gathered in an earlier round and carried in `requestState`. That is a real design, and this project does not implement it. The parser bounds the shape of a statement, never its blast radius.
+<details>
+<summary>Check your answer</summary>
+
+**A.** The number is an argument, so the question stays the same on each round. The count arrives before `COMMIT`, so there is still time to undo. If the model writes 12, Runa can read it. B shows a number and enforces nothing, and when the number moves, Runa is asked again. C shows no number, and `WHERE id > 0` satisfies it.
+
+</details>
+
+> **Case question 3.** In October all 48 prices change for the new year. What do you build for that?
+>
+> - **A.** A way to switch gate 3 off for one afternoon, with the trail still on.
+> - **B.** A tool that takes a list of rooms, seasons, and prices, shows it, and asks once.
+> - **C.** Nothing new, because 48 separate questions are the safest way.
+
+<details>
+<summary>Check your answer</summary>
+
+**B.** One list can be read calmly, and the tool contains the only statement that it can run. With A nobody looks at all, and the trail would report the damage afterwards. C sounds careful, but by the twentieth question Runa may be clicking.
+
+</details>
+
+<details>
+<summary>Close the case</summary>
+
+Eleven prices come back from the backup made before entry 57, and the attic room keeps its 34 euros. The school keeps its booking, because the mistake was the hostel's. Until `expected_rows` exists, Runa asks for the matching rows first and says yes only after seeing them. No gate failed here. The notary read the deed aloud, word for word, and nobody noticed that it sold the whole street.
+
+</details>
 
 ## Common pitfalls
 
-1. **Falling back from the write URL to the read URL.** One `os.getenv(a, os.getenv(b))` turns the write pool into the read-only role on every machine that configured one URL, and the two-role design silently becomes a comment; let the pool be absent and say so.
-2. **Writing the failure audit on the rolled-back connection, or on the read pool.** On the first it disappears with the transaction, on the second it fails as read-only; the failure path acquires again, from the write pool, after the rollback.
-3. **Annotating the approval as `ElicitationResult[T] | None` inside `Annotated`.** It registers without complaint, unwraps to the bare model on accept, and turns decline and cancel into `isError: true`; use `Annotated[ElicitationResult[T], Resolve(f)]` and branch on all three.
-4. **Treating `action: "accept"` as approval.** Accept means the form came back; the checkbox inside it can still be false, and a tool that skips that branch commits a write its owner explicitly declined.
-5. **Letting the confirmation question vary between rounds.** A timestamp or a live row count changes the digest, the recorded answer never matches, and the call goes round to the client's limit; derive every character from the tool's arguments.
-6. **Asking for approval of a statement that is already doomed.** A prompt the user cannot meaningfully refuse is training for the prompt that matters; refuse first, and ask only when the answer decides what runs.
+A last look at the traps, each of which you have now met:
+
+1. A fallback from the write address to the read address, which makes the second role a comment.
+2. Recording a failure on the connection that was rolled back, or through the read pool.
+3. `ElicitationResult[T] | None` inside `Annotated`, which turns a person's no into an error of the tool.
+4. Taking the 0 of a dry run for a forecast.
+5. Calling a write "rolled back" when only the answer to `COMMIT` is missing.
+6. Trusting a trail that belongs to the role it is supposed to watch.
 
 ## Further reading
 
-- Specification, [*"Multi Round-Trip Requests"*](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr), revision 2026-07-28. The four steps, and why the server returns its question instead of sending one.
-- Specification, [*"Elicitation"*](https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation), revision 2026-07-28. Form mode, the three actions, and the requirement that a server handle a decline and a cancel.
-- [PostgreSQL roles and privileges](https://www.postgresql.org/docs/current/user-manag.html). The grants behind `mcp_writer` and `mcp_readonly`, and default privileges for tables created later.
-- PostgreSQL documentation, [*Privileges*](https://www.postgresql.org/docs/current/ddl-priv.html) (ddl-priv). The ownership rule behind section 2: the right to drop or alter a table is inherent in owning it.
-- [`asyncpg`](https://magicstack.github.io/asyncpg/current/). Connection pools and the `transaction()` context manager that `write_transaction()` wraps.
-- [`sqlglot`](https://github.com/tobymao/sqlglot). The parser behind the validator and the regenerated, comment-free `plan.sql`.
-- [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk), release 2.3.0. `Resolve`, `Elicit`, `ElicitationResult`, and `Client` with an `elicitation_callback`; every result, error and schema quoted here came from this release driving the project.
-- The project of [post 13](mcp-013), in the [code panel](codebox). The complete project, with [`writes.py`](codebox), [`audit.py`](codebox), and the role definitions.
+- Specification, [*"Multi Round-Trip Requests"*](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr), revision 2026-07-28: why the server returns its question instead of sending one.
+- Specification, [*"Elicitation"*](https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation), revision 2026-07-28: the form, the three actions, and the duty to handle a decline and a cancel.
+- Specification, [*"Overview"*](https://modelcontextprotocol.io/specification/2026-07-28), revision 2026-07-28: the principles for consent, and what the protocol cannot enforce.
+- [PostgreSQL roles and privileges](https://www.postgresql.org/docs/17/user-manag.html): the grants behind `mcp_writer` and `mcp_readonly`.
+- PostgreSQL documentation, [*Privileges*](https://www.postgresql.org/docs/17/ddl-priv.html): what an owner can always do, and default privileges.
+- PostgreSQL documentation, [*Transaction Isolation*](https://www.postgresql.org/docs/17/transaction-iso.html): which rows an `UPDATE` finds when other transactions are at work.
+- [`asyncpg`](https://magicstack.github.io/asyncpg/current/): pools, and the `transaction()` that `write_transaction()` wraps.
+- [`sqlglot`](https://github.com/tobymao/sqlglot): the parser behind the validator and `plan.sql`.
+- [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk), release 2.3.0: `Resolve`, `Elicit`, `ElicitationResult`, and `Client` with an `elicitation_callback`.
 
 ## What to read next
 
-- **[Post 15 - Project 2: A DevOps first responder](mcp-015):** the read-only-by-construction argument applied to a Kubernetes cluster, where the read side is harder and the objects are larger.
-- **[Post 19 - Security: the attacks the protocol does not stop](mcp-019):** the threat model this project's controls sit inside, including which of them stop an attack and which merely narrow it.
+- **[Post 15 - Project 2: A DevOps first responder](mcp-015):** a server that can only read, applied to a Kubernetes cluster, where the objects are larger and reading is harder.
+- **[Post 19 - Security: the attacks the protocol does not stop](mcp-019):** the threat model around these gates, and which of them stop an attack and which only narrow it.

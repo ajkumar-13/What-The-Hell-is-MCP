@@ -454,8 +454,12 @@ def target_table(statement: exp.Expression) -> str:
         # INSERT INTO t (a, b) parses the column list as a Schema wrapping the
         # Table, so the table is one level further down.
         target = target.this
-    if isinstance(target, exp.Table):
-        return target.sql(dialect="postgres")
+    if not isinstance(target, exp.Table):
+        target = statement.find(exp.Table)
+    if target is None:
+        return "unknown"
 
-    found = statement.find(exp.Table)
-    return found.sql(dialect="postgres") if found is not None else "unknown"
+    # Without the alias: the model may choose any text for it.
+    target = target.copy()
+    target.set("alias", None)
+    return target.sql(dialect="postgres")

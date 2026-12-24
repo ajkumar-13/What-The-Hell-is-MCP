@@ -3,11 +3,11 @@ slug: 14-database-writes
 title: "14 - Project 1: Writes, transactions, and an audit trail"
 summary: "Adding writes to the PostgreSQL analyst behind a deployment switch, a second role, a dry run, and a human approval the model cannot forge, with an audit row that commits inside the write's own transaction."
 date: 2026-07-24
-updated: 2026-10-09
+updated: 2026-12-24
 status: complete
 part: "Part IV - Projects"
 level: intermediate
-reading_time: 31
+reading_time: 19
 tags: [mcp, project, postgresql, transactions, audit, elicitation]
 hero: diagrams/01-the-write-path.svg
 prerequisites: [mcp-013, mcp-008]
@@ -20,5 +20,5 @@ outcomes:
   - id: o3
     text: "Choose the annotation of a resolved approval parameter that keeps accept, decline, and cancel apart."
   - id: o4
-    text: "Recognize the pool and fallback mistakes that quietly turn a write boundary back into nothing."
+    text: "Recognise the pool and fallback mistakes that quietly turn a write boundary back into nothing."
 code_from: [mcp-013]

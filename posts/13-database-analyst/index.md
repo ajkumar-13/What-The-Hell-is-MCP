@@ -12,7 +12,7 @@
 Reading the full post? Leave this closed, because it gives away the answers.
 
 - **The server decides what "read" means, and the database enforces it.** The validator is a filter. The database role is the control.
-- **A refusal costs no connection.** The checks run first, so 107 of the project's 120 tests need no database.
+- **A refusal costs no connection.** The checks run first, so 136 of the project's 149 tests need no database.
 - **Judge the parsed statement, not its text.** A search for `pg_sleep` refuses a harmless customer name, and a look at the first word lets a hidden `DELETE` through.
 - **A parser can give up without saying so.** `sqlglot` wrapped four statements in an opaque node, and the blocklist then found nothing in a statement that calls `pg_sleep`. So we refuse the opaque node itself.
 - **You need the grant and the read-only setting.** The grant protects your tables, and a session cannot hand itself a privilege. But a function can write without a table, and no list knows every function. Then only the setting refuses it.
@@ -58,7 +58,7 @@ All of this is about what the server allows. It does not stop prompt injection, 
 
 ## 2. Architecture
 
-The read path has five modules. The split has a purpose: the validator imports nothing from the database, so all its tests run in seconds without one.
+The read path has six modules. The split has a purpose: the validator imports nothing from the database, so all its tests run in seconds without one.
 
 ```text
 postgres-analyst/
@@ -73,10 +73,11 @@ postgres-analyst/
 │   ├── security.py             SQL validation. No database import at all.
 │   ├── schema.py               introspection, exposed as resources
 │   ├── query.py                the read tools
+│   ├── markdown.py             keeps names inside their cell
 │   ├── audit.py                post 14
 │   └── writes.py               post 14
 └── tests/
-    ├── test_security.py        77 tests, no database, no event loop
+    ├── test_security.py        80 tests, no database, no event loop
     └── test_server.py          in-memory protocol tests
 ```
 
@@ -115,7 +116,7 @@ Opening a connection and logging in takes time, and a model may call a tool six 
 
 `command_timeout` is 35 seconds, counted on the client's side. It ends a call that would otherwise leave the host hanging. It does nothing for the database if the client goes away, so Section 8 sets a second timeout on the role, of 30 seconds.
 
-The order matters. PostgreSQL gives up first, and its own sentence reaches the caller: `canceling statement due to statement timeout`. If the limits were equal, the client's would usually run out first, because its clock starts first. And if PostgreSQL does not answer at all, `asyncpg` raises a `TimeoutError`, which the tool turns into a sentence that names the 35 seconds.
+The order matters. PostgreSQL gives up first, and its own sentence reaches the caller: `canceling statement due to statement timeout`. If the limits were equal, the client's would usually run out first, because its clock starts first. And if the answer takes too long, `asyncpg` raises a `TimeoutError`, which the tool turns into a sentence that names the 35 seconds. Each loan from the pool has the same limit, for the wait at the start and for giving the connection back. An earlier version had none, and a server that fell silent kept the caller waiting for good.
 
 **Nothing reads the environment at import.** `read_url` is a property and `writes_enabled()` is a function, so `load_dotenv()` has always run first, whatever order Python imports the modules in. A test can also flip a setting without reloading anything.
 
@@ -204,14 +205,13 @@ A wrong answer here spreads. This document tells the model which column identifi
 
 > **Good to know.** The schema resource follows the grants, because `information_schema.columns` lists only what the current role may use. The catalogue does not: by default, it is open to every role. So the foreign-key query also asks `has_table_privilege` about both tables. Without that, it could name a table that the role is not allowed to read.
 
-One more habit costs almost nothing. Every value that goes into a Markdown cell passes `_escape()`, which ends:
+One more habit costs almost nothing. Every name that goes into a Markdown cell passes two small functions, `_escape()` and `code_span()`:
 
 ```python
-    one_line = "".join(c if c.isprintable() else " " for c in str(text))
-    return one_line.replace("|", "\\|")
+f"| {code_span(_escape(row['column_name']))} | {_escape(row['data_type'])} "
 ```
 
-Table and column names are data, and a quoted name may contain almost any character. If an untrusted party can write to the database, a line break would forge a whole row in a table that the model takes for the truth, and a pipe an extra cell.
+Table and column names are data, and a quoted name may contain almost any character. If an untrusted party can write to the database, a line break would forge a whole row in a table that the model takes for the truth, and a pipe an extra cell. `_escape()` stops both. A backtick would end the code format, and an image link behind it could be loaded, so `code_span()` puts a longer row of backticks around the name.
 
 ## 5. The query tool, and the shape of a refusal
 
@@ -677,19 +677,20 @@ Both read tools carry `readOnlyHint`, and the hint is honest. It enforces nothin
 Without a database, the project's tests end like this:
 
 ```
-........................................................................ [ 60%]
-...................................sssssssssssss                         [100%]
-107 passed, 13 skipped in 9.42s
+........................................................................ [ 48%]
+................................................................ssssssss [ 96%]
+sssss                                                                    [100%]
+136 passed, 13 skipped in 6.48s
 ```
 
 The split by file shows the design. The times vary by machine:
 
 ```text
-tests/test_security.py   77 passed in 7.71s
-tests/test_server.py     30 passed, 13 skipped in 8.29s
+tests/test_security.py   80 passed in 3.19s
+tests/test_server.py     56 passed, 13 skipped in 4.17s
 ```
 
-The 77 tests in [`test_security.py`](codebox) need no database, no event loop, and no server. The thirteen skips need a live PostgreSQL. Most of the other 30 drive the server in memory, refusals included, because a refusal never reaches a pool.
+The 80 tests in [`test_security.py`](codebox) need no database, no event loop, and no server. The thirteen skips need a live PostgreSQL. Most of the other 56 drive the server in memory, refusals included, because a refusal never reaches a pool.
 
 The part to copy is the end of [`test_security.py`](codebox): five tests for things that the validator **allows**. This is the first, and the most important one:
 

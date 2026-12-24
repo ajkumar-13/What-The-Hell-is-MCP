@@ -144,13 +144,17 @@ class Database:
 
     @asynccontextmanager
     async def read_connection(self) -> AsyncIterator[asyncpg.Connection]:
-        """A connection from the read-only pool."""
+        """A connection from the read-only pool.
+
+        The timeout limits the wait for a free connection, and the wait when
+        the connection goes back.
+        """
         if self._read_pool is None:
             raise DatabaseNotConfigured(
                 "DATABASE_URL is not set, so this server has no read pool. "
                 "Point it at a PostgreSQL role that holds SELECT and restart."
             )
-        async with self._read_pool.acquire() as conn:
+        async with self._read_pool.acquire(timeout=READ_TIMEOUT_SECONDS) as conn:
             yield conn
 
     @asynccontextmanager
@@ -170,7 +174,7 @@ class Database:
                 "DATABASE_WRITE_URL is not set (or ENABLE_WRITES is false), so "
                 "this server has no write pool."
             )
-        async with self._write_pool.acquire() as conn:
+        async with self._write_pool.acquire(timeout=WRITE_TIMEOUT_SECONDS) as conn:
             yield conn
 
     @asynccontextmanager
@@ -181,15 +185,43 @@ class Database:
         for a successful write happens on this same connection, inside this
         same transaction, so the row and the change it describes either both
         land or neither does.
+
+        The caller has to know how COMMIT ended, so trouble in giving the
+        connection back to the pool afterwards never hides that: after a
+        COMMIT that worked it is only logged, and otherwise the first error is
+        the one that is raised. A ROLLBACK that fails hides nothing either.
+
+        The timeout limits the wait for a free connection, and asyncpg uses it
+        again when the connection goes back. Without it, a server that falls
+        silent at COMMIT can keep the caller waiting for good, because the pool
+        first waits for the abandoned command to end.
         """
         if self._write_pool is None:
             raise DatabaseNotConfigured(
                 "DATABASE_WRITE_URL is not set (or ENABLE_WRITES is false), so "
                 "this server has no write pool."
             )
-        async with self._write_pool.acquire() as conn:
-            async with conn.transaction():
-                yield conn
+        committed = False
+        failure: BaseException | None = None
+        try:
+            async with self._write_pool.acquire(timeout=WRITE_TIMEOUT_SECONDS) as conn:
+                try:
+                    async with conn.transaction():
+                        try:
+                            yield conn
+                        except BaseException as exc:
+                            failure = exc
+                            raise
+                except BaseException as exc:
+                    failure = failure or exc
+                    raise
+                committed = True
+        except Exception as exc:
+            if failure is not None:
+                raise failure
+            if not committed:
+                raise
+            log.warning("committed, but the connection was lost afterwards: %s", exc)
 
 
 # One instance, shared by every tool and resource in the package.

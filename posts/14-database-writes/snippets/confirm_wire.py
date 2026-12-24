@@ -1,22 +1,19 @@
-"""Post 14, section 4: what write_database publishes and what it puts on the wire to ask a human.
+"""What write_database publishes, and what it puts on the wire to ask a person.
 
-Imports the project under posts/13-database-analyst/snippets/project/postgres-analyst/ with both database URLs
-empty and ENABLE_WRITES=true, and connects in-memory clients to it. Prints the
-input properties and annotations tools/list publishes for write_database; the
-input_required result of the first leg of a call, taken with
-allow_input_required=True so the client does not answer it; the four answers a
-user can give, with the questions each call showed; the question texts of three
-identical calls; and what a client with no elicitation callback gets.
+The script imports the project of post 13, switches writes on, and connects
+clients to it in the same process. It prints:
 
-No PostgreSQL is involved. The resolver asks only when there is a write pool,
-so a stand-in pool is opened in place of asyncpg's before each client starts:
-it accepts the lifespan's CREATE statements, answers a DELETE with
-`DELETE 0` (the tag PostgreSQL returns for a DELETE that matches no row; order
-4242 is not in sql/001-seed.sql), and hands back 1 as the audit row's id. Last,
-the approved write once more with no write pool at all.
+1. the input properties and annotations that a model gets to see;
+2. the first answer to a call, which is a question. The client is told not to
+   answer it by itself;
+3. the four answers that a user can give, and how often each user was asked;
+4. the approved write once more, without a write pool;
+5. the question texts of three identical calls;
+6. what happens to a client that cannot show a form.
 
-The environment pins the project's asyncpg, sqlglot and
-python-dotenv beside the SDK, so this runs there as it is.
+No PostgreSQL is involved. A stand-in write pool accepts the CREATE statements of
+the start, answers a DELETE with `DELETE 0`, the tag for a DELETE that matches no
+row, and hands back 1 as the id of the audit row.
 """
 
 from __future__ import annotations
@@ -64,7 +61,7 @@ class StandInConnection:
 
 class StandInPool:
     @asynccontextmanager
-    async def acquire(self):
+    async def acquire(self, *, timeout=None):
         yield StandInConnection()
 
     async def close(self) -> None:

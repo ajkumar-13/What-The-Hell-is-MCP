@@ -1,22 +1,22 @@
-"""Post 14, sections 2, 5, 6, 7 and 9: the write path's transactions, recorded, and the audit trail it leaves.
+"""The transactions of the write path, step by step, and the audit trail they leave.
 
-No PostgreSQL is involved. A recording stub stands in for the two asyncpg
-pools of posts/13-database-analyst/snippets/project/postgres-analyst/: it writes down every acquire, BEGIN,
-execute, fetchval, COMMIT and ROLLBACK in order, answers each statement with
-the command tag a freshly seeded database returns for it, raises the errors a
-scenario asks for, keeps the audit rows in a list, and discards the rows a
-rolled-back transaction inserted. The project's code is imported unmodified
-and driven through an in-memory client whose user approves every write.
+No PostgreSQL is involved. A stand-in plays the two connection pools of post 13's
+project. It writes down each acquire, BEGIN, statement, COMMIT, and ROLLBACK,
+answers with the command tag that the seeded database would give, raises the
+errors that a scenario asks for, and drops the audit rows of a transaction that
+was rolled back. The project's code runs unchanged, for a user who says yes.
 
-It prints: the startup trace with writes enabled; a committed write; a write
-whose statement fails; the same failure with the failure path pointed at the
-read pool; a write whose own audit insert fails; one UPDATE answered four ways
-and the audit resource read back afterwards; how the resource renders a
-statement carrying a pipe and a newline; and what MCPServer does with an
-MCP_-prefixed variable in the environment.
+The script prints:
 
-The environment pins the project's asyncpg, sqlglot and
-python-dotenv beside the SDK, so this runs there as it is.
+1. what the server does at its start, with writes on;
+2. a write that is committed, and one whose statement fails;
+3. the same failure, when the failure row goes to the read pool by mistake;
+4. a write whose audit insert fails;
+5. one UPDATE with four different answers, and the audit resource afterwards;
+6. how the resource shows a statement that contains pipes and a newline;
+7. what the SDK does with a malformed variable called MCP_DEBUG.
+
+Look for the second "acquire" in the failures, and for the pool it names.
 """
 
 from __future__ import annotations
@@ -162,7 +162,7 @@ class Pool:
         self.name = name
 
     @asynccontextmanager
-    async def acquire(self):
+    async def acquire(self, *, timeout=None):
         self.store.step(f"acquire: {self.name} pool")
         yield Connection(self.store, read_only=self.name == "read")
 

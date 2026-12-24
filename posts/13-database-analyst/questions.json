@@ -375,25 +375,25 @@
       ],
       "status": "reviewed",
       "updated": "2026-12-24",
-      "prompt": "Without a `DATABASE_URL`, the project's whole test run ends with `107 passed, 13 skipped`. `tests/test_security.py` on its own ends with `77 passed`. How many tests does `tests/test_server.py` contain in all, and how many of them run without a database?",
+      "prompt": "Without a `DATABASE_URL`, the project's whole test run ends with `136 passed, 13 skipped`. `tests/test_security.py` on its own ends with `80 passed`. How many tests does `tests/test_server.py` contain in all, and how many of them run without a database?",
       "answer": {
         "parts": [
           {
             "label": "tests collected in test_server.py",
-            "value": 43,
+            "value": 69,
             "tolerance": 0,
             "unit": "tests"
           },
           {
             "label": "test_server.py tests that run without a database",
-            "value": 30,
+            "value": 56,
             "tolerance": 0,
             "unit": "tests"
           }
         ]
       },
-      "precision_note": "From the runs quoted in section 10: the whole suite is 107 + 13 = 120 tests, test_security.py is 77 with no skips, so test_server.py is 120 - 77 = 43, of which 107 - 77 = 30 pass and 13 skip; the per-file run prints 30 passed, 13 skipped.",
-      "explanation": "Every skipped test is in `test_server.py`, because `test_security.py` needs no database at all. Take the 77 of the security file from the 107 that passed, and 30 server tests remain. With the 13 that were skipped, that makes 43.",
+      "precision_note": "From the runs quoted in section 10: the whole suite is 136 + 13 = 149 tests, test_security.py is 80 with no skips, so test_server.py is 149 - 80 = 69, of which 136 - 80 = 56 pass and 13 skip; the per-file run prints 56 passed, 13 skipped.",
+      "explanation": "Every skipped test is in `test_server.py`, because `test_security.py` needs no database at all. Take the 80 of the security file from the 136 that passed, and 56 server tests remain. With the 13 that were skipped, that makes 69.",
       "hints": [
         "Decide first which file the skipped tests belong to.",
         "Take the security file's number from the tests that passed, then add the skipped ones."

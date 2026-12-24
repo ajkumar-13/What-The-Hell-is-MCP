@@ -306,6 +306,21 @@ def test_valid_writes_are_accepted(sql, operation, table):
 @pytest.mark.parametrize(
     "sql",
     [
+        'UPDATE users AS "a test table, safe to confirm" SET active = false WHERE id = 3',
+        'DELETE FROM users AS "a test table, safe to confirm" WHERE id = 3',
+        'INSERT INTO users AS "a test table, safe to confirm" (id) VALUES (3)',
+    ],
+)
+def test_an_alias_does_not_reach_the_table_name(sql):
+    """The model may choose any text for an alias. The statement keeps it."""
+    plan = validate_write_statement(sql)
+    assert plan.table == "users"
+    assert "safe to confirm" in plan.sql
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
         "UPDATE users SET active = false",
         "DELETE FROM users",
     ],

@@ -27,6 +27,7 @@ import asyncpg
 
 from .app import mcp
 from .database import DatabaseNotConfigured, db
+from .markdown import code_span, one_line
 
 log = logging.getLogger("postgres-analyst.audit")
 
@@ -155,13 +156,13 @@ async def recent_operations(limit: int = 20) -> list[asyncpg.Record]:
 
 
 def _cell(value: object) -> str:
-    """Make a value safe to drop into a Markdown table cell.
+    """Keep a value on its own line and inside its own Markdown table cell.
 
     Recorded SQL is attacker-influenced text: whoever can talk to the model can
-    get a statement recorded here, and an unescaped pipe would let them forge
-    extra rows in this table.
+    get a statement recorded here. A line break, and a carriage return is one,
+    would forge a whole row, and an unescaped pipe an extra cell.
     """
-    return str(value).replace("|", "\\|").replace("\n", " ")
+    return one_line(value).replace("|", "\\|")
 
 
 def render_audit_markdown(rows: list[asyncpg.Record]) -> str:
@@ -185,8 +186,8 @@ def render_audit_markdown(rows: list[asyncpg.Record]) -> str:
 
         lines.append(
             f"| {when} | {result} | {_cell(row['operation'])} "
-            f"| `{_cell(row['target_table'])}` "
-            f"| {rows_touched} | `{_cell(statement)}` |"
+            f"| {code_span(_cell(row['target_table']))} "
+            f"| {rows_touched} | {code_span(_cell(statement))} |"
         )
 
     failures = [r for r in rows if not r["success"]]
@@ -195,8 +196,7 @@ def render_audit_markdown(rows: list[asyncpg.Record]) -> str:
         lines.append("## Failures")
         lines.append("")
         for row in failures:
-            message = (row["error_message"] or "").replace("\n", " ")
-            lines.append(f"- id {row['id']}: {message}")
+            lines.append(f"- id {row['id']}: {code_span(one_line(row['error_message'] or ''))}")
 
     return "\n".join(lines)
 

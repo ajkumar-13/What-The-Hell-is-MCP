@@ -30,6 +30,7 @@ plan, which derives from `sql`. No timestamps, no row counts, no live lookups.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import dataclass
 from typing import Annotated
@@ -50,6 +51,7 @@ from .app import log as server_log
 from .app import mcp, tool_error
 from .audit import record_operation
 from .database import DatabaseNotConfigured, db, writes_enabled
+from .markdown import one_line
 from .security import SecurityError, WritePlan, validate_write_statement
 
 log = logging.getLogger("postgres-analyst.writes")
@@ -78,11 +80,17 @@ class WriteResult:
     - `dry_run`:   the statement is valid; nothing ran, nobody was asked.
     - `declined`:  a human was asked and said no, or dismissed the prompt.
     - `committed`: it ran, and it is in the audit log.
-    - `failed`:    there is no write pool, so nothing ran and nobody was asked;
-                   or it ran and rolled back, and the failure is in the audit
-                   log.
+    - `failed`:    nothing was saved. Either there is no write pool, so nobody
+                   was asked; or the attempt went wrong, and `audit_id` names
+                   its row in the audit log, or is 0 if that row could not be
+                   written.
+    - `unknown`:   something went wrong at COMMIT, so the change may have been
+                   saved or not. `audit_id` names a row that exists only if it
+                   was saved.
 
-    `disabled`, `rejected`, and `failed` come back with `isError: true`.
+    `disabled`, `rejected`, `failed`, and `unknown` come back with
+    `isError: true`. `affected_rows` counts only what is known to be saved, so
+    it is 0 for every status except `committed`.
     """
 
     status: str
@@ -116,9 +124,11 @@ def _outcome(
 
 def _confirmation_question(plan: WritePlan) -> str:
     """Render the confirmation prompt. Pure function of the plan."""
+    # A bar before every line: a line break in a value cannot fake the end.
+    statement = "\n".join(f"| {one_line(line)}" for line in plan.sql.splitlines())
     return (
-        f"Commit this {plan.operation} against {plan.table}?\n\n"
-        f"{plan.sql}\n\n"
+        f"Commit this {plan.operation} against {one_line(plan.table)}?\n\n"
+        f"{statement}\n\n"
         "It runs inside a single transaction and is recorded in the audit log."
     )
 
@@ -170,10 +180,40 @@ def affected_rows(command_tag: str) -> int:
         return 0
 
 
+# What can go wrong between PostgreSQL and this process. `TimeoutError` is an
+# `OSError` only from Python 3.11 on, so it is named as well.
+_DATABASE_ERRORS = (
+    asyncpg.PostgresError,
+    asyncpg.InterfaceError,
+    DatabaseNotConfigured,
+    asyncio.TimeoutError,
+    OSError,
+)
+
+
+def _in_words(error: Exception) -> str:
+    """An error as text. A `TimeoutError` carries no message of its own."""
+    return f"{type(error).__name__}: {error}" if str(error) else type(error).__name__
+
+
+def _reported_by_postgres(error: Exception) -> bool:
+    """Whether PostgreSQL itself refused, which always undoes the transaction.
+
+    asyncpg uses the same base class for a lost connection (SQLSTATE class 08),
+    a server that is shutting down (57P..), and a statement whose completion is
+    unknown (40003). Neither those nor a FATAL error say how a COMMIT ended.
+    """
+    if not isinstance(error, asyncpg.PostgresError):
+        return False
+    if getattr(error, "severity_en", None) in ("FATAL", "PANIC"):
+        return False
+    return not (error.sqlstate or "").startswith(("08", "57P", "40003"))
+
+
 async def _record_failure(plan: WritePlan, note: str, error: Exception) -> int:
     """Write the failure row on a fresh write-pool connection.
 
-    This runs after the transaction has already rolled back, which is exactly
+    This runs after the transaction is already over, which is exactly
     why it cannot reuse that connection: any audit row written inside the
     transaction went away with it. A fresh connection from the **write** pool
     is the only thing that works. The earlier version used the read-only pool
@@ -188,7 +228,7 @@ async def _record_failure(plan: WritePlan, note: str, error: Exception) -> int:
             target_table=plan.table,
             sql_text=plan.sql,
             success=False,
-            error_message=str(error),
+            error_message=str(error) or type(error).__name__,
             note=note,
         )
     except Exception as exc:  # noqa: BLE001 - deliberate, see docstring
@@ -220,6 +260,9 @@ async def write_database(
     Call this with `dry_run=True` first. A dry run validates the statement,
     shows exactly what would run, touches no data, and asks nobody anything.
 
+    If the status is `unknown`, the change may have been saved or not. Do not
+    send it again before you have looked: `detail` says where.
+
     Args:
         sql: One INSERT, UPDATE, or DELETE statement.
         dry_run: Validate and report without executing. Defaults to False.
@@ -228,9 +271,10 @@ async def write_database(
     # every Resolve-backed parameter. That is what stops the model supplying
     # its own approval and making this whole function decorative.
 
-    # Refusals (disabled, rejected, failed) go back through `tool_error`, so
-    # they carry `isError: true`. A dry run, a commit, and a human saying no
-    # are not failures of the tool and come back as ordinary results.
+    # Refusals and errors (disabled, rejected, failed, unknown) go back through
+    # `tool_error`, so they carry `isError: true`. A dry run, a commit, and a
+    # human saying no are not failures of the tool and come back as ordinary
+    # results.
 
     # -- gate 1: is this deployment allowed to write at all? ---------------
     if not writes_enabled():
@@ -243,7 +287,7 @@ async def write_database(
             )
         )
 
-    # -- gate 2: does the statement survive validation? --------------------
+    # -- the validator: does the statement have an allowed shape? ----------
     try:
         plan = validate_write_statement(sql)
     except SecurityError as exc:
@@ -261,8 +305,9 @@ async def write_database(
             "Call again with dry_run=False to run it for real.",
         )
 
-    # -- is there anywhere to send it? Checked before the approval, like the
-    # resolver, so nobody was asked and the stand-in is never read. --------
+    # -- gate 2: is there a write pool, opened with the separate role? -----
+    # Checked before the approval, like the resolver, so nobody was asked and
+    # the stand-in is never read.
     if not db.writes_configured:
         return tool_error(
             _outcome(
@@ -286,6 +331,7 @@ async def write_database(
     note = approval.data.reason.strip()
 
     # -- gate 4: one transaction, with the audit row inside it -------------
+    committing = False
     try:
         async with db.write_transaction() as conn:
             command_tag = await conn.execute(plan.sql)
@@ -299,17 +345,48 @@ async def write_database(
                 note=note,
                 conn=conn,
             )
-        # Both statements committed here, together. Had the audit insert
-        # raised, the write above it would have rolled back with it, which is
-        # the behavior you want: no unlogged change.
-    except (asyncpg.PostgresError, DatabaseNotConfigured, OSError) as exc:
+            committing = True
+        # Leaving the block sent COMMIT, for both statements together. Had the
+        # audit insert raised, the write above it would have rolled back with
+        # it, which is the behaviour you want: no unlogged change.
+    except asyncio.CancelledError:
+        # Nobody is waiting for a result any more, so the log is all that is left.
+        if committing:
+            server_log.error(
+                "cancelled at COMMIT, outcome unknown; audit entry %s exists only "
+                "if the change was saved", audit_id
+            )
+        raise
+    except Exception as exc:  # noqa: BLE001 - sorted out below, or raised again
+        reported = _reported_by_postgres(exc)
+        if committing and not reported:
+            # No second audit row: a "failed" beside a success row that did
+            # commit would make the trail contradict itself.
+            server_log.error("outcome of COMMIT unknown: %s", _in_words(exc))
+            return tool_error(
+                _outcome(
+                    plan,
+                    "unknown",
+                    f"Something went wrong at COMMIT ({_in_words(exc)}), so the "
+                    "change may have been saved or not. Do not repeat it blindly. "
+                    f"Look in the data, or in mcp_audit_log: entry {audit_id} with "
+                    "this statement is there only if the change was saved. If it is "
+                    "missing, wait and look again: PostgreSQL may still be busy.",
+                    audit_id=audit_id,
+                )
+            )
+        if not isinstance(exc, _DATABASE_ERRORS):
+            raise
         audit_id = await _record_failure(plan, note, exc)
-        server_log.warning("write failed and rolled back: %s", exc)
+        server_log.warning("write failed, nothing was saved: %s", _in_words(exc))
         return tool_error(
             _outcome(
                 plan,
                 "failed",
-                f"Rolled back. PostgreSQL said: {exc}",
+                f"Rolled back. PostgreSQL said: {exc}"
+                if reported
+                else "Nothing was saved, because the error came before COMMIT was "
+                f"sent: {_in_words(exc)}",
                 audit_id=audit_id,
             )
         )

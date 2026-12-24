@@ -1,19 +1,20 @@
-"""Post 14, sections 2 and 3: the pool accessors, the fallback that was removed, and the gates before any question.
+"""What write_database answers before anybody is asked, and where its connections come from.
 
-Imports the project under posts/13-database-analyst/snippets/project/postgres-analyst/ with both database URLs
-empty and connects an in-memory client to it, as the project's
-tests/test_server.py does. Prints the first docstring line of each connection
-accessor, what the removed fallback line resolves to when only DATABASE_URL is
-set, and then what write_database answers before anybody is asked anything:
-with writes switched off, for statements the validator refuses, and for dry
-runs. Every call counts the questions its user was shown. With writes switched
-on, a stand-in write pool that accepts only the lifespan's CREATE statements is
-opened in place of asyncpg's, because the resolver never asks when there is no
-write pool, and a count of zero would then show nothing about the validator or
-the dry run. No statement reaches it.
+The script imports the project of post 13 and calls it through a client in the
+same process. It prints:
 
-The environment pins the project's asyncpg, sqlglot and
-python-dotenv beside the SDK, so this runs there as it is.
+1. the first line of each docstring of the three connection accessors;
+2. what the removed fallback gives when only DATABASE_URL is set, beside what
+   the project does today;
+3. the tool's answer with writes switched off, for statements that the validator
+   refuses, and for dry runs.
+
+Look at "questions asked" after each answer: it counts what the user saw.
+
+No PostgreSQL is involved. A stand-in write pool is open whenever writes are on,
+because without a pool nobody is asked anyway, and a count of zero would then
+say nothing about the validator or the dry run. The stand-in accepts only the
+CREATE statements of the start, and raises an error for any other.
 """
 
 from __future__ import annotations
@@ -52,7 +53,7 @@ class StartupOnlyConnection:
 
 class StandInPool:
     @asynccontextmanager
-    async def acquire(self):
+    async def acquire(self, *, timeout=None):
         yield StartupOnlyConnection()
 
     async def close(self) -> None:

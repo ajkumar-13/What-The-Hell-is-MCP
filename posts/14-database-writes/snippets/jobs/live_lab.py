@@ -1,17 +1,15 @@
-"""Post 14, section 8: the write path against a real PostgreSQL. A job: the validator does not run it.
+"""The write path against a real PostgreSQL.
 
-It needs the database of post 13's project: its docker-compose.yml starts PostgreSQL 17 on
-127.0.0.1:5432, seeded and with both roles created, and its .env, copied from .env.example,
-must set ENABLE_WRITES=true.
+This job needs the database of post 13's project, seeded and with both roles, and
+the project's .env file with ENABLE_WRITES=true. Without them it stops at once.
 
-It connects an in-memory client to the project's server, which opens real
-pools against the URLs in posts/13-database-analyst/snippets/project/postgres-analyst/.env (app.py calls
-load_dotenv()), and sends one UPDATE through a dry run and then through
-accept, decline, cancel, and an accept with confirm false. It then sends a
-DELETE that the database refuses (users 1 has orders, so the foreign key
-stops it) and reads the audit resource back, so the reader can check which of
-the attempts left a row. The UPDATE sets a value user 3 already holds in the
-seed, so the data ends as it started. A few seconds against a local container.
+It sends one UPDATE as a dry run, and then with four answers: accept, decline,
+cancel, and an accept with an empty checkbox. Then it sends a DELETE that the
+database refuses, because user 1 has orders and a foreign key protects them. At
+the end it reads the audit trail. Look for one `ok` row and one `failed` row.
+
+The UPDATE sets a value that user 3 already has in the seeded data, so the data
+ends as it began, apart from the audit rows.
 """
 
 from __future__ import annotations
@@ -60,7 +58,7 @@ async def call(sql: str, action: str, content: dict | None = None, dry_run: bool
 
 async def main() -> None:
     if not (os.getenv("DATABASE_URL") and os.getenv("DATABASE_WRITE_URL") and writes_enabled()):
-        sys.exit("Set DATABASE_URL, DATABASE_WRITE_URL and ENABLE_WRITES=true (posts/13-database-analyst/snippets/project/postgres-analyst/.env) first.")
+        sys.exit("Set DATABASE_URL, DATABASE_WRITE_URL and ENABLE_WRITES=true in the project's .env file first.")
 
     print(f"== {UPDATE} ==")
     await call(UPDATE, "accept", {"confirm": True}, dry_run=True)

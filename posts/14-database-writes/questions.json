@@ -18,36 +18,36 @@
         "approval"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-24",
       "prompt": "`write_database` takes three Python parameters, `sql`, `approval` and `dry_run`. What stops a model from approving its own write?",
       "select": "single",
       "options": [
         {
           "key": "a",
-          "text": "The annotation `destructive_hint=True` makes the host discard any approval the model supplies.",
+          "text": "The annotation `destructive_hint=True` makes the host throw away an approval that the model sends.",
           "correct": false,
-          "feedback": "Annotations are hints, and the Tools page has clients treat them as untrusted unless the server is trusted. Nothing in a hint removes a field from the arguments."
+          "feedback": "Annotations are hints. The Tools page says that clients MUST consider them untrusted unless they come from trusted servers, and a hint removes nothing from the arguments."
         },
         {
           "key": "b",
-          "text": "The SDK strips the `Resolve`-backed `approval` from the published input schema.",
+          "text": "The SDK leaves the `Resolve` parameter `approval` out of the published input schema.",
           "correct": true,
-          "feedback": "The schema the model reads lists only `sql` and `dry_run`, so there is no argument in which to put an approval; only the resolver's elicitation can fill it."
+          "feedback": "The model reads a schema with only `sql` and `dry_run`. The server fills `approval` from its resolver, which asks the client for the user's answer."
         },
         {
           "key": "c",
           "text": "The approval travels inside the sealed `requestState`, which the model cannot read.",
           "correct": false,
-          "feedback": "The user's answer comes back in `inputResponses` on the retry. `requestState` carries the SDK's own state, and the model does not fill either field."
+          "feedback": "The user's answer comes back in `inputResponses` on the retry. `requestState` is the server's sealed note to itself, and the model fills in neither of them."
         },
         {
           "key": "d",
           "text": "The SQL validator refuses any statement that mentions an approval column.",
           "correct": false,
-          "feedback": "The validator inspects the statement's shape; it knows nothing about the approval, which is not part of the SQL at all."
+          "feedback": "The validator looks at the shape of the statement. The approval is not part of the SQL, so the validator knows nothing about it."
         }
       ],
-      "explanation": "Section 4 reads the tool back through an in-memory client: the input properties are `sql` and `dry_run`, because the SDK removes every parameter annotated with `Resolve(...)` from the published schema. A model fills arguments from that schema, so it has no field in which to forge `approval`.",
+      "explanation": "Section 4 reads the published tool back. Its input properties are `sql` and `dry_run`, because the SDK leaves every parameter with `Resolve(...)` out of the schema. The model has no field for an approval, and the server fills `approval` only from its resolver.",
       "hints": [
         "Ask what the model reads before it fills in the arguments."
       ]
@@ -67,38 +67,38 @@
         "accept"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "The confirmation form for a `DELETE` comes back with `action: \"accept\"` and `content` `{\"confirm\": false}`. What does `write_database` return?",
+      "updated": "2026-12-24",
+      "prompt": "The confirmation form for an `UPDATE` comes back with `action: \"accept\"` and the content `{\"confirm\": false}`. What does `write_database` return?",
       "select": "single",
       "options": [
         {
           "key": "a",
-          "text": "A result with `status: \"committed\"`, since the user accepted and submitted the form.",
+          "text": "A result with `status: \"committed\"`, because the user submitted the form.",
           "correct": false,
-          "feedback": "Accept means the form was submitted, not that the answer was yes. The tool checks `approval.data.confirm` and stops when it is false."
+          "feedback": "Accept means that the form was submitted. The tool then checks `approval.data.confirm`, and stops when it is false."
         },
         {
           "key": "b",
           "text": "A result with `isError: true` saying the elicitation was declined.",
           "correct": false,
-          "feedback": "With the full `ElicitationResult[T]` annotation nothing becomes a tool error; that is what the `| None` spelling inside `Annotated` does on a decline."
+          "feedback": "With the annotation `ElicitationResult[T]`, no answer becomes a tool error. That happens with `| None` inside `Annotated`, and only on a decline or a cancel."
         },
         {
           "key": "c",
-          "text": "A `complete` result with `status: \"declined\"` and an answered-no detail.",
+          "text": "A `complete` result with `status: \"declined\"` that says the user answered no.",
           "correct": true,
-          "feedback": "The body sees an `AcceptedElicitation` whose `confirm` is false and returns `declined` with `The user answered no to the confirmation.`, `isError` false."
+          "feedback": "The body receives an `AcceptedElicitation` whose `confirm` is false. It returns `declined`, and `isError` is false."
         },
         {
           "key": "d",
           "text": "Another `input_required` result asking the same question again.",
           "correct": false,
-          "feedback": "The answer matched the recorded question, so the call completes; the server re-asks only when the rendered question has changed."
+          "feedback": "The answer belongs to the question that was asked, so the call ends here. The server asks again only if the text or form of the question has changed."
         }
       ],
-      "explanation": "Section 4's four answers show it: `accept {\"confirm\": false}` gives `status='declined'` with `detail='The user answered no to the confirmation.'` and `isError=false`. An unchecked box arrives as an accept, so a tool that equates accept with approval would commit a write its owner refused.",
+      "explanation": "Section 4 shows the four answers. An empty checkbox arrives as an accept whose `confirm` is false, and the tool answers with `status='declined'`, `The user answered no to the confirmation.`, and `isError=false`. A tool that takes accept for yes would save a change that its user had just refused.",
       "hints": [
-        "Separate what `action` says from what the form's fields say."
+        "Keep two things apart: what `action` says, and what the fields of the form say."
       ]
     },
     {
@@ -116,7 +116,7 @@
         "annotation"
       ],
       "status": "reviewed",
-      "updated": "2026-12-21",
+      "updated": "2026-12-24",
       "prompt": "A tool declares `ap: Annotated[ElicitationResult[Approval] | None, Resolve(ask)]`, and the user declines the question. What does the model receive under `mcp==2.3.0`?",
       "select": "single",
       "options": [
@@ -124,31 +124,31 @@
           "key": "a",
           "text": "A result whose body saw `DeclinedElicitation`, with `isError` false, as any decline gives.",
           "correct": false,
-          "feedback": "That is the behavior of `Annotated[ElicitationResult[T], Resolve(f)]` without the `| None`. The optional spelling unwraps on accept and fails on anything else."
+          "feedback": "That is what `Annotated[ElicitationResult[T], Resolve(f)]` does without the `| None`. The optional spelling hands over the bare model on accept, and fails on anything else."
         },
         {
           "key": "b",
           "text": "`InvalidSignature`, raised when the decorator runs.",
           "correct": false,
-          "feedback": "Registration refuses a union around the whole `Annotated[...]`. With the `| None` inside `Annotated`, the tool registers without complaint."
+          "feedback": "Registration refuses a union around the whole `Annotated[...]`. With the `| None` inside, the tool registers without a complaint."
         },
         {
           "key": "c",
           "text": "A result whose body received `None` for `ap`.",
           "correct": false,
-          "feedback": "The SDK does not pass `None` for a decline; it fails the resolution, so the body never runs."
+          "feedback": "The SDK does not pass `None` for a decline. It stops the call, so the body never runs."
         },
         {
           "key": "d",
           "text": "An `isError: true` result saying the resolver could not resolve `ap`.",
           "correct": true,
-          "feedback": "The SDK prints `Error executing tool ...: Resolver for parameter 'ap' could not resolve: elicitation was decline`; a person saying no became a tool error."
+          "feedback": "The text ends in `Resolver for parameter 'ap' could not resolve: elicitation was decline`. A person's no has become an error of the tool."
         }
       ],
-      "explanation": "Section 4's table, printed by `resolver_spellings.py`: the optional inner spelling unwraps an accept to the bare model and turns a decline or a cancel into an `isError` result. Only `Annotated[ElicitationResult[T], Resolve(f)]` keeps the three outcomes as values the tool can branch on.",
+      "explanation": "Section 4 has the table. With `| None` inside `Annotated`, an accept arrives as the bare model, and a decline or a cancel becomes an `isError` result. Only `Annotated[ElicitationResult[T], Resolve(f)]` hands all three outcomes to the tool as values.",
       "hints": [
-        "Find where the `| None` sits: inside `Annotated` or around it.",
-        "Inside, the tool registers; ask what the SDK does when it cannot produce a non-optional value."
+        "Look at where the `| None` stands: inside `Annotated` or around it.",
+        "Inside, the tool registers. Then ask what the SDK does when it has no approval to hand over."
       ]
     },
     {
@@ -166,7 +166,7 @@
         "roles"
       ],
       "status": "reviewed",
-      "updated": "2026-12-21",
+      "updated": "2026-12-24",
       "prompt": "A server runs the earlier line `write_url = os.getenv(\"DATABASE_WRITE_URL\", os.getenv(\"DATABASE_URL\"))` with `ENABLE_WRITES=true` and only `DATABASE_URL` set, naming `mcp_readonly`, and is launched so that a user can approve an `UPDATE`. What happens?",
       "select": "single",
       "options": [
@@ -174,31 +174,31 @@
           "key": "a",
           "text": "The server does not start: the lifespan's `CREATE TABLE` runs through the write pool, which is the read-only role.",
           "correct": true,
-          "feedback": "The fallback opens the write pool as `mcp_readonly`, and with writes enabled the lifespan creates the audit table through it before any tool runs. PostgreSQL refuses `CREATE TABLE` in a read-only transaction, the exception leaves the lifespan, and nobody is ever asked."
+          "feedback": "The fallback opens the write pool as `mcp_readonly`, and the audit table is created through it at startup. PostgreSQL refuses, the error leaves the lifespan, and nobody is ever asked."
         },
         {
           "key": "b",
           "text": "The server starts, and the tool returns `failed`, saying that `DATABASE_WRITE_URL` is not set on this server.",
           "correct": false,
-          "feedback": "That is today's behavior without the fallback, when `write_url` is `None` and no write pool opens. The fallback hides exactly that message."
+          "feedback": "That is what happens today, without the fallback: `write_url` is `None`, and no write pool opens. The fallback hides exactly this message."
         },
         {
           "key": "c",
           "text": "The server starts; the human approves the `UPDATE`, and PostgreSQL then refuses the statement.",
           "correct": false,
-          "feedback": "That is the story the fallback suggests, but the approval never happens: the write pool's first statement is the audit table's `CREATE TABLE` at startup, and the read-only role refuses it there."
+          "feedback": "The story sounds right, but it never gets to the approval. The first statement on the write pool is the `CREATE TABLE` at startup, and the read-only role refuses it there."
         },
         {
           "key": "d",
           "text": "The server starts and the `UPDATE` commits, because the human approved it and a write pool exists.",
           "correct": false,
-          "feedback": "Approval does not grant privileges, and `mcp_readonly` runs every transaction read-only; in any case the server stops at startup before a tool can be called."
+          "feedback": "An approval grants no privileges, and `mcp_readonly` opens its transactions read-only. The server also stops at startup, before a tool can be called."
         }
       ],
-      "explanation": "Section 2: with only `DATABASE_URL` set the fallback resolves to the read-only role's URL, as `write_gates.py` prints, so the write pool logs in as `mcp_readonly`. With writes enabled and a write pool open, the lifespan calls `ensure_audit_table()` through that pool, and the read-only role refuses `CREATE TABLE` in a read-only transaction. The exception propagates out of the lifespan and the server never starts: a confusing failure far from the line that caused it.",
+      "explanation": "Section 2: with only `DATABASE_URL` set, the fallback gives the read-only role's address, so the \"write pool\" logs in as `mcp_readonly`. With writes on, the server creates the audit table through that pool when it starts. PostgreSQL refuses `CREATE TABLE` in a read-only transaction, the error leaves the lifespan, and the server never starts. The message is far from the line that caused it.",
       "hints": [
-        "Evaluate the fallback expression with only one variable set.",
-        "Then follow the lifespan: what does the server do through the write pool before any tool is called?"
+        "Work out the expression with only one variable set.",
+        "Then ask what the server does through the write pool before any tool is called."
       ]
     },
     {
@@ -216,38 +216,38 @@
         "audit"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-24",
       "prompt": "Why does `write_database` record a failed write on a fresh connection instead of on the connection the statement ran on?",
       "select": "single",
       "options": [
         {
           "key": "a",
-          "text": "The rollback discarded every row the transaction wrote, an audit row too.",
+          "text": "The rollback removes every row that the transaction wrote, an audit row included.",
           "correct": true,
-          "feedback": "By the time the failure is known, the transaction is gone, and so is any audit row written inside it; only a separate write survives."
+          "feedback": "When the failure is known, the transaction is over, and an audit row inside it would be gone too. Only a separate write stays."
         },
         {
           "key": "b",
           "text": "`asyncpg` allows only one statement per connection.",
           "correct": false,
-          "feedback": "The success path runs the statement and the audit insert on the same connection; the limit is not the driver's."
+          "feedback": "A successful write runs the statement and the audit insert on the same connection, so the driver sets no such limit."
         },
         {
           "key": "c",
           "text": "The failed statement holds a lock on `mcp_audit_log` until the connection closes.",
           "correct": false,
-          "feedback": "The statement touched a seeded table, not the audit table, and its locks end with the rollback."
+          "feedback": "The statement was aimed at another table, and its locks end with the rollback."
         },
         {
           "key": "d",
           "text": "Failures go to the read pool, which only a fresh connection can reach.",
           "correct": false,
-          "feedback": "The failure row must come from the write pool; giving it the read pool is the mistake section 9 prints."
+          "feedback": "The failure row has to come from the write pool. Section 5 shows what happens with the read pool: the row is refused, and the failure is lost."
         }
       ],
-      "explanation": "Section 5's failure trace: `ROLLBACK`, then `acquire: write pool` and the failure insert. The insert cannot ride on the rolled-back transaction because everything written inside it went with the rollback, so `_record_failure` writes on a new write-pool connection.",
+      "explanation": "Section 5 shows the trace of a failure: `ROLLBACK`, then `acquire: write pool`, then the failure row. The rollback takes with it whatever the transaction wrote, so the row has to be a second write on a new connection.",
       "hints": [
-        "Ask what a rollback does to every row the transaction inserted."
+        "Ask what a rollback does to every row that the transaction inserted."
       ]
     },
     {
@@ -258,7 +258,7 @@
       "outcomes": [
         "o2"
       ],
-      "section": "2",
+      "section": "6",
       "est_minutes": 4,
       "tags": [
         "postgresql",
@@ -266,39 +266,39 @@
         "audit"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "`mcp_writer` creates `mcp_audit_log` at startup. An operator then runs `REVOKE UPDATE, DELETE ON mcp_audit_log FROM mcp_writer` to make the trail append-only for the write path. Does that work?",
+      "updated": "2026-12-24",
+      "prompt": "An operator gives `mcp_audit_log` to another role and removes the table creation from the startup. That role grants `mcp_writer` `INSERT` on the table, and nothing else. A user then approves `UPDATE orders SET status = 'shipped' WHERE id = 12`. What does the database hold afterwards?",
       "select": "single",
       "options": [
         {
           "key": "a",
-          "text": "Yes; a revoke binds every role, the table's creator included, until a superuser re-grants it.",
+          "text": "The change without an audit row, because only the second statement was refused.",
           "correct": false,
-          "feedback": "PostgreSQL treats an owner as holding every grant option on its table, so the owner can re-grant itself whatever was revoked."
+          "feedback": "Both statements are in one transaction. When the audit insert is refused, the change goes too."
         },
         {
           "key": "b",
-          "text": "No; `mcp_writer` owns the table, so it can re-grant itself and can drop the table.",
+          "text": "Neither the change nor any audit row, because each audit insert is refused.",
           "correct": true,
-          "feedback": "Ownership carries the grant options and the right to drop; an append-only trail needs a table owned by a different role that grants `mcp_writer` only what the insert needs."
+          "feedback": "The insert returns the new `id`, which needs `SELECT` on that column, and takes a number from the sequence, which needs `USAGE`. The failure row uses the same insert."
         },
         {
           "key": "c",
-          "text": "No; `mcp_readonly` can still delete rows, through its `SELECT` grant.",
+          "text": "The change and its audit row, because an insert needs only `INSERT`.",
           "correct": false,
-          "feedback": "`SELECT` does not allow `DELETE`, and every `mcp_readonly` transaction is read-only anyway."
+          "feedback": "This insert also reads back the new `id` and takes a number from a sequence. Both need a grant of their own."
         },
         {
           "key": "d",
-          "text": "Yes, as long as `ENABLE_WRITES` stays false afterwards.",
+          "text": "No change, and one failure row that was written on a new connection.",
           "correct": false,
-          "feedback": "With writes switched off nothing writes to the table at all; the question is what a compromised write path could do with the switch on."
+          "feedback": "The new connection logs in as the same role, with the same missing grants, so the failure row is refused as well."
         }
       ],
-      "explanation": "Section 2: because `mcp_writer` creates the audit table it owns it, and an owner can always re-grant its own privileges and drop the table. The revoke narrows the role only for as long as the role cooperates; append-only for the write path needs the table to belong to someone else.",
+      "explanation": "Section 6 lists what `INSERT ... RETURNING id` needs: `INSERT` on the table, `SELECT` on `id`, and `USAGE` on the sequence. Without the last two the audit insert fails, and Section 5 shows what follows: the change is rolled back, the failure row is refused as well, and the tool answers `failed` with `audit_id` 0.",
       "hints": [
-        "Ask who owns a table that a role creates.",
-        "Then ask what an owner can do that no revoke takes away."
+        "The audit insert ends in `RETURNING id`. Ask which privileges that takes.",
+        "Then follow the transaction, and after it the attempt to record the failure."
       ]
     },
     {
@@ -316,8 +316,8 @@
         "pools"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "Count the write-pool connections `write_database` acquires after the human approves: (1) for a statement that commits, and (2) for a statement that fails and whose failure row is recorded.",
+      "updated": "2026-12-24",
+      "prompt": "Count the connections that `write_database` takes from the write pool after the user has approved: (1) for a statement that is committed, and (2) for a statement that fails and whose failure is recorded.",
       "answer": {
         "parts": [
           {
@@ -335,9 +335,9 @@
         ]
       },
       "precision_note": "snippets/transaction_trace.py prints one 'acquire: write pool' in the committed trace and two in the failure trace (steps 1 and 5).",
-      "explanation": "Section 5: a committed write runs the statement and its audit insert inside one transaction on one connection. A failed write rolls that transaction back and then acquires a second write-pool connection for the failure row, because the first transaction no longer exists.",
+      "explanation": "Section 5: a committed write runs the statement and its audit insert in one transaction, on one connection. A failed write rolls that transaction back, and then takes a second connection from the write pool for the failure row.",
       "hints": [
-        "Follow the success trace: is a second acquire needed when the audit row rides on the same connection?"
+        "Follow the trace of a success: does the audit row need a connection of its own?"
       ]
     },
     {
@@ -355,22 +355,22 @@
         "consent"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "A client whose user always accepts with `confirm` true calls `write_database` five times on a server with `ENABLE_WRITES=true` and a write pool open, with these arguments in order. How many confirmation dialogs does the user see in total?",
+      "updated": "2026-12-24",
+      "prompt": "A client whose user always accepts with `confirm` true calls `write_database` five times, with these arguments in this order. The server has `ENABLE_WRITES=true` and an open write pool. How many questions does the user see in total?",
       "stimulus": {
         "kind": "code",
         "language": "text",
-        "content": "{\"sql\": \"DELETE FROM users\"}\n{\"sql\": \"UPDATE users SET active = false WHERE id = 3\", \"dry_run\": true}\n{\"sql\": \"TRUNCATE TABLE users\"}\n{\"sql\": \"DELETE FROM orders WHERE id = 4242\"}\n{\"sql\": \"DELETE FROM orders WHERE id = 4242\"}"
+        "content": "{\"sql\": \"UPDATE products SET in_stock = 0\"}\n{\"sql\": \"DELETE FROM orders WHERE id = 12\", \"dry_run\": true}\n{\"sql\": \"DROP TABLE orders\"}\n{\"sql\": \"UPDATE products SET in_stock = 5 WHERE id = 6\"}\n{\"sql\": \"UPDATE products SET in_stock = 5 WHERE id = 6\"}"
       },
       "answer": {
         "value": 2,
         "tolerance": 0,
-        "unit": "dialogs"
+        "unit": "questions"
       },
-      "precision_note": "snippets/write_gates.py, with its stand-in write pool open, prints 'questions asked: 0' for DELETE FROM users, TRUNCATE TABLE users and the dry run; snippets/confirm_wire.py, with its stand-in pool, prints asked=1 for each answered call of DELETE FROM orders WHERE id = 4242, so 0 + 0 + 0 + 1 + 1.",
-      "explanation": "Sections 3 and 4: a statement the validator refuses and a dry run return before the resolver asks anybody, so the first three calls show nothing. Each of the last two is a separate call with a valid statement and a write pool to run it, and each asks once. With no write pool the resolver would return its stand-in for those two as well, and the total would be 0.",
+      "precision_note": "Statements 1 (no WHERE) and 3 (DROP) are refused, and 2 is a dry run: snippets/write_gates.py prints 'questions asked: 0' for such calls. Statements 4 and 5 ask once each, as in snippets/confirm_wire.py. So 0 + 0 + 0 + 1 + 1.",
+      "explanation": "Sections 3 and 4: nobody is asked about a statement that will be refused, nor about a dry run. The first statement has no `WHERE`, the second is a dry run, and the third is a schema change. The last two are valid, and each is a call of its own, so each asks once. Without a write pool the total would be 0.",
       "hints": [
-        "Mark which calls the resolver answers with its stand-in instead of a question.",
+        "Mark the calls for which the resolver has nothing to ask.",
         "Two calls with the same arguments are still two calls."
       ]
     },
@@ -382,25 +382,25 @@
       "outcomes": [
         "o1"
       ],
-      "section": "9",
+      "section": "4",
       "est_minutes": 2,
       "tags": [
         "capabilities",
         "errors"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "A test opens `Client(mcp)` on the analyst server with no `elicitation_callback`, sets `ENABLE_WRITES=true`, and calls `write_database` with `{\"sql\": \"DELETE FROM orders WHERE id = 4242\"}`. Which JSON-RPC error code does the call raise?",
+      "updated": "2026-12-24",
+      "prompt": "A test opens `Client(mcp)` on the analyst server without an `elicitation_callback`. The server has `ENABLE_WRITES=true` and an open write pool. The test calls `write_database` with `{\"sql\": \"UPDATE products SET in_stock = 5 WHERE id = 6\"}`. Which JSON-RPC error code does the call raise?",
       "answer": {
         "value": -32021,
         "tolerance": 0,
         "unit": ""
       },
-      "precision_note": "snippets/confirm_wire.py prints 'MCPError -32021: Client did not declare the form elicitation capability required by resolver ...'.",
-      "explanation": "Section 9: without a callback the client declares no elicitation capability, and the MRTR page forbids an `inputRequests` entry for a capability the client did not declare. The resolver therefore cannot ask, and the call fails with `-32021` (`MISSING_REQUIRED_CLIENT_CAPABILITY`), naming the resolver and the missing capability.",
+      "precision_note": "snippets/confirm_wire.py prints 'MCPError -32021: Client did not declare the form elicitation capability required by resolver ...' for another valid statement, with its stand-in write pool open.",
+      "explanation": "Section 4: without a callback, the client does not declare that it can show a form. A server must not ask for something that the client did not declare, so the call fails with `-32021`, and the message names the resolver and the missing capability.",
       "hints": [
-        "A server may not ask a question the client has not declared it can answer.",
-        "The code is the MCP-specific one about a missing client capability."
+        "A server may not ask a question that the client has not said it can answer.",
+        "It is the MCP error for a missing client capability."
       ]
     },
     {
@@ -418,17 +418,17 @@
         "comments"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "`write_database` receives `update  users   set active = false where id = 3 /* and everything else */`. Ignoring letter case, write the statement text that the confirmation prompt shows the human.",
+      "updated": "2026-12-24",
+      "prompt": "`write_database` receives `delete  from   products where sku = 'MS-002'  -- approved by the shop manager`. Ignoring letter case, write the statement that the confirmation question shows to the user.",
       "answer": {
-        "model": "`UPDATE users SET active = FALSE WHERE id = 3`",
+        "model": "`DELETE FROM products WHERE sku = 'MS-002'`",
         "accept": [
-          "^(?![\\s\\S]*\\b(?:not|never|n't)\\s+(?:\\w+\\s+){0,2}?[`\\\"']?update\\b)[\\s\\S]*?\\bupdate\\s+users\\s+set\\s+active\\s*=\\s*false\\s+where\\s+id\\s*=\\s*3\\b(?!\\s*(?:and\\b|or\\b|,|\\d|[-+*/<>=|]))[\\s\\S]*$"
+          "^(?![\\s\\S]*(?:\\b(?:not|never)\\b|n't)\\s+(?:\\w+\\s+){0,2}?[`\"']?delete\\b)(?![\\s\\S]*(?:--|/\\*|shop manager))[\\s\\S]*?\\bdelete\\s+from\\s+products\\s+where\\s+sku\\s*=\\s*'ms-002'(?!\\s*(?:and\\b|or\\b|[-+*/<>=|]))[\\s\\S]*$"
         ]
       },
-      "explanation": "Section 4: `plan.sql` is regenerated from the parse tree with `comments=False`, so the whitespace is normalized and the comment is dropped. The prompt, the audit row and the executed statement are that one string, and there is nowhere left to hide text from the person reading the dialog.",
+      "explanation": "Section 4: the question is built from `plan.sql`, which is written new from the parse tree with `comments=False`. The spacing becomes regular, and the comment is gone. The question, PostgreSQL, and the audit row all get this one string.",
       "hints": [
-        "The prompt is built from `plan.sql`, which is regenerated rather than copied.",
+        "The question shows `plan.sql`, which is rebuilt and not copied.",
         "Ask what `comments=False` removes."
       ]
     },
@@ -447,17 +447,17 @@
         "cancel"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "The user closes the confirmation dialog without choosing, so the client answers with `action: \"cancel\"`. Which `status` value does `write_database` return?",
+      "updated": "2026-12-24",
+      "prompt": "The user closes the confirmation form without choosing, so the client answers with `action: \"cancel\"`. Which `status` does `write_database` return?",
       "answer": {
         "model": "`declined`",
         "accept": [
-          "^(?![\\s\\S]*\\b(?:not|never|n't|isn't)\\s+(?:\\w+\\s+){0,2}?[`\\\"']?declined)(?![\\s\\S]*\\b(?:committed|failed|rejected|disabled|dry_run|either|maybe|probably|perhaps)\\b)(?![\\s\\S]*\\bdeclined[`\\\"']?\\s+or\\b)(?![\\s\\S]*\\b(?:status|returns?|is|gives?)\\s+(?:\\w+\\s+){0,2}?[`\\\"']?cancell?ed\\b)[\\s\\S]*\\bdeclined\\b[\\s\\S]*$"
+          "^(?![\\s\\S]*\\b(?:not|never|n't|isn't)\\s+(?:\\w+\\s+){0,2}?[`\\\"']?declined)(?![\\s\\S]*\\b(?:committed|failed|rejected|disabled|dry_run|unknown|either|maybe|probably|perhaps)\\b)(?![\\s\\S]*\\bdeclined[`\\\"']?\\s+or\\b)(?![\\s\\S]*\\b(?:status|returns?|is|gives?)\\s+(?:\\w+\\s+){0,2}?[`\\\"']?cancell?ed\\b)[\\s\\S]*\\bdeclined\\b[\\s\\S]*$"
         ]
       },
-      "explanation": "Section 4: a cancel lands as a plain `complete` result with `status: \"declined\"` and the detail `The confirmation prompt was dismissed.`. The tool keeps decline and cancel apart in the detail, but neither is an error and neither runs anything.",
+      "explanation": "Section 4: a cancel comes back as an ordinary `complete` result with `status: \"declined\"` and the detail `The confirmation prompt was dismissed.` The detail keeps decline and cancel apart. Neither is an error, and neither runs anything.",
       "hints": [
-        "The tool's statuses are disabled, rejected, dry_run, declined, committed and failed."
+        "The statuses are disabled, rejected, dry_run, declined, committed, failed, and unknown."
       ]
     },
     {
@@ -475,7 +475,7 @@
         "audit"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-24",
       "prompt": "A write has failed and its transaction has rolled back. From which of the server's two pools must the connection that records the failure come?",
       "answer": {
         "model": "The write pool.",
@@ -483,9 +483,9 @@
           "^(?![\\s\\S]*\\b(?:either|both|any|maybe|perhaps|probably|unsure)\\b)(?![\\s\\S]*\\b(?:not|never|n't)\\s+(?:\\w+\\s+){0,2}?(?:from\\s+)?(?:the\\s+)?(?:mcp_)?writ)(?![\\s\\S]*\\b(?:from|use|uses|using|on|is|answer:?)\\s+(?:the\\s+|a\\s+)?(?:\\w+\\s+)?read(?:[- ]?only)?[\\s_]+(?:pool|connection|role)\\b)(?!\\s*(?:the\\s+)?read\\b)(?![\\s\\S]*\\bwrite\\s+read\\b)[\\s\\S]*\\b(?:write|writer|mcp_writer)\\b[\\s\\S]*$"
         ]
       },
-      "explanation": "Sections 2 and 5: the failure row is a second write after the rollback, on a fresh connection, and it must come from the write pool. The read-only role runs every transaction read-only, so a failure path given the read pool records no failures at all.",
+      "explanation": "Sections 2 and 5: the failure row is a second write, made after the rollback on a new connection, and that connection has to come from the write pool. The read-only role would refuse the insert, and no failure would ever be recorded.",
       "hints": [
-        "The failure row is itself an insert."
+        "The row that records the failure is an insert too."
       ]
     },
     {
@@ -503,7 +503,7 @@
         "trace"
       ],
       "status": "reviewed",
-      "updated": "2026-12-21",
+      "updated": "2026-12-24",
       "prompt": "Put the calls of an approved write whose statement fails, and whose failure is recorded, in the order `write_database` makes them.",
       "items": [
         {
@@ -539,9 +539,9 @@
         "e",
         "c"
       ],
-      "explanation": "Section 5's failure trace, recorded by `transaction_trace.py`: acquire, `BEGIN`, execute, `ROLLBACK`, acquire again, and the failure insert. The second acquire comes after the rollback because the first transaction, and anything written inside it, is gone.",
+      "explanation": "Section 5 has the trace, recorded by `transaction_trace.py`: acquire, `BEGIN`, execute, `ROLLBACK`, acquire again, and the insert of the failure row. The second connection comes after the rollback, because the first transaction is over by then.",
       "hints": [
-        "The failure row cannot be written until the server knows the statement failed and the transaction is over."
+        "The server can record the failure only after it knows of it, and after the transaction is over."
       ]
     },
     {
@@ -559,7 +559,7 @@
         "provenance"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-24",
       "prompt": "Match each column of `mcp_audit_log` to where its value comes from. Two sources on the right match nothing.",
       "left": [
         {
@@ -598,7 +598,7 @@
         },
         {
           "key": "s",
-          "text": "the reason typed by the approving human"
+          "text": "the reason entered in the confirmation form"
         },
         {
           "key": "t",
@@ -620,65 +620,9 @@
         "d": "s",
         "e": "t"
       },
-      "explanation": "Section 6 walks the fields: `operation` from the tree's root node, `sql_text` from `plan.sql` regenerated with `comments=False`, `affected_rows` from the command tag, `note` from the confirmation form, and `actor` from `AUDIT_ACTOR`. The model's raw string and an estimated count feed no column.",
+      "explanation": "Section 6: `operation` comes from the root of the parse tree, and `sql_text` is `plan.sql`, written new without comments. `affected_rows` comes from the command tag, `note` from the confirmation form, and `actor` from `AUDIT_ACTOR`. No column holds the text exactly as the model sent it, or an estimated count.",
       "hints": [
-        "None of the columns stores the model's text verbatim."
-      ]
-    },
-    {
-      "id": "mcp-014-q15",
-      "type": "code",
-      "track": "run",
-      "difficulty": 2,
-      "outcomes": [
-        "o4"
-      ],
-      "section": "2",
-      "est_minutes": 6,
-      "tags": [
-        "fallback",
-        "configuration"
-      ],
-      "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "This function picks the URL the write pool opens against. It carries the fallback the project removed. Fix it so that the write pool never opens against the read-only role, and so that an empty `DATABASE_WRITE_URL` counts as unset, as `Database.write_url` treats it.",
-      "kind": "fix",
-      "language": "python",
-      "starter": "def write_url(env):\n    \"\"\"Return the URL the write pool should open against, or None.\n\n    `env` is a mapping like os.environ. DATABASE_WRITE_URL names the write\n    role and DATABASE_URL names the read-only role.\n    \"\"\"\n    return env.get(\"DATABASE_WRITE_URL\", env.get(\"DATABASE_URL\"))\n",
-      "solution": "def write_url(env):\n    \"\"\"Return the URL the write pool should open against, or None.\n\n    `env` is a mapping like os.environ. DATABASE_WRITE_URL names the write\n    role and DATABASE_URL names the read-only role.\n    \"\"\"\n    return env.get(\"DATABASE_WRITE_URL\") or None\n",
-      "tests": "\nREAD = \"postgresql://mcp_readonly:readonly_password@localhost:5432/analytics\"\nWRITE = \"postgresql://mcp_writer:writer_password@localhost:5432/analytics\"\nassert write_url({\"DATABASE_URL\": READ}) is None, \"only the read URL set: there is no write pool\"\nassert write_url({\"DATABASE_URL\": READ, \"DATABASE_WRITE_URL\": WRITE}) == WRITE\nassert write_url({\"DATABASE_WRITE_URL\": WRITE}) == WRITE\nassert write_url({\"DATABASE_URL\": READ, \"DATABASE_WRITE_URL\": \"\"}) is None, \"an empty value counts as unset\"\nassert write_url({}) is None\nfor env in ({\"DATABASE_URL\": READ}, {\"DATABASE_URL\": READ, \"DATABASE_WRITE_URL\": \"\"}):\n    assert write_url(env) != READ, \"the write pool must never open against the read-only role\"\nprint(\"all write_url tests passed\")\n",
-      "explanation": "Section 2: the fallback made the write pool the read-only role whenever only `DATABASE_URL` was set, which turned a clear startup condition into a confusing failure at the database. Returning the write URL or `None`, and nothing else, keeps the two-role design a boundary: with no write URL there is no write pool, and the tool says so.",
-      "hints": [
-        "The read URL must never be a candidate.",
-        "`env.get(key)` returns an empty string as it is; decide what an empty value should mean."
-      ]
-    },
-    {
-      "id": "mcp-014-q16",
-      "type": "code",
-      "track": "run",
-      "difficulty": 3,
-      "outcomes": [
-        "o2"
-      ],
-      "section": "5",
-      "est_minutes": 12,
-      "tags": [
-        "transactions",
-        "audit"
-      ],
-      "status": "reviewed",
-      "updated": "2026-10-09",
-      "prompt": "`write(db, sql)` should behave like `write_database` after approval: the statement and its success audit row in one transaction; on a `DatabaseError`, a failure row (success false, 0 rows) on a fresh `db.connection()` after the rollback; and if that row cannot be written either, `audit_id` 0 and no exception. `db.transaction()` yields a connection and rolls back if a call inside it failed; `c.execute(sql)` returns a tag such as `UPDATE 1`; `c.insert_audit(sql, success, rows)` returns an id. Fix it.",
-      "kind": "fix",
-      "language": "python",
-      "starter": "def write(db, sql):\n    \"\"\"Run one statement with its audit row, as write_database does.\n\n    Returns {\"status\": \"committed\" or \"failed\", \"audit_id\": int, \"rows\": int}.\n    \"\"\"\n    with db.transaction() as c:\n        try:\n            tag = c.execute(sql)\n            rows = int(tag.split()[-1])\n            audit_id = c.insert_audit(sql, True, rows)\n            return {\"status\": \"committed\", \"audit_id\": audit_id, \"rows\": rows}\n        except DatabaseError:\n            audit_id = c.insert_audit(sql, False, 0)\n            return {\"status\": \"failed\", \"audit_id\": audit_id, \"rows\": 0}\n",
-      "solution": "def write(db, sql):\n    \"\"\"Run one statement with its audit row, as write_database does.\n\n    Returns {\"status\": \"committed\" or \"failed\", \"audit_id\": int, \"rows\": int}.\n    \"\"\"\n    try:\n        with db.transaction() as c:\n            tag = c.execute(sql)\n            rows = int(tag.split()[-1])\n            audit_id = c.insert_audit(sql, True, rows)\n    except DatabaseError:\n        # The transaction has rolled back; record the failure on a new connection.\n        try:\n            with db.connection() as fresh:\n                audit_id = fresh.insert_audit(sql, False, 0)\n        except DatabaseError:\n            audit_id = 0  # never lose the original failure behind a second one\n        return {\"status\": \"failed\", \"audit_id\": audit_id, \"rows\": 0}\n    return {\"status\": \"committed\", \"audit_id\": audit_id, \"rows\": rows}\n",
-      "tests": "\nfrom contextlib import contextmanager\n\n\nclass DatabaseError(Exception):\n    pass\n\n\nclass FakeDB:\n    \"\"\"A tiny stand-in with PostgreSQL's transaction rules.\n\n    A statement or insert that fails inside a transaction aborts it: every\n    later call on that connection fails, and leaving the block rolls back.\n    \"\"\"\n\n    def __init__(self, tag=\"UPDATE 1\", fail_sql=False, fail_audit=False):\n        self.tag, self.fail_sql, self.fail_audit = tag, fail_sql, fail_audit\n        self.applied, self.audit, self.next_id = [], [], 1\n\n    @contextmanager\n    def transaction(self):\n        c = Conn(self, in_tx=True)\n        try:\n            yield c\n        except BaseException:\n            raise\n        else:\n            if not c.aborted:\n                self.applied += c.pending_sql\n                self.audit += c.pending_audit\n\n    @contextmanager\n    def connection(self):\n        yield Conn(self, in_tx=False)\n\n\nclass Conn:\n    def __init__(self, db, in_tx):\n        self.db, self.in_tx, self.aborted = db, in_tx, False\n        self.pending_sql, self.pending_audit = [], []\n\n    def _fail(self, message):\n        if self.in_tx:\n            self.aborted = True\n        raise DatabaseError(message)\n\n    def execute(self, sql):\n        if self.aborted:\n            raise DatabaseError(\"current transaction is aborted\")\n        if self.db.fail_sql:\n            self._fail(\"permission denied for table orders\")\n        (self.pending_sql if self.in_tx else self.db.applied).append(sql)\n        return self.db.tag\n\n    def insert_audit(self, sql, success, rows):\n        if self.aborted:\n            raise DatabaseError(\"current transaction is aborted\")\n        if self.db.fail_audit:\n            self._fail(\"permission denied for table mcp_audit_log\")\n        row_id = self.db.next_id\n        self.db.next_id += 1\n        (self.pending_audit if self.in_tx else self.db.audit).append((row_id, sql, success, rows))\n        return row_id\n\n\nSQL = \"UPDATE users SET active = FALSE WHERE id = 3\"\n\ndb = FakeDB()\nassert write(db, SQL) == {\"status\": \"committed\", \"audit_id\": 1, \"rows\": 1}\nassert db.applied == [SQL] and db.audit == [(1, SQL, True, 1)]\n\ndb = FakeDB(tag=\"DELETE 2\")\nassert write(db, \"DELETE FROM orders WHERE id < 3\")[\"rows\"] == 2, \"the count is the tag's last field\"\ndb = FakeDB(tag=\"INSERT 0 3\")\nassert write(db, \"INSERT INTO users (email) VALUES ('a@x'), ('b@x'), ('c@x')\")[\"rows\"] == 3, \"an INSERT tag has three fields; the count is the last\"\n\ndb = FakeDB(fail_sql=True)\nresult = write(db, SQL)\nassert result[\"status\"] == \"failed\" and result[\"rows\"] == 0\nassert db.applied == [], \"a failed statement changes nothing\"\nassert [(s, ok) for _, s, ok, _ in db.audit] == [(SQL, False)], \"the failure must be recorded\"\nassert result[\"audit_id\"] == db.audit[0][0]\n\ndb = FakeDB(fail_audit=True)\nresult = write(db, SQL)\nassert db.applied == [], \"a change whose audit row failed must roll back with it\"\nassert result == {\"status\": \"failed\", \"audit_id\": 0, \"rows\": 0}, \"a lost failure row is reported as id 0\"\nassert db.audit == []\nprint(\"all write tests passed\")\n",
-      "explanation": "Section 5: after a failed statement the transaction is aborted, so an audit insert on the same connection fails and would be rolled back anyway. The failure row has to be a second write on a new connection after the rollback, wrapped so that losing it never hides the original failure; the success row stays inside the transaction so that a failed audit insert rolls the change back.",
-      "hints": [
-        "Move the error handling outside the `with db.transaction()` block, so the rollback has happened before the failure is recorded.",
-        "The failure insert itself can fail; catch that too and report id 0."
+        "No column stores the model's text exactly as it was sent."
       ]
     },
     {
@@ -697,11 +641,11 @@
         "critique"
       ],
       "status": "reviewed",
-      "updated": "2026-10-09",
+      "updated": "2026-12-24",
       "prompt": "A teammate proposes `delete_rows(table: str, where: str, approved: bool = False)`. When `approved` is true it builds `DELETE FROM {table} WHERE {where}`, runs it on the server's only pool, and then inserts an audit row on a new connection. Critique the design against this post and describe the version that is defensible.",
       "kind": "critique",
       "answer_length": "half a page",
-      "solution": "1. **The approval is forgeable.** `approved` is in the published input schema, so the model can set it to true. The approval must be a parameter annotated `Annotated[ElicitationResult[T], Resolve(f)]`, which the SDK strips from the schema and fills only from the human's answer over MRTR.\n2. **No deployment switch.** Nothing keeps a server that should never write from writing. Add `ENABLE_WRITES`, off by default, checked first.\n3. **One pool, one role.** Reads and writes share a login, so a bug in the read path can borrow write privileges. Writes need a second role (`mcp_writer`) on its own pool, with no fallback to the read URL.\n4. **String-built SQL with no validation.** `table` and `where` are interpolated, so `where` can be `true` or carry a second statement. Accept one statement, parse it, allow only `INSERT`, `UPDATE`, `DELETE`, require a `WHERE`, and regenerate it with comments removed so the prompt, the audit row and the executed text are one string.\n5. **The audit row is not atomic with the change.** Inserted afterwards on another connection, it can fail after the delete committed, leaving an unlogged change. The success row belongs inside the statement's transaction, on the same connection; only the failure row goes on a fresh write-pool connection, after the rollback, and swallows its own errors.\n6. **Consent is spent badly.** Ask only after validation, offer a dry run first, never ask for a statement that will be refused, and build the question purely from the arguments so the retry matches the recorded answer.",
+      "solution": "1. **The approval is forgeable.** `approved` is in the published input schema, so the model can set it to true. The approval must be a parameter annotated `Annotated[ElicitationResult[T], Resolve(f)]`, which the SDK strips from the schema and fills only from its resolver, which asks the client for the user's answer.\n2. **No deployment switch.** Nothing keeps a server that should never write from writing. Add `ENABLE_WRITES`, off by default, checked first.\n3. **One pool, one role.** Reads and writes share a login, so a bug in the read path can borrow write privileges. Writes need a second role (`mcp_writer`) on its own pool, with no fallback to the read URL.\n4. **String-built SQL with no validation.** `table` and `where` are interpolated, so `where` can be `true` or carry a second statement. Accept one statement, parse it, allow only `INSERT`, `UPDATE`, `DELETE`, require a `WHERE`, and regenerate it with comments removed so the prompt, the audit row and the executed text are one string.\n5. **The audit row is not atomic with the change.** Inserted afterwards on another connection, it can fail after the delete committed, leaving an unlogged change. The success row belongs inside the statement's transaction, on the same connection; only the failure row goes on a fresh write-pool connection, after the rollback, and swallows its own errors.\n6. **The question comes at the wrong time.** Ask only after validation, offer a dry run first, never ask for a statement that will be refused, and build the question purely from the arguments so the retry matches the recorded answer.",
       "rubric": [
         {
           "criterion": "Identifies `approved` as forgeable and replaces it with a `Resolve`-backed parameter hidden from the schema",
@@ -724,10 +668,10 @@
           "points": 2
         }
       ],
-      "explanation": "Section 1 names the four gates, and sections 2 to 5 show each one: the switch, the second role with no fallback, the human through an approval the model cannot see, and one transaction holding the change and its audit row. The proposal misses all four, and its audit row can disagree with the database.",
+      "explanation": "Section 1 names the four gates, and Sections 2 to 5 build them: the switch, the second role without a fallback, a question whose answer the model cannot fill in, and one transaction that holds the change and its audit row. The proposal has none of the four, and its audit row can disagree with the data.",
       "hints": [
-        "Check the proposal against the four gates of section 1, one at a time.",
-        "For the audit row, ask what happens if the insert fails after the delete committed."
+        "Hold the proposal against the four gates of Section 1, one at a time.",
+        "For the audit row, ask what happens if the insert fails after the delete was committed."
       ]
     },
     {
@@ -746,8 +690,8 @@
         "stand-in"
       ],
       "status": "reviewed",
-      "updated": "2026-12-21",
-      "prompt": "Post 08's `terminate_process` resolver always returns an `Elicit`. This post's `_confirm_write` sometimes returns `DeclinedElicitation()` instead. Explain what the tool body receives in that case under `mcp==2.3.0`, why `write_database` is still correct, and what an author must do before adding a no-ask branch to post 08's resolver.",
+      "updated": "2026-12-24",
+      "prompt": "The resolver for `terminate_process` in post 08 always returns an `Elicit`. This post's `_confirm_write` sometimes returns `DeclinedElicitation()` instead. Explain what the tool's body receives in that case under `mcp==2.3.0`, why `write_database` is still correct, and what an author must do before post 08's resolver gets a case in which it does not ask.",
       "kind": "connect",
       "answer_length": "one or two paragraphs",
       "connects": [
@@ -772,10 +716,10 @@
           "points": 1
         }
       ],
-      "explanation": "Section 4 prints the stand-in caveat and shows the ordering in `write_database` that makes it harmless. Post 08's resolver always elicits, so the hazard appears only when a no-ask branch is added without the matching check in the body.",
+      "explanation": "Section 4 shows the stand-in, and the order of the checks in `write_database` that makes it harmless. Post 08's resolver always asks, so the danger appears only when somebody adds a case without a question and forgets the matching check in the body.",
       "hints": [
-        "Run or read `resolver_spellings.py`'s last line.",
-        "Compare the four no-ask conditions in `_confirm_write` with the first four checks in `write_database`'s body."
+        "Look again at the line that `resolver_spellings.py` prints for the stand-in.",
+        "Compare the four cases without a question in `_confirm_write` with the first four checks in the body of `write_database`."
       ]
     }
   ]

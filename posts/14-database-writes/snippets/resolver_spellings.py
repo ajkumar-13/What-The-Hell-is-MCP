@@ -1,14 +1,15 @@
-"""Post 14, section 4: three ways to annotate a resolved approval, and the stand-in a resolver can return.
+"""Three ways to annotate an approval, and what a resolver's stand-in turns into.
 
-Registers small tools on a throwaway MCPServer, one per spelling of the
-approval parameter, and calls each through an in-memory client whose user
-accepts, declines, or cancels. Prints what the tool body received, or what the
-model got back. The third spelling is refused when the decorator runs. Last, a
-resolver that returns a DeclinedElicitation() instead of an Elicit, as the
-project's _confirm_write does for its four no-ask cases, shows what the tool
-body receives in that case.
+Each spelling gets a small tool on a throwaway server, and a user who accepts,
+declines, or cancels. The script prints what the tool's body received, or what
+the client got back instead. Compare the three answers of the first spelling
+with those of the second. The third spelling is refused at registration.
 
-Needs only the SDK, so it runs in the root environment as it is.
+At the end, a resolver returns a DeclinedElicitation() instead of a question, as
+the project's _confirm_write does when there is nothing to ask. Look at the type
+that reaches the body.
+
+The script needs only the SDK.
 """
 
 from __future__ import annotations

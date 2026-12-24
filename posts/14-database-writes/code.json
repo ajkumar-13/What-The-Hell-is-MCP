@@ -1,0 +1,62 @@
+{
+  "standard": "2.1.0",
+  "post": "mcp-014",
+  "questions": [
+    {
+      "id": "mcp-014-q15",
+      "type": "code",
+      "track": "run",
+      "difficulty": 2,
+      "outcomes": [
+        "o4"
+      ],
+      "section": "2",
+      "est_minutes": 6,
+      "tags": [
+        "fallback",
+        "configuration"
+      ],
+      "status": "reviewed",
+      "updated": "2026-12-24",
+      "prompt": "This function chooses the address for the write pool. It still has the fallback that the project removed. Repair it, so that the write pool never opens with the read-only role, and so that an empty `DATABASE_WRITE_URL` counts as not set, as in `Database.write_url`.",
+      "kind": "fix",
+      "language": "python",
+      "starter": "def write_url(env):\n    \"\"\"Return the URL the write pool should open against, or None.\n\n    `env` is a mapping like os.environ. DATABASE_WRITE_URL names the write\n    role and DATABASE_URL names the read-only role.\n    \"\"\"\n    return env.get(\"DATABASE_WRITE_URL\", env.get(\"DATABASE_URL\"))\n",
+      "solution": "def write_url(env):\n    \"\"\"Return the URL the write pool should open against, or None.\n\n    `env` is a mapping like os.environ. DATABASE_WRITE_URL names the write\n    role and DATABASE_URL names the read-only role.\n    \"\"\"\n    return env.get(\"DATABASE_WRITE_URL\") or None\n",
+      "tests": "\nREAD = \"postgresql://mcp_readonly:readonly_password@localhost:5432/analytics\"\nWRITE = \"postgresql://mcp_writer:writer_password@localhost:5432/analytics\"\nassert write_url({\"DATABASE_URL\": READ}) is None, \"only the read URL set: there is no write pool\"\nassert write_url({\"DATABASE_URL\": READ, \"DATABASE_WRITE_URL\": WRITE}) == WRITE\nassert write_url({\"DATABASE_WRITE_URL\": WRITE}) == WRITE\nassert write_url({\"DATABASE_URL\": READ, \"DATABASE_WRITE_URL\": \"\"}) is None, \"an empty value counts as unset\"\nassert write_url({}) is None\nfor env in ({\"DATABASE_URL\": READ}, {\"DATABASE_URL\": READ, \"DATABASE_WRITE_URL\": \"\"}):\n    assert write_url(env) != READ, \"the write pool must never open against the read-only role\"\nprint(\"all write_url tests passed\")\n",
+      "explanation": "Section 2: whenever only `DATABASE_URL` was set, the fallback made the write pool the read-only role, and the mistake showed up as a confusing error at the database. Return the write address or `None`, and nothing else. Without a write address there is no write pool, and the tool says so.",
+      "hints": [
+        "The read address must never be a candidate.",
+        "`env.get(key)` returns an empty string as it is. Decide what an empty value should mean."
+      ]
+    },
+    {
+      "id": "mcp-014-q16",
+      "type": "code",
+      "track": "run",
+      "difficulty": 3,
+      "outcomes": [
+        "o2"
+      ],
+      "section": "5",
+      "est_minutes": 12,
+      "tags": [
+        "transactions",
+        "audit"
+      ],
+      "status": "reviewed",
+      "updated": "2026-12-24",
+      "prompt": "`write(db, sql)` should behave like `write_database` after approval: the statement and its success audit row in one transaction; on a `DatabaseError`, a failure row (success false, 0 rows) on a fresh `db.connection()` after the rollback; and if that row cannot be written either, `audit_id` 0 and no exception. `db.transaction()` yields a connection and rolls back if a call inside it failed; `c.execute(sql)` returns a tag such as `UPDATE 1`; `c.insert_audit(sql, success, rows)` returns an id. Fix it.",
+      "kind": "fix",
+      "language": "python",
+      "starter": "def write(db, sql):\n    \"\"\"Run one statement with its audit row, as write_database does.\n\n    Returns {\"status\": \"committed\" or \"failed\", \"audit_id\": int, \"rows\": int}.\n    \"\"\"\n    with db.transaction() as c:\n        try:\n            tag = c.execute(sql)\n            rows = int(tag.split()[-1])\n            audit_id = c.insert_audit(sql, True, rows)\n            return {\"status\": \"committed\", \"audit_id\": audit_id, \"rows\": rows}\n        except DatabaseError:\n            audit_id = c.insert_audit(sql, False, 0)\n            return {\"status\": \"failed\", \"audit_id\": audit_id, \"rows\": 0}\n",
+      "solution": "def write(db, sql):\n    \"\"\"Run one statement with its audit row, as write_database does.\n\n    Returns {\"status\": \"committed\" or \"failed\", \"audit_id\": int, \"rows\": int}.\n    \"\"\"\n    try:\n        with db.transaction() as c:\n            tag = c.execute(sql)\n            rows = int(tag.split()[-1])\n            audit_id = c.insert_audit(sql, True, rows)\n    except DatabaseError:\n        # The transaction has rolled back; record the failure on a new connection.\n        try:\n            with db.connection() as fresh:\n                audit_id = fresh.insert_audit(sql, False, 0)\n        except DatabaseError:\n            audit_id = 0  # never lose the original failure behind a second one\n        return {\"status\": \"failed\", \"audit_id\": audit_id, \"rows\": 0}\n    return {\"status\": \"committed\", \"audit_id\": audit_id, \"rows\": rows}\n",
+      "tests": "\nfrom contextlib import contextmanager\n\n\nclass DatabaseError(Exception):\n    pass\n\n\nclass FakeDB:\n    \"\"\"A tiny stand-in with PostgreSQL's transaction rules.\n\n    A statement or insert that fails inside a transaction aborts it: every\n    later call on that connection fails, and leaving the block rolls back.\n    \"\"\"\n\n    def __init__(self, tag=\"UPDATE 1\", fail_sql=False, fail_audit=False):\n        self.tag, self.fail_sql, self.fail_audit = tag, fail_sql, fail_audit\n        self.applied, self.audit, self.next_id = [], [], 1\n\n    @contextmanager\n    def transaction(self):\n        c = Conn(self, in_tx=True)\n        try:\n            yield c\n        except BaseException:\n            raise\n        else:\n            if not c.aborted:\n                self.applied += c.pending_sql\n                self.audit += c.pending_audit\n\n    @contextmanager\n    def connection(self):\n        yield Conn(self, in_tx=False)\n\n\nclass Conn:\n    def __init__(self, db, in_tx):\n        self.db, self.in_tx, self.aborted = db, in_tx, False\n        self.pending_sql, self.pending_audit = [], []\n\n    def _fail(self, message):\n        if self.in_tx:\n            self.aborted = True\n        raise DatabaseError(message)\n\n    def execute(self, sql):\n        if self.aborted:\n            raise DatabaseError(\"current transaction is aborted\")\n        if self.db.fail_sql:\n            self._fail(\"permission denied for table orders\")\n        (self.pending_sql if self.in_tx else self.db.applied).append(sql)\n        return self.db.tag\n\n    def insert_audit(self, sql, success, rows):\n        if self.aborted:\n            raise DatabaseError(\"current transaction is aborted\")\n        if self.db.fail_audit:\n            self._fail(\"permission denied for table mcp_audit_log\")\n        row_id = self.db.next_id\n        self.db.next_id += 1\n        (self.pending_audit if self.in_tx else self.db.audit).append((row_id, sql, success, rows))\n        return row_id\n\n\nSQL = \"UPDATE users SET active = FALSE WHERE id = 3\"\n\ndb = FakeDB()\nassert write(db, SQL) == {\"status\": \"committed\", \"audit_id\": 1, \"rows\": 1}\nassert db.applied == [SQL] and db.audit == [(1, SQL, True, 1)]\n\ndb = FakeDB(tag=\"DELETE 2\")\nassert write(db, \"DELETE FROM orders WHERE id < 3\")[\"rows\"] == 2, \"the count is the tag's last field\"\ndb = FakeDB(tag=\"INSERT 0 3\")\nassert write(db, \"INSERT INTO users (email) VALUES ('a@x'), ('b@x'), ('c@x')\")[\"rows\"] == 3, \"an INSERT tag has three fields; the count is the last\"\n\ndb = FakeDB(fail_sql=True)\nresult = write(db, SQL)\nassert result[\"status\"] == \"failed\" and result[\"rows\"] == 0\nassert db.applied == [], \"a failed statement changes nothing\"\nassert [(s, ok) for _, s, ok, _ in db.audit] == [(SQL, False)], \"the failure must be recorded\"\nassert result[\"audit_id\"] == db.audit[0][0]\n\ndb = FakeDB(fail_audit=True)\nresult = write(db, SQL)\nassert db.applied == [], \"a change whose audit row failed must roll back with it\"\nassert result == {\"status\": \"failed\", \"audit_id\": 0, \"rows\": 0}, \"a lost failure row is reported as id 0\"\nassert db.audit == []\nprint(\"all write tests passed\")\n",
+      "explanation": "Section 5: after an error, PostgreSQL accepts no more statements in that transaction, so an audit insert on the same connection fails too. The failure row has to be a second write on a new connection, after the rollback, and losing it must not hide the first error. The success row stays inside the transaction, so that a failed audit insert undoes the change.",
+      "hints": [
+        "Move the error handling outside the `with db.transaction()` block. Then the rollback has happened before the failure is recorded.",
+        "The insert of the failure row can fail as well. Catch that too, and report id 0."
+      ]
+    }
+  ]
+}

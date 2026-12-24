@@ -19,6 +19,7 @@ from sqlglot import exp
 
 from .app import mcp
 from .database import DatabaseNotConfigured, db
+from .markdown import code_span, one_line
 
 log = logging.getLogger("postgres-analyst.schema")
 
@@ -129,8 +130,7 @@ def _escape(text: object) -> str:
     party can write to is untrusted input. A quoted name may contain almost any
     character: a line break would forge a whole row, and a pipe an extra cell.
     """
-    one_line = "".join(c if c.isprintable() else " " for c in str(text))
-    return one_line.replace("|", "\\|")
+    return one_line(text).replace("|", "\\|")
 
 
 async def fetch_columns(table: str | None = None) -> list[asyncpg.Record]:
@@ -215,7 +215,7 @@ def render_schema_markdown(rows: list[asyncpg.Record]) -> str:
                 lines.append("")
             tables += 1
             current = table
-            lines.append(f"## `{_escape(table)}`")
+            lines.append(f"## {code_span(one_line(table))}")
             lines.append("")
             lines.append("| Column | Type | Nullable | Key |")
             lines.append("| --- | --- | --- | --- |")
@@ -223,7 +223,7 @@ def render_schema_markdown(rows: list[asyncpg.Record]) -> str:
         nullable = "yes" if row["is_nullable"] == "YES" else "no"
         key = "PK" if row["is_primary_key"] else ""
         lines.append(
-            f"| `{_escape(row['column_name'])}` | {_escape(row['data_type'])} "
+            f"| {code_span(_escape(row['column_name']))} | {_escape(row['data_type'])} "
             f"| {nullable} | {key} |"
         )
 
@@ -246,8 +246,8 @@ def render_foreign_keys_markdown(rows: list[asyncpg.Record]) -> str:
     ]
     for row in rows:
         lines.append(
-            f"| `{_escape(row['from_table'])}` | `{_escape(row['from_column'])}` "
-            f"| `{_escape(row['to_table'])}` | `{_escape(row['to_column'])}` |"
+            f"| {code_span(_escape(row['from_table']))} | {code_span(_escape(row['from_column']))} "
+            f"| {code_span(_escape(row['to_table']))} | {code_span(_escape(row['to_column']))} |"
         )
     return "\n".join(lines)
 
