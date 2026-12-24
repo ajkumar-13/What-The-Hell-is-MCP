@@ -1,10 +1,10 @@
-"""Post 20, section 7: a Client ID Metadata Document, and the rules on its URL.
+"""A Client ID Metadata Document, and the rules for its address (Section 7).
 
-Prints an example document for a client whose `client_id` is the HTTPS URL the
-document is served from, checks that the SDK's client-registration model
-accepts it, checks the `client_id` against the URL it would be fetched from,
-and runs the SDK client's own test of whether a URL may serve as a `client_id`
-on five candidates. Nothing is fetched and nothing is served.
+The script prints an example document. Its `client_id` is the HTTPS address
+from which the document would be served. The script checks that the SDK's model
+for client registration accepts the document, and that the `client_id` matches
+that address. Then it asks the SDK's client which of five addresses may serve
+as a `client_id`. It fetches nothing and serves nothing.
 """
 
 from __future__ import annotations

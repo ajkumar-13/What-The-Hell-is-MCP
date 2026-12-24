@@ -1,10 +1,10 @@
-"""Post 20, section 9: the SDK's server-side authorization surface, read from the installed package.
+"""The SDK's interface for a resource server, read from the installed package (Section 9).
 
-Prints the SDK version, the one method of the `TokenVerifier` protocol, the
-fields of `AccessToken`, the required fields of `AuthSettings`, the three
-constructor refusals of `MCPServer`, and the defaults that keep Dynamic Client
-Registration off, together with whether the registration handler's source
-mentions a deprecation at all. Nothing is served.
+The script prints the version of the SDK, the one method of `TokenVerifier`, the
+fields of `AccessToken`, the required fields of `AuthSettings`, and the
+combinations of settings that `MCPServer` refuses. It also prints the defaults
+for Dynamic Client Registration, and whether the source of its handler mentions
+a deprecation. Nothing is served.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ class Verifier:
 
 
 class Provider:
-    """Stands in for an authorization server provider; never called."""
+    """Stands in for an authorisation server provider; never called."""
 
 
 def refusal(**kwargs) -> str:

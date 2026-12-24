@@ -4,9 +4,8 @@ Post 20 sections 4, 9 and 10. Each test here pins one figure printed in that
 post, so a change in the software development kit (SDK) that would make the post
 wrong fails the suite instead of going unnoticed.
 
-That is the entire point of this file. The post's own words are "Every response
-shown was produced by running the code"; these tests are what make that sentence
-checkable by a reader rather than a claim they have to take on trust.
+That is the entire point of this file: a reader can check what the post prints,
+and does not have to take it on trust.
 
 Every test opens its own client with `async with` in the test body. See the
 header of `conftest.py` for why a yield fixture cannot work here.
@@ -14,6 +13,7 @@ header of `conftest.py` for why a yield fixture cannot work here.
 
 from __future__ import annotations
 
+import logging
 import time
 
 import jwt
@@ -48,7 +48,7 @@ async def test_no_authorization_header_is_401_with_the_challenge():
 
 
 async def test_unknown_token_is_401():
-    """Row two. An unrecognized string is refused, and refused the same way."""
+    """Row two. An unrecognised string is refused, and refused the same way."""
     async with static_server() as client:
         response = await client.post(
             "/mcp", json=mcp_request(), headers=mcp_headers(token="nope")
@@ -77,7 +77,7 @@ async def test_valid_token_with_thin_scopes_is_403_not_401():
 
 
 async def test_good_token_reaches_the_tool():
-    """Row four. Authorization is only interesting if the allowed case works."""
+    """Row four. Authorisation is only interesting if the allowed case works."""
     async with static_server() as client:
         response = await client.post(
             "/mcp", json=mcp_request(), headers=mcp_headers(token="good-token")
@@ -90,12 +90,12 @@ async def test_good_token_reaches_the_tool():
 
 
 # ----------------------------------------------------------------------
-# The fifth test post 20 section 10 explicitly asks for
+# Section 10: the two requests with signed tokens
 # ----------------------------------------------------------------------
 
 
 async def test_token_audienced_at_another_service_is_refused():
-    """Post 20 section 10: "Add a fifth for the audience."
+    """Post 20 section 10: a token issued for another service must get `401`.
 
     This is the test that fails on a server nobody has audited. The token below
     is signed by the right authority, is unexpired, and carries the required
@@ -179,6 +179,71 @@ async def test_expired_token_is_refused():
     assert response.status_code == 401
 
 
+def _signed(**changes) -> str:
+    """A token that `JWTVerifier` accepts, with some claims changed. `...` removes one."""
+    now = int(time.time())
+    claims = {
+        "iss": issuer_for(),
+        "sub": "someone",
+        "aud": "http://127.0.0.1:8123/mcp",
+        "exp": now + 300,
+        "iat": now,
+        "scope": "system:read",
+        "client_id": "demo-client",
+    } | changes
+    claims = {name: value for name, value in claims.items() if value is not ...}
+    return jwt.encode(claims, DEMO_SIGNING_KEY, algorithm="HS256")
+
+
+async def _status(token: str) -> int:
+    async with jwt_server() as client:
+        response = await client.post("/mcp", json=mcp_request(), headers=mcp_headers(token=token))
+    return response.status_code
+
+
+async def test_a_claim_of_the_wrong_type_is_refused_and_not_converted():
+    """Correctly signed, and still a refusal: never a crash, never a converted value."""
+    wrong = [
+        {"client_id": ...}, {"client_id": None}, {"client_id": 7},
+        {"scope": None}, {"scope": ["system:read"]},
+        {"exp": [1]}, {"exp": "9999999999"}, {"nbf": [1]},
+    ]
+    for changes in wrong:
+        assert await _status(_signed(**changes)) == 401, changes
+    # No `scope` at all is a token without scopes, which is a different answer.
+    assert await _status(_signed(scope=...)) == 403
+
+
+async def test_a_clock_a_little_ahead_is_tolerated():
+    """The leeway covers `iat` and `nbf`. An expired token gets none."""
+    now = int(time.time())
+    assert await _status(_signed(iat=now + 2)) == 200
+    assert await _status(_signed(nbf=now + 2)) == 200
+    assert await _status(_signed(iat=now + 60)) == 401
+    assert await _status(_signed(nbf=now + 60)) == 401
+    assert await _status(_signed(iat=now - 600, exp=now - 1)) == 401
+
+
+async def test_a_refusal_is_logged_without_the_token(caplog):
+    """The reason, `iss` and `aud`, on one line. Never the token."""
+    caplog.set_level(logging.WARNING, logger="auth_demo.verifier")
+    forged_iss = "https://evil.example\nERROR a line of the attacker's own " + "x" * 500
+    cases = [
+        (_signed(aud="https://calendar.example.com"), "issued for another audience", "https://calendar.example.com"),
+        (_signed(scope=None), "scope is not a string", issuer_for()),
+        (_signed(iat=1, exp=int(time.time()) - 1), "expired", issuer_for()),
+        (_signed(iss=forged_iss), "InvalidIssuerError", "https://evil.example\\nERROR"),
+        ("not-a-token", "DecodeError", "unreadable"),
+    ]
+    for token, reason, claimed in cases:
+        caplog.clear()
+        assert await _status(token) == 401
+        [line] = [record.getMessage() for record in caplog.records if record.name == "auth_demo.verifier"]
+        assert reason in line and claimed in line
+        assert "\n" not in line and len(line) < 300
+        assert not any(part in line for part in token.split("."))
+
+
 def test_audience_check_handles_both_claim_shapes():
     """RFC 7519 section 4.1.3 permits `aud` to be a string or an array.
 
@@ -204,8 +269,7 @@ def test_audience_check_handles_both_claim_shapes():
 async def test_metadata_is_served_at_the_path_inserted_url():
     """RFC 9728 section 3.1 inserts the well-known segment between host and path.
 
-    Post 20 section 4 calls a client that cannot find this "the single most
-    common 'why can my client not discover my server' cause".
+    A client that tries only the root address does not find this server.
     """
     async with static_server() as client:
         response = await client.get("/.well-known/oauth-protected-resource/mcp")

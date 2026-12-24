@@ -1,15 +1,13 @@
-"""Post 20, sections 9 and 12: a token verifier that checks the audience, and the SDK's second check.
+"""A token verifier that checks the audience, and the SDK's second check (Section 9).
 
-`MyVerifier` and the `MCPServer` just below are the two listings of section 9.
-`introspect`, further down, reads a dictionary that stands in for the JWT
-library or the introspection call a real verifier makes. The script sends four
-tokens to the server in process over ASGI (no socket), then repeats the
-experiment with two careless verifiers that skip the audience check (one reports
-the token's own `aud` as the resource, the other reports this server's
-identifier whatever the token says) and with one that checks the audience but
-reports no resource at all, printing the warning the SDK logs for it. Last, the
-first careless verifier once more with `validate_token_resource` left unset, and
-the first clause of the warning the SDK raises for that.
+`MyVerifier` and the `MCPServer` below it are the two listings of the post.
+`introspect`, further down, reads a dictionary. It stands in for the JWT library
+or the introspection call of a real verifier.
+
+The script sends four tokens to the server, without opening a port. It repeats
+this with three verifiers that each leave something out, and prints the warning
+that the SDK logs for one of them. At the end it runs one of the three again
+with `validate_token_resource` unset, and prints the start of the SDK's warning.
 """
 
 from __future__ import annotations
@@ -26,13 +24,18 @@ class MyVerifier(TokenVerifier):
             return None
         audience = claims.get("aud")
         allowed = audience if isinstance(audience, list) else [audience]
-        if RESOURCE not in allowed:               # the check everyone skips
+        if RESOURCE not in allowed:               # the check that is easy to forget
+            return None
+        strings = claims.get("client_id"), claims.get("scope", ""), claims.get("sub", "")
+        if not all(isinstance(value, str) for value in strings):
+            return None                           # a wrong type is refused, not converted
+        if not isinstance(claims.get("exp"), int):
             return None
         return AccessToken(
             token=token,
             client_id=claims["client_id"],
             scopes=claims.get("scope", "").split(),
-            expires_at=claims.get("exp"),
+            expires_at=claims["exp"],
             resource=RESOURCE,
             subject=claims.get("sub"),
         )

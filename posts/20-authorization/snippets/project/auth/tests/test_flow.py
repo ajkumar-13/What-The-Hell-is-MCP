@@ -1,27 +1,31 @@
 """The whole three-party exchange, walked in process. Post 20 section 4's diagram.
 
-No browser, no socket, no clock skew. The toy authorization server and the
+No browser, no socket, no clock skew. The toy authorisation server and the
 resource server are two Starlette applications spoken to over ASGI, and between
-them they perform a real authorization code exchange with real Proof Key for
+them they perform a real authorisation code exchange with real Proof Key for
 Code Exchange (PKCE) verification and a real audience claim.
 
 What this file is actually for is the RFC 8707 chain. The client names the
-resource server it wants a token for, on both the authorization request and the
-token request; the authorization server copies that value into the token's `aud`
-claim; and the resource server refuses anything not audienced at itself. Break
+resource server it wants a token for, on both the authorisation request and the
+token request; the toy authorisation server copies the first of the two into the
+token's `aud` claim; and the resource server refuses anything not audienced at itself. Break
 any one of those three links and the token becomes reusable somewhere it was
 never meant to go. `test_the_resource_indicator_survives_the_whole_exchange`
 asserts each link in turn.
 
 Read the header of `src/toy_as/provider.py` before borrowing anything here. The
-authorization server is a fixture, not a product.
+authorisation server is a fixture, not a product.
 """
 
 from __future__ import annotations
 
+from urllib.parse import parse_qs, urlparse
+
 import jwt
 import pytest
 from httpx2 import Response
+from mcp.client.auth.utils import validate_authorization_response_iss
+from mcp.shared.auth import OAuthMetadata
 
 from auth_demo.app import resource_url
 from conftest import authorization_server, jwt_server, mcp_headers, mcp_request, pkce_pair
@@ -32,7 +36,7 @@ SCOPE = "system:read"
 
 
 async def _metadata(client) -> dict:
-    """Step one of the diagram: what does this authorization server support?"""
+    """Step one of the diagram: what does this authorisation server support?"""
     response = await client.get("/.well-known/oauth-authorization-server")
     assert response.status_code == 200
     return response.json()
@@ -61,9 +65,7 @@ async def _authorize(client, *, challenge: str, resource: str, state: str = "xyz
 
 
 def _code_from(response: Response) -> tuple[str, dict[str, str]]:
-    """Pull the authorization code out of the redirect, with the rest of the query."""
-    from urllib.parse import parse_qs, urlparse
-
+    """Pull the authorisation code out of the redirect, with the rest of the query."""
     assert response.status_code in (302, 307), response.text
     query = parse_qs(urlparse(response.headers["location"]).query)
     flat = {key: values[0] for key, values in query.items()}
@@ -138,16 +140,16 @@ async def test_the_resource_indicator_survives_the_whole_exchange():
 
 
 async def test_the_published_issuer_and_the_minted_iss_are_byte_identical():
-    """RFC 9207 comparison is exact, so one byte of drift breaks every token.
+    """RFC 9207 comparison is exact, so one byte of drift breaks every login.
 
     This is a regression test for a real bug in this project. `build_metadata`
-    publishes the issuer after pydantic's `AnyHttpUrl` has normalized it, which
+    publishes the issuer after pydantic's `AnyHttpUrl` has normalised it, which
     appends a trailing slash to a path-less URL. The first version of the toy
-    authorization server minted `iss` from the un-normalized string, so the
+    authorisation server minted `iss` from the un-normalised string, so the
     document advertised `http://127.0.0.1:9123/` while every token said
     `http://127.0.0.1:9123`. A client following post 20 section 8 to the letter,
-    comparing byte for byte with no normalization, would have rejected all of
-    them.
+    comparing byte for byte with no normalisation, would have rejected every
+    login.
 
     Asserting the two against each other, rather than each against a constant,
     is what makes this catchable: a shared constant would have been wrong in
@@ -232,6 +234,39 @@ async def test_authorize_refuses_without_a_resource_indicator():
     # The error comes back on the redirect, per RFC 6749 section 4.1.2.1.
     assert response.status_code in (302, 307)
     assert "invalid_target" in response.headers["location"]
+
+
+async def test_the_issuer_is_announced_and_sent_with_errors_too():
+    """RFC 9207 section 2.3, and the SHOULD for `iss` in error responses.
+
+    The SDK's client checks both redirects, against the published metadata.
+    """
+    _, challenge = pkce_pair()
+
+    async with authorization_server() as auth:
+        metadata = await _metadata(auth)
+        granted = await _authorize(auth, challenge=challenge, resource=resource_url())
+        refused = await auth.get(
+            "/authorize",
+            params={
+                "response_type": "code",
+                "client_id": DEMO_CLIENT_ID,
+                "redirect_uri": DEMO_REDIRECT_URI,
+                "code_challenge": challenge,
+                "code_challenge_method": "S256",
+                "scope": "system:write",
+                "state": "xyz",
+                "resource": resource_url(),
+            },
+        )
+
+    assert metadata["authorization_response_iss_parameter_supported"] is True
+    published = OAuthMetadata.model_validate(metadata)
+    for response, field in [(granted, "code"), (refused, "error")]:
+        query = parse_qs(urlparse(response.headers["location"]).query)
+        assert field in query and query["state"] == ["xyz"]
+        [iss] = query["iss"]
+        validate_authorization_response_iss(iss, published)
 
 
 async def test_dynamic_client_registration_is_not_mounted():

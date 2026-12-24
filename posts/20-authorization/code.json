@@ -1,0 +1,34 @@
+{
+  "standard": "2.1.0",
+  "post": "mcp-020",
+  "questions": [
+    {
+      "id": "mcp-020-q11",
+      "type": "code",
+      "track": "run",
+      "difficulty": 3,
+      "outcomes": [
+        "o3"
+      ],
+      "section": "5",
+      "est_minutes": 12,
+      "tags": [
+        "audience",
+        "jwt"
+      ],
+      "status": "reviewed",
+      "updated": "2026-12-24",
+      "prompt": "Write `audience_names_us(claims, resource)`, the audience check of a token verifier. `claims` is a decoded token. Return `True` only when its `aud` claim names `resource` exactly. `aud` may be a single string or a list of strings. If `aud` is missing or empty, return `False`. Use the standard library only.",
+      "kind": "implement",
+      "language": "python",
+      "starter": "def audience_names_us(claims: dict, resource: str) -> bool:\n    \"\"\"True when the token's `aud` claim names `resource`.\"\"\"\n    raise NotImplementedError\n",
+      "solution": "def audience_names_us(claims: dict, resource: str) -> bool:\n    \"\"\"True when the token's `aud` claim names `resource`.\"\"\"\n    audience = claims.get(\"aud\")\n    if audience is None:\n        return False\n    allowed = audience if isinstance(audience, list) else [audience]\n    return resource in allowed\n",
+      "tests": "\nUS = \"http://127.0.0.1:8123/mcp\"\n\n# Both shapes RFC 7519 allows.\nassert audience_names_us({\"aud\": US}, US) is True\nassert audience_names_us({\"aud\": [US, \"https://other.example\"]}, US) is True\nassert audience_names_us({\"aud\": [\"https://other.example\", US]}, US) is True\n\n# Another service's token, however valid otherwise.\nassert audience_names_us({\"aud\": \"https://calendar.example.com\"}, US) is False\nassert audience_names_us({\"aud\": [\"https://calendar.example.com\"]}, US) is False\n\n# An empty list and a missing claim are refusals, not passes.\nassert audience_names_us({\"aud\": []}, US) is False\nassert audience_names_us({}, US) is False, \"a token that does not say who it is for is not for us\"\n\n# A bare string is one identifier, not a sequence of characters to search.\nassert audience_names_us({\"aud\": \"http://127.0.0.1:8123/mcp-admin\"}, US) is False, \"substring match\"\nassert audience_names_us({\"aud\": \"http://127.0.0.1:8123\"}, US) is False, \"a prefix is not the identifier\"\nassert audience_names_us({\"aud\": [US + \"-admin\", \"https://other.example\"]}, US) is False, \"substring match inside a list\"\n\n# A trailing slash, or a path in another case, names a different resource.\nassert audience_names_us({\"aud\": US + \"/\"}, US) is False, \"trailing slash\"\nassert audience_names_us({\"aud\": \"HTTP://127.0.0.1:8123/MCP\"}, US) is False, \"path case\"\n\nprint(\"all audience tests passed\")\n",
+      "explanation": "The verifier in Section 9 does the same. A single string is put into a list, so that it is compared as one identifier and not searched for a part. A missing claim is a refusal. Every entry is compared for equality, never by a part or a beginning.",
+      "hints": [
+        "Turn the two allowed shapes into one list first.",
+        "Compare each entry for equality, and decide first what a missing claim means."
+      ]
+    }
+  ]
+}

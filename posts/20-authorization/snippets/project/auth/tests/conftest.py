@@ -22,8 +22,7 @@ fixture, and all eight tests failed with:
 The application's lifespan and the client both own anyio task groups, and a task
 group must be exited by the task that entered it. A yield fixture is torn down
 from a different task than the one that ran the test body, so the exit lands in
-the wrong place. Post 12 section 4 gives this its own section, and
-`code/05-first-server/tests/` hits the identical rule.
+the wrong place. Post 12 explains this rule.
 
 So the helpers below are async context managers, and every test opens one with
 `async with` in its own body. That is the house pattern for this series, and it
@@ -53,7 +52,7 @@ PROTOCOL_VERSION = "2026-07-28"
 #: request without it; the protocol version and the client capabilities are
 #: required, and a request missing either gets `-32602` with a message naming
 #: both keys. Omit one while debugging a token and the failure arrives as a
-#: `400` that says nothing about authorization at all, which is a confusing
+#: `400` that says nothing about authorisation at all, which is a confusing
 #: place to land. The tests send all three anyway, so every frame is complete.
 REQUEST_META = {
     "io.modelcontextprotocol/protocolVersion": PROTOCOL_VERSION,
@@ -114,12 +113,12 @@ def static_server() -> contextlib.AbstractAsyncContextManager[httpx2.AsyncClient
 
 
 def authorization_server() -> contextlib.AbstractAsyncContextManager[httpx2.AsyncClient]:
-    """The toy authorization server."""
+    """The toy authorisation server."""
     return _serve(build_app(), issuer_for(DEFAULT_AS_PORT))
 
 
 def jwt_server() -> contextlib.AbstractAsyncContextManager[httpx2.AsyncClient]:
-    """The resource server configured to trust the toy authorization server."""
+    """The resource server configured to trust the toy authorisation server."""
     app = build_jwt_server(
         issuer=issuer_for(DEFAULT_AS_PORT),
         signing_key=DEMO_SIGNING_KEY,

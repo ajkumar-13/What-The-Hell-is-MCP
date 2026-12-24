@@ -1,12 +1,11 @@
-"""Post 20, section 8: one trailing slash, and an issuer comparison that refuses it.
+"""One slash at the end of an address, and what an issuer check makes of it (Section 8).
 
-Prints what pydantic's `AnyHttpUrl` does to a path-less URL and what the SDK's
-`AuthSettings` keeps; then rebuilds the first version of the project's toy
-authorization server (its issuer string built by hand, its routes given the
-parsed URL), reads the issuer it publishes and the `iss` it puts on the
-authorization redirect, and hands both to the SDK client's RFC 9207 check. It
-does the same for the project's current toy server, and finally runs the check
-on three spellings of one issuer. Everything runs in process over ASGI.
+The script prints what Pydantic's `AnyHttpUrl` does to an address without a
+path, and what the SDK's `AuthSettings` does. Then it rebuilds the first
+version of the project's toy authorisation server. It reads the issuer that
+this server publishes and the `iss` in its redirect, and hands both to the SDK
+client's check from RFC 9207. It does the same with the project's present
+server, and then with three spellings of one issuer. No port is opened.
 """
 
 from __future__ import annotations
@@ -38,14 +37,14 @@ RAW = "http://127.0.0.1:9123"
 
 
 def first_version() -> Starlette:
-    """The toy authorization server as it was first written: issuer built by hand."""
+    """The toy authorisation server as it was first written, with an issuer typed by hand."""
     provider = ToyAuthorizationServer(issuer=RAW)
     provider.add_client(demo_client())
     return Starlette(routes=create_auth_routes(provider=provider, issuer_url=AnyHttpUrl(RAW)))
 
 
 async def published_and_returned(app: Starlette) -> tuple[OAuthMetadata, str]:
-    """The metadata the server publishes, and the `iss` on one authorization redirect."""
+    """The metadata the server publishes, and the `iss` on one authorisation redirect."""
     _, challenge = pkce_pair()
     transport = httpx2.ASGITransport(app=app)
     async with httpx2.AsyncClient(transport=transport, base_url=RAW) as client:

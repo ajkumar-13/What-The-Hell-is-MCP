@@ -1,12 +1,12 @@
-"""Post 20, sections 4 and 7: the whole three-party exchange, hop by hop.
+"""The whole exchange between client, server and authorisation server (Section 4).
 
-Starts the project's toy authorization server and its resource server in the
-JWT configuration (posts/20-authorization/snippets/project/auth), both in process over ASGI, and walks the flow
-of the post's first figure: the 401 challenge, the protected resource metadata,
-the authorization server's metadata, the authorization request with PKCE and a
-resource indicator, the RFC 9207 `iss` check done by the SDK's own client helper,
-the token exchange, and the repeated MCP request. Nothing listens on a port; the
-redirect is read from its `Location` header and never followed.
+The script starts the project's toy authorisation server and its protected
+server inside one process, and walks through the flow of the post's first
+figure. It gets the 401 challenge, reads both metadata documents, asks for a
+code with PKCE and `resource`, lets the SDK's client check the returned `iss`,
+exchanges the code for a token, and repeats the first request with it. At the
+end it tries the same code once more. No port is opened, and the redirect is
+read from its `Location` header and never followed.
 """
 
 from __future__ import annotations

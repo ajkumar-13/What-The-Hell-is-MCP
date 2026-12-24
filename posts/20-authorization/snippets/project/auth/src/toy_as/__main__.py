@@ -1,4 +1,4 @@
-"""Run the toy authorization server. Post 20.
+"""Run the toy authorisation server. Post 20.
 
     python -m toy_as              # http://127.0.0.1:9123
 

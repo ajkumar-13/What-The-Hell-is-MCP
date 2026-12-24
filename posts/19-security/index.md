@@ -542,5 +542,5 @@ A last look at the traps, each of which you have now met:
 
 ## What to read next
 
-- **[Post 20 - Authorization: OAuth 2.1 for MCP servers](mcp-020):** nine of the eleven sections of the security page, built step by step.
+- **[Post 20 - Authorization: OAuth 2.1 for MCP servers](mcp-020):** the checks that a server owes each token, built step by step, and two attacks on the login.
 - **[Post 22 - Publishing: the registry, server.json, and MCPB bundles](mcp-022):** what an entry in the registry promises, seen by the person who publishes.

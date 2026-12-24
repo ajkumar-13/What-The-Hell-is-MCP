@@ -2,10 +2,10 @@
 
 Post 20. Nothing in this module talks to a network, which is why the whole of
 `tests/test_resource_server.py` runs in process with no socket, no browser, and
-no authorization server anywhere.
+no authorisation server anywhere.
 
-`TokenVerifier` is the entire server-side authorization surface of the Python
-SDK. It is a `Protocol` with one method:
+`TokenVerifier` is what a resource server implements for the Python SDK. It is a
+`Protocol` with one method:
 
     async def verify_token(self, token: str) -> AccessToken | None
 
@@ -22,7 +22,7 @@ SDK owns the fifth.
 post 20 section 10 quotes do not need cryptography to be true: an unknown token
 is refused, a known token with thin scopes gets `403`, a known token with the
 right scope gets `200`. Testing that against a table rather than against a
-signature keeps those assertions about the SDK's behavior instead of about
+signature keeps those assertions about the SDK's behaviour instead of about
 PyJWT's.
 
 `JWTVerifier` is the one that matters. It performs the audience check, and the
@@ -36,9 +36,9 @@ named function so it is impossible to skim past.
 
 `JWTVerifier` validates an HS256 signature against a shared symmetric key. That
 is a fixture choice, and it has a real consequence: anybody who can verify a
-token can also mint one, so the resource server and the authorization server
+token can also mint one, so the resource server and the authorisation server
 hold the same secret. A real deployment uses an asymmetric algorithm and fetches
-the authorization server's public keys from its JWKS endpoint, so the resource
+the authorisation server's public keys from its JWKS endpoint, so the resource
 server holds nothing that can sign. The algorithm list is still pinned to a
 single entry, because accepting "whatever the header says" is how algorithm
 confusion attacks work, and that part is production advice.
@@ -46,6 +46,8 @@ confusion attacks work, and that part is production advice.
 
 from __future__ import annotations
 
+import logging
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -54,9 +56,20 @@ import jwt
 
 from mcp.server.auth.provider import AccessToken
 
+logger = logging.getLogger(__name__)
+
+#: How far the authorisation server's clock may run ahead of ours. It applies to
+#: `iat` and `nbf`, the two claims that say "not before". It does not apply to
+#: `exp`: the SDK refuses a token whose `expires_at` has passed, by our clock and
+#: without any leeway, so a tolerance there would have no effect.
+LEEWAY_SECONDS = 5
+
+#: The longest piece of a claim that reaches the log.
+LOGGED_LENGTH = 100
+
 #: The two tokens post 20 section 10 names, and the scopes each carries.
 #: `good-token` has the published scope; `weak-token` authenticates fine and
-#: authorizes nothing, which is exactly the case that must produce `403` and not
+#: authorises nothing, which is exactly the case that must produce `403` and not
 #: `401`. Every other string is unknown and produces `401`.
 POST_20_TOKENS: dict[str, list[str]] = {
     "good-token": ["system:read"],
@@ -98,9 +111,9 @@ class StaticTokenVerifier:
 def audience_names_us(claims: Mapping[str, Any], resource: str) -> bool:
     """Does this token's `aud` claim name *this* server?
 
-    This is the check post 20 section 5 says everyone skips, and it is four
-    lines long. The failure it prevents: one identity provider issues tokens for
-    a dozen internal services, a user authorizes a token for the calendar
+    This is the check that post 20 section 5 calls easy to forget, and it is
+    only a few lines long. The failure it prevents: one identity provider issues tokens for
+    a dozen internal services, a user authorises a token for the calendar
     service, and something presents that token here. Signature valid. Expiry
     fine. Issuer trusted. Scopes present. And it is still a credential nobody
     granted this server.
@@ -114,8 +127,8 @@ def audience_names_us(claims: Mapping[str, Any], resource: str) -> bool:
     The comparison is exact string equality against the published identifier.
     The specification asks implementations to accept an uppercase scheme and
     host (Canonical Server URI); this fixture need not, because the toy
-    authorization server copies `resource` into `aud` unchanged. A verifier
-    facing other authorization servers should lowercase the scheme and host of
+    authorisation server copies `resource` into `aud` unchanged. A verifier
+    facing other authorisation servers should lowercase the scheme and host of
     both, and nothing else: the value is an identifier, not a URL to resolve.
 
     A missing `aud` is a refusal, not a pass. "The token did not say who it was
@@ -128,6 +141,22 @@ def audience_names_us(claims: Mapping[str, Any], resource: str) -> bool:
     return resource in allowed
 
 
+def _refuse(reason: str, token: str) -> None:
+    """Log why a token was refused, and return `None`, which is the refusal.
+
+    The token itself never reaches the log, because whoever reads the log could
+    use it. `iss` and `aud` do. They may come from a forged token, so they are
+    only what the sender claims. `repr` turns a line break into `\\n`, so that
+    nobody can write a log line of their own, and each value is cut.
+    """
+    try:
+        claims = jwt.decode(token, options={"verify_signature": False})
+        iss, aud = repr(claims.get("iss")), repr(claims.get("aud"))
+    except (jwt.PyJWTError, TypeError, ValueError, OverflowError, RecursionError):
+        iss = aud = "unreadable"
+    logger.warning("token refused: %s; claimed iss=%s aud=%s", reason, iss[:LOGGED_LENGTH], aud[:LOGGED_LENGTH])
+
+
 @dataclass
 class JWTVerifier:
     """Validate a JWT access token, audience included.
@@ -135,8 +164,8 @@ class JWTVerifier:
     `resource` is the canonical identifier this server published in its
     protected resource metadata document, and it is the string an inbound token
     must name in `aud`. The client is required to have asked for it: RFC 8707
-    says the client sends `resource` on both the authorization request and the
-    token request, and the authorization server puts it in the token. That chain
+    says the client sends `resource` on both the authorisation request and the
+    token request, and the authorisation server puts it in the token. That chain
     is what `tests/test_flow.py` walks end to end.
 
     `issuer` is compared by PyJWT, exactly, against the `iss` claim.
@@ -146,19 +175,20 @@ class JWTVerifier:
     issuer: str
     resource: str
     algorithms: tuple[str, ...] = ("HS256",)
-    leeway: float = 0.0
+    leeway: float = LEEWAY_SECONDS
 
     async def verify_token(self, token: str) -> AccessToken | None:
         """Run the four checks a resource server owes, then hand back the token.
 
-        In order: is it a well-formed JWT signed by a key we trust, has it
-        expired, was it issued by the authorization server we named in our
-        metadata, and does it name us as its audience. Any failure is `None`,
-        which the SDK turns into `401`.
+        In order: is it a well-formed JWT signed by a key we trust, was it
+        issued by the authorisation server we named in our metadata and is it
+        valid now, do its claims have the right types, and does it name us as
+        its audience. Any failure is `None`, which the SDK turns into `401`.
 
         Every failure returns the same `None`. That is deliberate: an error
         message that distinguishes "bad signature" from "wrong audience" tells
-        an attacker which half of a forged token to fix next.
+        an attacker which half of a forged token to fix next. The reason goes
+        to this server's own log instead.
         """
         try:
             claims = jwt.decode(
@@ -178,28 +208,48 @@ class JWTVerifier:
                     "require": ["exp", "iat", "iss", "aud", "sub"],
                 },
             )
-        except jwt.PyJWTError:
-            return None
+        except (jwt.PyJWTError, TypeError, ValueError, OverflowError, RecursionError) as exc:
+            # PyJWT lets the last four through for some odd values, such as a
+            # list in `exp`. Only the name of the exception is logged, because
+            # its message can repeat parts of the token.
+            return _refuse(type(exc).__name__, token)
+
+        client_id, scope, expires = claims.get("client_id"), claims.get("scope", ""), claims["exp"]
+        # A wrong type is refused and never converted: `str(None)` would be a
+        # client called "None". An absent `scope` means no scopes, and the SDK
+        # then answers `403`.
+        if not isinstance(client_id, str):
+            return _refuse("client_id is missing or not a string", token)
+        if not isinstance(scope, str):
+            return _refuse("scope is not a string", token)
+        if not isinstance(claims["sub"], str):
+            return _refuse("sub is not a string", token)
+        if not isinstance(expires, (int, float)):
+            return _refuse("exp is not a number", token)
+
+        # `jwt.decode` applies the leeway to `exp` as well, so look once more.
+        if expires <= time.time():
+            return _refuse("expired", token)
 
         if not audience_names_us(claims, self.resource):
-            return None
+            return _refuse("issued for another audience", token)
 
-        scope = claims.get("scope") or ""
         return AccessToken(
             token=token,
-            client_id=str(claims.get("client_id") or ""),
+            client_id=client_id,
             scopes=scope.split(),
-            expires_at=int(claims["exp"]),
+            expires_at=int(expires),
             # `resource` on the AccessToken records what this server decided the
             # token was for. It is our value, not the token's, so a downstream
             # reader cannot be misled by a claim we did not accept.
             resource=self.resource,
-            subject=str(claims["sub"]),
+            subject=claims["sub"],
             claims=dict(claims),
         )
 
 
 __all__ = [
+    "LEEWAY_SECONDS",
     "POST_20_TOKENS",
     "JWTVerifier",
     "StaticTokenVerifier",

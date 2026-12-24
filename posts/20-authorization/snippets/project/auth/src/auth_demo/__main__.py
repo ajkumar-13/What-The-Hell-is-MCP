@@ -4,15 +4,14 @@
     python -m auth_demo --jwt           # validate real JWTs from the toy AS
 
 The port defaults to 8123 because that is the number in every response post 20
-quotes. Changing it changes the resource identifier, the well-known metadata
-path, and the `aud` value an inbound token has to carry, all three at once,
-which is the coupling `app.resource_url` exists to make visible.
+quotes. Changing it changes the resource identifier, the address of the
+metadata, and the `aud` value that an inbound token has to carry, all at once.
+`app.resource_url` is the one place where that value is built.
 
-There is no stdio mode here, and that omission is the argument. The
-specification says implementations on stdio **SHOULD NOT** follow the
-authorization specification and should read credentials from the environment
-instead. A server the host already spawned as a child process gains no security
-boundary from a browser round trip.
+There is no stdio mode here, on purpose. The specification says that
+implementations on stdio **SHOULD NOT** follow the authorisation specification,
+and should take credentials from the environment instead. A server that the host
+itself has started gains no security boundary from a login in the browser.
 """
 
 from __future__ import annotations
@@ -55,12 +54,12 @@ def main() -> None:
 
     if args.jwt:
         # Imported here, not at module scope, so the static mode has no
-        # dependency at all on the authorization server package.
+        # dependency at all on the authorisation server package.
         #
         # This import is also the honest cost of a symmetric signing key: the
         # resource server has to hold the very key that mints tokens, so the two
         # halves of the demonstration cannot be separated. A real deployment
-        # signs with a private key the authorization server alone holds and
+        # signs with a private key the authorisation server alone holds and
         # publishes the public half at a JWKS endpoint, and then this import
         # would not exist. The environment variable is offered so the key can at
         # least be supplied from outside the repository.

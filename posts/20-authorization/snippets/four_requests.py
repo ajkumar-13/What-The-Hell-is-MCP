@@ -1,11 +1,10 @@
-"""Post 20, sections 4, 5, 6, 10 and 12: the challenge, the metadata document, and the four requests.
+"""The challenge, the metadata document, and the four requests (Sections 4, 5, 9 and 10).
 
-Builds the project's protected server (posts/20-authorization/snippets/project/auth) in the static configuration
-and speaks to it in process over ASGI, so no socket is opened. Prints the 401
-challenge in full, the protected resource metadata document at the path-inserted
-well-known URL and the status at the root well-known URL, the four requests of
-section 10, the audience cases against the JWT configuration, and what an
-`Origin` from another site gets.
+The script builds the project's protected server with its static tokens, and
+talks to it inside one process, so no port is opened. It prints the 401
+challenge in full, the metadata document and the status of both well-known
+addresses, and the four requests of Section 10. Then it sends signed tokens to
+the server that checks them, and a request whose `Origin` is another site.
 """
 
 from __future__ import annotations
@@ -31,7 +30,7 @@ logging.getLogger("httpx2").setLevel(logging.WARNING)
 
 
 def signed(aud: str, exp_offset: int = 300) -> str:
-    """A token from the toy authorization server's key, audienced at `aud`."""
+    """A token signed with the toy authorisation server's key, issued for `aud`."""
     now = int(time.time())
     claims = {
         "iss": issuer_for(),

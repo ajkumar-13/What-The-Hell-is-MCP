@@ -1,20 +1,20 @@
 id: mcp-020
 slug: 20-authorization
 title: "20 - Authorization: OAuth 2.1 for MCP servers"
-summary: "Treats an authorized MCP server as an OAuth 2.1 resource server: when to leave authorization off, the metadata and challenge it publishes, the audience check, 401 against 403, and the two attacks behind the fiddly rules."
+summary: "What an MCP server has to check when several people can reach it: the metadata and the challenge that it publishes, the five checks of a token, 401 against 403, what a good token leaves open, and two attacks behind the fussy rules."
 date: 2026-07-26
-updated: 2026-10-09
+updated: 2026-12-24
 status: complete
 part: "Part V - Production"
 level: advanced
-reading_time: 28
+reading_time: 20
 tags: [mcp, oauth, authorization, security, tokens]
 hero: diagrams/01-three-party-flow.svg
 prerequisites: [mcp-019]
 code: required
 outcomes:
   - id: o1
-    text: "Decide whether a server needs authorization at all, and leave it off correctly on a local server."
+    text: "Decide whether a server needs authorisation at all, and leave it off correctly on a local server."
   - id: o2
     text: "Publish protected resource metadata and the `WWW-Authenticate` challenge that points at it."
   - id: o3

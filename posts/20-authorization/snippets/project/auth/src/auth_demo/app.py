@@ -1,13 +1,13 @@
 """The protected MCP server: an OAuth 2.1 resource server and nothing more.
 
 Post 20. This is the server every response quoted in that post came out of, and
-the numbers in it are load-bearing rather than decorative: `127.0.0.1:8123`,
+the post prints the values in it: `127.0.0.1:8123`,
 resource `http://127.0.0.1:8123/mcp`, required scope `system:read`, issuer
 `https://auth.example.com`. Change one and a quoted response stops matching.
 
 ## Nine lines, and what they buy
 
-The whole authorization configuration is a `token_verifier` and an
+The whole authorisation configuration is a `token_verifier` and an
 `AuthSettings`. From those two the SDK installs bearer authentication
 middleware, wraps the `/mcp` route so that every request is checked (not the
 first one, and not the connection: revision 2026-07-28 removed protocol sessions
@@ -24,22 +24,22 @@ at `aud` on your behalf. That is the whole reason `JWTVerifier` exists.
 ## Two modes, because they prove different things
 
 `build_static_server` uses `StaticTokenVerifier` and points `issuer_url` at
-`https://auth.example.com`, an authorization server that does not exist and is
+`https://auth.example.com`, an authorisation server that does not exist and is
 never contacted. It is the configuration behind post 20 sections 4, 9, and 10:
 the `401` challenge, the metadata document, the `403` on thin scopes, and the
 `200` on a good token. A resource server can be tested completely without an
-authorization server anywhere, and that is the point being made.
+authorisation server anywhere, and that is the point being made.
 
 `build_jwt_server` uses `JWTVerifier` and points `issuer_url` at the toy
-authorization server in `src/toy_as/`. It is the configuration behind
-`tests/test_flow.py`, where a real authorization code, a real PKCE exchange, and
-a real `aud` claim are walked end to end, and behind the fifth test post 20
-section 10 asks for: a token whose `aud` names a different service, refused.
+authorisation server in `src/toy_as/`. It is the configuration behind
+`tests/test_flow.py`, where a real authorisation code, a real PKCE exchange, and
+a real `aud` claim are walked end to end. It is also behind the two audience
+tests of post 20 section 10.
 
 ## On the transport
 
 `streamable_http_app()` returns a Starlette application, which means the test
-suite drives this server in process over ASGI with `httpx.ASGITransport`. No
+suite drives this server in process over ASGI with `httpx2.ASGITransport`. No
 socket is opened, no port is bound, and nothing has to wait for a server to come
 up. It also means the DNS rebinding protection the SDK auto-enables for a
 `127.0.0.1` host is armed in the tests exactly as it is in production, because
@@ -65,12 +65,12 @@ DEFAULT_PORT = 8123
 #: metadata at `/.well-known/oauth-protected-resource/mcp`, not at the root.
 MCP_PATH = "/mcp"
 
-#: The authorization server named in static mode. It does not exist, is never
+#: The authorisation server named in static mode. It does not exist, is never
 #: resolved, and never needs to: publishing who could issue tokens for you is a
 #: statement about trust, not a network call.
 STATIC_ISSUER = "https://auth.example.com"
 
-#: The published minimum, not a full catalog. Post 20 section 6: publishing
+#: The published minimum, not a full catalogue. Post 20 section 6: publishing
 #: every scope you have invites clients to ask for all of them, and wildcard or
 #: omnibus scopes are named as a mistake in the security guidance.
 REQUIRED_SCOPES = ["system:read"]
@@ -175,7 +175,7 @@ def build_jwt_server(
 ) -> MCPServer:
     """The server behind `tests/test_flow.py` and the audience test.
 
-    `issuer` must be byte-identical to the `iss` claim the authorization server
+    `issuer` must be byte-identical to the `iss` claim the authorisation server
     puts in its tokens and to the issuer it publishes in its own metadata.
     Post 20 section 8: no case folding, no trailing-slash tolerance, no
     default-port elision. It is passed in as a string for that reason.

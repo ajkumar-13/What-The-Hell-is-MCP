@@ -1,4 +1,4 @@
-"""A toy OAuth 2.1 authorization server, so post 20's flow can be run end to end.
+"""A toy OAuth 2.1 authorisation server, so post 20's flow can be run end to end.
 
 ##########################################################################
 #                                                                        #
@@ -16,7 +16,7 @@
 #                                                                        #
 #  Its entire job is to make `tests/test_flow.py` a real three-party      #
 #  exchange instead of a hand-written JWT. Post 20 section 2 is blunt     #
-#  about this: you are almost certainly not writing an authorization      #
+#  about this: you are almost certainly not writing an authorisation      #
 #  server, and if your MCP server starts storing passwords you have       #
 #  accidentally started writing one. Point at an existing one instead.    #
 #                                                                        #
@@ -27,20 +27,21 @@ it does. The SDK's `create_auth_routes` already implements `/authorize` and
 `/token` as RFC 6749 describes them, and `TokenHandler` already does the PKCE
 verification: it hashes the submitted `code_verifier` with SHA-256, base64url
 encodes it, strips the padding, and compares against the `code_challenge` stored
-on the authorization code. None of that is re-implemented here, because the one
+on the authorisation code. None of that is re-implemented here, because the one
 guaranteed way to get PKCE wrong is to write it yourself.
 
 What is left for a provider is the part the SDK cannot know: which clients
-exist, what an authorization code means, and what a token looks like. That is
+exist, what an authorisation code means, and what a token looks like. That is
 this file, and it is roughly a hundred lines.
 
 ## The bit worth reading
 
 `exchange_authorization_code` mints the JWT, and the claim that matters is
 `aud`. It is set from `AuthorizationCode.resource`, which the SDK carried
-through from the `resource` parameter the client sent on both the authorization
-request and the token request, per RFC 8707. That is the chain post 20 section 5
-describes: the client names the server it intends to call, the authorization
+through from the `resource` parameter of the authorisation request. RFC 8707
+lets the client send it with the token request as well, and MCP requires that,
+but this fixture does not look at the second one. That is the chain that post 20
+sections 4 and 5 describe: the client names the server it intends to call, the authorisation
 server audiences the token at that server, and the resource server refuses
 anything not audienced at itself. Break any link and the token becomes reusable
 across services, which is the exact boundary the security specification says
@@ -73,12 +74,12 @@ from mcp.server.auth.provider import (
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 
 #: The HS256 signing key. Published, in a public repository, on purpose: it is
-#: not a secret and must never be treated as one. A real authorization server
+#: not a secret and must never be treated as one. A real authorisation server
 #: signs with a private key it alone holds and publishes only the public half at
 #: a JWKS endpoint, so a compromised resource server cannot mint tokens.
 DEMO_SIGNING_KEY = "post-20-demonstration-key-published-on-purpose"
 
-#: The one client this fixture knows about. A real authorization server learns
+#: The one client this fixture knows about. A real authorisation server learns
 #: about clients through Client ID Metadata Documents (post 20 section 7), or
 #: through an administrator registering them. Dynamic Client Registration is
 #: deprecated as of revision 2026-07-28 and stays off here: `create_auth_routes`
@@ -87,13 +88,13 @@ DEMO_SIGNING_KEY = "post-20-demonstration-key-published-on-purpose"
 DEMO_CLIENT_ID = "demo-client"
 DEMO_REDIRECT_URI = "http://127.0.0.1:3030/callback"
 
-#: The user who is never asked. A real authorization server puts the
+#: The user who is never asked. A real authorisation server puts the
 #: authenticated resource owner's identifier here, after a login and a consent
 #: screen. This fixture has neither, which is the single largest reason it is
-#: not an authorization server.
+#: not an authorisation server.
 DEMO_SUBJECT = "user-nobody-authenticated"
 
-#: Authorization codes are short-lived by design; RFC 6749 §4.1.2 says a maximum
+#: Authorisation codes are short-lived by design; RFC 6749 §4.1.2 says a maximum
 #: of ten minutes and recommends much less. The SDK's `TokenHandler` enforces
 #: `expires_at` on its own, so this value is genuinely load-bearing.
 CODE_LIFETIME_SECONDS = 60
@@ -130,7 +131,7 @@ def demo_client(
 class ToyAuthorizationServer(
     OAuthAuthorizationServerProvider[AuthorizationCode, RefreshToken, AccessToken]
 ):
-    """The provider half of the toy authorization server. Read the module docstring first."""
+    """The provider half of the toy authorisation server. Read the module docstring first."""
 
     def __init__(
         self,
@@ -141,9 +142,9 @@ class ToyAuthorizationServer(
         code_lifetime: int = CODE_LIFETIME_SECONDS,
     ) -> None:
         #: The exact string that goes in the `iss` claim and in the RFC 9207
-        #: `iss` authorization-response parameter. It is stored as a string, not
+        #: `iss` authorisation-response parameter. It is stored as a string, not
         #: as a URL object, because post 20 section 8 is about what happens when
-        #: something helpfully normalizes it.
+        #: something helpfully normalises it.
         self.issuer = issuer
         self.signing_key = signing_key
         self.token_lifetime = token_lifetime
@@ -179,7 +180,7 @@ class ToyAuthorizationServer(
         )
 
     # ------------------------------------------------------------------
-    # The authorization endpoint
+    # The authorisation endpoint
     # ------------------------------------------------------------------
 
     async def authorize(
@@ -187,7 +188,7 @@ class ToyAuthorizationServer(
     ) -> str:
         """Approve instantly and redirect back with a code.
 
-        A real authorization server does three things between these two lines
+        A real authorisation server does three things between these two lines
         that this fixture does not do at all: authenticate the user, show them
         what the client is asking for, and record their answer. Everything below
         assumes all three already happened and went well, which is why this file
@@ -213,7 +214,7 @@ class ToyAuthorizationServer(
             )
 
         # RFC 6749 §10.10 requires at least 128 bits of entropy in an
-        # authorization code and recommends 160. `token_hex(24)` is 192.
+        # authorisation code and recommends 160. `token_hex(24)` is 192.
         code = f"code_{secrets.token_hex(24)}"
         self.codes[code] = AuthorizationCode(
             code=code,
@@ -254,11 +255,11 @@ class ToyAuthorizationServer(
         is the claim set.
 
         `aud` comes from `authorization_code.resource`, not from anything this
-        method invents. That single assignment is the RFC 8707 chain post 20
-        section 5 describes, and it is what `JWTVerifier.audience_names_us` on
-        the resource server checks against its own published identifier.
+        method invents. That single assignment is the RFC 8707 chain of post 20
+        sections 4 and 5, and it is what `audience_names_us` on the resource
+        server checks against its own published identifier.
         """
-        # Single use. RFC 6749 §10.5: an authorization code must not be
+        # Single use. RFC 6749 §10.5: an authorisation code must not be
         # redeemable twice, and the SDK does not delete it for us.
         self.codes.pop(authorization_code.code, None)
 
@@ -339,14 +340,14 @@ class ToyAuthorizationServer(
         """Decode one of our own tokens.
 
         Nothing in this project calls this: the resource server runs its own
-        `JWTVerifier`, which is the point of the authorization-server/resource-
+        `JWTVerifier`, which is the point of the authorisation-server/resource-
         server split. It exists because the SDK's `ProviderTokenVerifier` would
         use it if this provider were ever wired into an `MCPServer` directly,
         and an unimplemented method there would silently accept nothing.
 
         Note that this deliberately does *not* check the audience. Deciding
         whether a token is for you is the resource server's job, and an
-        authorization server that answered it would be answering for a server it
+        authorisation server that answered it would be answering for a server it
         is not.
         """
         try:
