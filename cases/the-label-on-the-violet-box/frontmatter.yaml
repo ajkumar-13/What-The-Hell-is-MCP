@@ -1,0 +1,15 @@
+id: mcp-c02
+slug: the-label-on-the-violet-box
+title: "Case: the label on the violet box"
+summary: "A box of chocolates says that it has no nuts, a customer finds a hazelnut in it, and the record seems to show that somebody confirmed the label. You follow the label back to its source, and decide who and what may promise such a thing."
+date: 2026-12-26
+updated: 2026-12-26
+status: complete
+kind: case
+part: "Part II - Building servers"
+after_post: mcp-009
+level: intermediate
+reading_time: 9
+tags: [mcp, elicitation, tools, resources, tasks, mystery-case]
+hero: diagrams/01-from-the-recipe-to-the-lid.svg
+prerequisites: [mcp-006, mcp-007, mcp-008, mcp-009]

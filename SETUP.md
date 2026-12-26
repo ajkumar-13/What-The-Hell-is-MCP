@@ -186,3 +186,18 @@ for f in posts/*/snippets/*.py; do
   [ -n "$out" ] || echo "EMPTY   $f"
 done
 ```
+
+## The mystery cases (for the axonn.in team)
+
+A mystery case is a page of its own at the end of a part, in `cases/<slug>/`, with an `index.md`, a `frontmatter.yaml` and one figure. There is one for each part, with eight or nine questions in the text. A case has no quiz and no script.
+
+| Part | Folder | Id | Stands after |
+|---|---|---|---|
+| I | `cases/the-bells-at-ten-past-three/` | `mcp-c01` | `mcp-004` |
+| II | `cases/the-label-on-the-violet-box/` | `mcp-c02` | `mcp-009` |
+| III | `cases/the-fever-in-house-four/` | `mcp-c03` | `mcp-012` |
+| IV | `cases/the-lamp-in-the-lower-gallery/` | `mcp-c04` | `mcp-018` |
+| V | `cases/the-fridge-at-the-crossroads/` | `mcp-c05` | `mcp-022` |
+| VI | `cases/the-red-kite-over-car-park-two/` | `mcp-c06` | `mcp-024` |
+
+How to import and show a case, and how it fits into the series map, is described in Section 10 of the AI Security series' `SETUP.md`. The same rules hold here: skip a case whose `status` is `draft`, and link it by its id.

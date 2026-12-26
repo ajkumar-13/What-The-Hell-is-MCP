@@ -1,0 +1,15 @@
+id: mcp-c04
+slug: the-lamp-in-the-lower-gallery
+title: "Case: the lamp in the lower gallery"
+summary: "After a night of rain, a guide closes the lower gallery of a show cave through an assistant, and an hour later its lamp is burning again. You choose the checks, cross out the suspects, and decide how a gallery is closed from now on."
+date: 2026-12-26
+updated: 2026-12-26
+status: complete
+kind: case
+part: "Part IV - Projects"
+after_post: mcp-018
+level: intermediate
+reading_time: 10
+tags: [mcp, transactions, audit-trail, approval, citations, mystery-case]
+hero: diagrams/01-from-the-assistant-to-the-lamp.svg
+prerequisites: [mcp-013, mcp-014, mcp-015, mcp-016, mcp-017, mcp-018]

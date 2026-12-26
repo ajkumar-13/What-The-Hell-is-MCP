@@ -1,0 +1,15 @@
+id: mcp-c05
+slug: the-fridge-at-the-crossroads
+title: "Case: the fridge at the crossroads"
+summary: "Before sunrise, somebody opens a locked egg fridge three times, and nobody has paid. You choose the checks, cross out the suspects, and decide what the farms change so that it cannot happen again."
+date: 2026-12-26
+updated: 2026-12-26
+status: complete
+kind: case
+part: "Part V - Production"
+after_post: mcp-022
+level: intermediate
+reading_time: 10
+tags: [mcp, security, authorization, deployment, registry, mystery-case]
+hero: diagrams/01-from-a-phone-to-the-fridge.svg
+prerequisites: [mcp-019, mcp-020, mcp-021, mcp-022]

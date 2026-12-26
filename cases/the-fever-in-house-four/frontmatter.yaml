@@ -1,0 +1,15 @@
+id: mcp-c03
+slug: the-fever-in-house-four
+title: "Case: the fever in house four"
+summary: "At an orchid nursery, one glasshouse is far too hot in the morning, and two are cold. Every thermometer is right, every call that ran succeeded, and all tests are green. You follow the readings back, and decide what the program has to do before it may heat again."
+date: 2026-12-26
+updated: 2026-12-26
+status: complete
+kind: case
+part: "Part III - Clients, hosts, and testing"
+after_post: mcp-012
+level: intermediate
+reading_time: 11
+tags: [mcp-client, mcp-host, permissions, testing, debugging, mystery-case]
+hero: diagrams/01-from-the-assistant-to-the-houses.svg
+prerequisites: [mcp-010, mcp-011, mcp-012]

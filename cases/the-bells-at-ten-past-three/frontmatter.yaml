@@ -1,0 +1,15 @@
+id: mcp-c01
+slug: the-bells-at-ten-past-three
+title: "Case: the bells at ten past three"
+summary: "In the middle of the night the bells of a church tower play a dance, although a lock should keep them silent and the logbook shows one harmless request. You find out what rang them, and decide where the lock belongs."
+date: 2026-12-26
+updated: 2026-12-26
+status: complete
+kind: case
+part: "Part I - Foundations"
+after_post: mcp-004
+level: beginner
+reading_time: 10
+tags: [mcp, architecture, http-headers, statelessness, consent, mystery-case]
+hero: diagrams/01-from-the-callers-to-the-bells.svg
+prerequisites: [mcp-001, mcp-002, mcp-003, mcp-004]

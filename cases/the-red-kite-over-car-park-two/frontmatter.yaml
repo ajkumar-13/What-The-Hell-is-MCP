@@ -1,0 +1,15 @@
+id: mcp-c06
+slug: the-red-kite-over-car-park-two
+title: "Case: the red kite over car park two"
+summary: "At a kite festival, four volunteers ask one server whether the field is open. Three read closed, one reads open, and a very large kite is still in the air. You find out how one server can give two answers, and decide what has to change before anything flies again."
+date: 2026-12-26
+updated: 2026-12-26
+status: complete
+kind: case
+part: "Part VI - Interoperability and the frontier"
+after_post: mcp-024
+level: intermediate
+reading_time: 10
+tags: [mcp-host, mcp-apps, graceful-degradation, stdio, debugging, mystery-case]
+hero: diagrams/01-one-question-four-screens.svg
+prerequisites: [mcp-023, mcp-024]

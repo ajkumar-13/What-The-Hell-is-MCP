@@ -1,0 +1,175 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" role="img" aria-labelledby="mcp-01-one-question-four-screens-title" aria-describedby="mcp-01-one-question-four-screens-desc">
+<title id="mcp-01-one-question-four-screens-title">One question, four screens</title>
+<desc id="mcp-01-one-question-four-screens-desc">At the top, two cards: the limits file, with a wind limit for each field, and the wind mast on the hill. Arrows lead from both to a wide card, the festival's server, which compares wind and limit. From it, four arrows lead down to four hosts: Ada at the main gate, Mika at car park two, Bo at first aid, and Lior at the kite field. Ada, Bo and Lior read closed, and Mika reads open. The upper cards are terracotta, the four hosts blue.</desc>
+<style>
+  :root {
+    --mcp-bg: #FAFAF7;
+    --mcp-surface: #FFFFFF;
+    --mcp-ink: #1A1A1A;
+    --mcp-ink-muted: #5C5C5C;
+    --mcp-ink-subtle: #9A9A9A;
+    --mcp-border: #D9D9D4;
+    --mcp-primary: #4D6CA2;
+    --mcp-accent: #D98E5F;
+    --mcp-success: #5C9E78;
+    --mcp-warn: #B8895A;
+    --mcp-alert: #C66B5E;
+    --mcp-neutral-1: #EAEAE4;
+    --mcp-neutral-2: #CFCFC8;
+    --mcp-on-fill: #FFFDF9;
+    --mcp-on-accent: #1A1A1A;
+    --mcp-grid: rgba(26,26,26,0.06);
+    --mcp-rule: #9A9A9A;
+    --mcp-arrow: #5C5C5C;
+    --mcp-neutral-soft: #EAEAE4;
+    --mcp-blue: #4D6CA2;
+    --mcp-orange: #D98E5F;
+    --mcp-green: #5C9E78;
+    --mcp-red: #C66B5E;
+    --mcp-purple: #4D6CA2;
+    --mcp-blue-ink: #3A5583;
+    --mcp-blue-soft: #E8EDF6;
+    --mcp-blue-line: #A9BAD8;
+    --mcp-orange-ink: #8A4B22;
+    --mcp-orange-soft: #FAEEE6;
+    --mcp-orange-line: #E6BC9F;
+    --mcp-green-ink: #3B7455;
+    --mcp-green-soft: #E6F1EA;
+    --mcp-green-line: #A8CDB8;
+    --mcp-red-ink: #97453A;
+    --mcp-red-soft: #F8E7E4;
+    --mcp-red-line: #E0ADA5;
+    --mcp-purple-ink: #3A5583;
+    --mcp-purple-soft: #E8EDF6;
+    --mcp-purple-line: #A9BAD8;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --mcp-bg: #0E0F12;
+      --mcp-surface: #16181C;
+      --mcp-ink: #F2F2EE;
+      --mcp-ink-muted: #B4B4AE;
+      --mcp-ink-subtle: #6E6E68;
+      --mcp-border: #2A2D33;
+      --mcp-primary: #8BA8E0;
+      --mcp-accent: #E8B088;
+      --mcp-success: #7FBF9B;
+      --mcp-warn: #D4B58A;
+      --mcp-alert: #D88880;
+      --mcp-neutral-1: #1F2229;
+      --mcp-neutral-2: #2C3038;
+      --mcp-on-fill: #14161A;
+      --mcp-on-accent: #1A1A1A;
+      --mcp-grid: rgba(241,238,232,0.08);
+      --mcp-rule: #6E6E68;
+      --mcp-arrow: #B4B4AE;
+      --mcp-neutral-soft: #1F2229;
+      --mcp-blue: #8BA8E0;
+      --mcp-orange: #E8B088;
+      --mcp-green: #7FBF9B;
+      --mcp-red: #D88880;
+      --mcp-purple: #8BA8E0;
+      --mcp-blue-ink: #A9C0EC;
+      --mcp-blue-soft: #1B2536;
+      --mcp-blue-line: #40557F;
+      --mcp-orange-ink: #F0C4A3;
+      --mcp-orange-soft: #33241A;
+      --mcp-orange-line: #7A5539;
+      --mcp-green-ink: #9FD2B5;
+      --mcp-green-soft: #1A2C22;
+      --mcp-green-line: #3F6B52;
+      --mcp-red-ink: #E6A69F;
+      --mcp-red-soft: #351E1B;
+      --mcp-red-line: #7A443D;
+      --mcp-purple-ink: #A9C0EC;
+      --mcp-purple-soft: #1B2536;
+      --mcp-purple-line: #40557F;
+    }
+  }
+  .bg { fill: var(--mcp-bg); }
+  text { font-family: -apple-system, "Segoe UI", system-ui, Roboto, "Helvetica Neue", Arial, sans-serif; fill: var(--mcp-ink); }
+  .t-title { font-size: 24px; font-weight: 600; fill: var(--mcp-ink); }
+  .t-subtitle { font-size: 15px; font-weight: 400; fill: var(--mcp-ink-muted); }
+  .t-head { font-size: 16px; font-weight: 600; fill: var(--mcp-ink); }
+  .t-label { font-size: 14px; font-weight: 400; fill: var(--mcp-ink); }
+  .t-note { font-size: 14px; font-weight: 400; fill: var(--mcp-ink-muted); }
+  .t-value { font-size: 14px; font-weight: 600; fill: var(--mcp-ink); font-variant-numeric: tabular-nums; }
+  .t-tick { font-size: 13px; font-weight: 400; fill: var(--mcp-ink-muted); font-variant-numeric: tabular-nums; }
+  .t-math { font-size: 17px; font-weight: 400; fill: var(--mcp-ink); font-variant-numeric: tabular-nums; }
+  .t-op { font-size: 24px; font-weight: 400; fill: var(--mcp-ink-muted); }
+  .t-code { font-size: 14px; font-weight: 400; fill: var(--mcp-ink); font-family: ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace; }
+  .t-cell14 { font-size: 14px; font-weight: 500; fill: var(--mcp-ink); font-variant-numeric: tabular-nums; }
+  .t-cell16 { font-size: 16px; font-weight: 500; fill: var(--mcp-ink); font-variant-numeric: tabular-nums; }
+  .t-cell18 { font-size: 18px; font-weight: 500; fill: var(--mcp-ink); font-variant-numeric: tabular-nums; }
+  .i { font-style: italic; }
+  .sub { font-size: 13px; }
+  .b { font-weight: 700; }
+  .nofill { fill: none; }
+  .cell { fill: var(--mcp-surface); stroke: var(--mcp-rule); stroke-width: 1; }
+  .card { fill: var(--mcp-neutral-soft); stroke: var(--mcp-border); stroke-width: 1; }
+  .frame { fill: none; stroke: var(--mcp-ink-muted); stroke-width: 1.5; }
+  .rule1 { fill: none; stroke: var(--mcp-rule); stroke-width: 1; }
+  .fine { fill: none; stroke: var(--mcp-border); stroke-width: 0.75; }
+  .gridline { fill: none; stroke: var(--mcp-grid); stroke-width: 0.75; }
+  .axis { fill: none; stroke: var(--mcp-ink-muted); stroke-width: 1; }
+  .flow { fill: none; stroke: var(--mcp-arrow); stroke-width: 1.5; }
+  .lead { fill: none; stroke: var(--mcp-arrow); stroke-width: 1; stroke-dasharray: 4 4; }
+  .brace { fill: none; stroke: var(--mcp-ink-muted); stroke-width: 1; }
+  .arrowhead { fill: var(--mcp-arrow); }
+  .emph { fill: none; stroke-width: 2.5; }
+  .w1 { stroke-width: 1; }
+  .w15 { stroke-width: 1.5; }
+  .d-proj { stroke-dasharray: 6 4; }
+  .d-ref { stroke-dasharray: 1.5 3.5; stroke-linecap: round; }
+  .d-lead { stroke-dasharray: 4 4; }
+  .f-blue-soft { fill: var(--mcp-blue-soft); }
+  .f-orange-soft { fill: var(--mcp-orange-soft); }
+  .s-blue { stroke: var(--mcp-blue); }
+  .s-orange { stroke: var(--mcp-orange); }
+</style>
+<defs>
+<marker id="mcp-01-one-question-four-screens-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z" class="arrowhead"/></marker>
+</defs>
+<rect class="bg" data-fit="skip" x="0" y="0" width="960" height="540"/>
+<text x="40" y="48" class="t-title" data-w="330">One question, four screens</text>
+<text x="40" y="76" class="t-subtitle" data-w="351">Ten o’clock on a windy hill. Is the kite field open?</text>
+<rect x="200" y="108" width="240" height="72" rx="8" class="f-orange-soft"/>
+<rect x="200" y="108" width="240" height="72" rx="8" class="w15 nofill s-orange" data-fit="skip"/>
+<text x="320" y="136" text-anchor="middle" class="t-head" data-w="111">The limits file</text>
+<text x="320" y="160" text-anchor="middle" class="t-note" data-w="174">how much wind is allowed</text>
+<rect x="520" y="108" width="240" height="72" rx="8" class="f-orange-soft"/>
+<rect x="520" y="108" width="240" height="72" rx="8" class="w15 nofill s-orange" data-fit="skip"/>
+<text x="640" y="136" text-anchor="middle" class="t-head" data-w="119">The wind mast</text>
+<text x="640" y="160" text-anchor="middle" class="t-note" data-w="158">how much wind there is</text>
+<rect x="200" y="224" width="560" height="72" rx="8" class="f-orange-soft"/>
+<rect x="200" y="224" width="560" height="72" rx="8" class="w15 nofill s-orange" data-fit="skip"/>
+<text x="480" y="252" text-anchor="middle" class="t-head" data-w="165">The festival’s server</text>
+<text x="480" y="276" text-anchor="middle" class="t-note" data-w="183">is the wind above the limit?</text>
+<path d="M320,180 L320,221" class="flow" marker-end="url(#mcp-01-one-question-four-screens-arrow)"/>
+<path d="M640,180 L640,221" class="flow" marker-end="url(#mcp-01-one-question-four-screens-arrow)"/>
+<rect x="40" y="360" width="196" height="112" rx="8" class="f-blue-soft"/>
+<rect x="40" y="360" width="196" height="112" rx="8" class="w15 nofill s-blue" data-fit="skip"/>
+<text x="136" y="388" text-anchor="middle" class="t-head" data-w="32">Ada</text>
+<text x="136" y="412" text-anchor="middle" class="t-note" data-w="67">main gate</text>
+<text x="136" y="448" text-anchor="middle" class="t-head" data-w="71">“closed”</text>
+<path d="M260,296 L138.67,358.62" class="flow" marker-end="url(#mcp-01-one-question-four-screens-arrow)"/>
+<rect x="268" y="360" width="196" height="112" rx="8" class="f-blue-soft"/>
+<rect x="268" y="360" width="196" height="112" rx="8" class="w15 nofill s-blue" data-fit="skip"/>
+<text x="368" y="388" text-anchor="middle" class="t-head" data-w="40">Mika</text>
+<text x="368" y="412" text-anchor="middle" class="t-note" data-w="83">car park two</text>
+<text x="368" y="448" text-anchor="middle" class="t-head" data-w="58">“open”</text>
+<path d="M408,296 L369.59,357.46" class="flow" marker-end="url(#mcp-01-one-question-four-screens-arrow)"/>
+<rect x="496" y="360" width="196" height="112" rx="8" class="f-blue-soft"/>
+<rect x="496" y="360" width="196" height="112" rx="8" class="w15 nofill s-blue" data-fit="skip"/>
+<text x="592" y="388" text-anchor="middle" class="t-head" data-w="23">Bo</text>
+<text x="592" y="412" text-anchor="middle" class="t-note" data-w="51">first aid</text>
+<text x="592" y="448" text-anchor="middle" class="t-head" data-w="71">“closed”</text>
+<path d="M552,296 L590.41,357.46" class="flow" marker-end="url(#mcp-01-one-question-four-screens-arrow)"/>
+<rect x="724" y="360" width="196" height="112" rx="8" class="f-blue-soft"/>
+<rect x="724" y="360" width="196" height="112" rx="8" class="w15 nofill s-blue" data-fit="skip"/>
+<text x="824" y="388" text-anchor="middle" class="t-head" data-w="32">Lior</text>
+<text x="824" y="412" text-anchor="middle" class="t-note" data-w="57">kite field</text>
+<text x="824" y="448" text-anchor="middle" class="t-head" data-w="71">“closed”</text>
+<path d="M700,296 L821.33,358.62" class="flow" marker-end="url(#mcp-01-one-question-four-screens-arrow)"/>
+<text x="40" y="504" class="t-note" data-w="464">Terracotta: the server side. Blue: the four hosts, each with its answer.</text>
+</svg>
