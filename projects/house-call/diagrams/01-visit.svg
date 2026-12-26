@@ -1,0 +1,148 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" role="img" aria-labelledby="mcp-01-visit-title" aria-describedby="mcp-01-visit-desc">
+<title id="mcp-01-visit-title">The same server, in two places</title>
+<desc id="mcp-01-visit-desc">Two boxes on the left stand for two places where one server can run. Your terminal gives it your folder and all your variables. A host gives it an empty folder and a few variables. An arrow leads from each place to the server. From the server, an arrow leads to a tape that keeps every line and every answer, and from the tape to a list of findings in three levels: BROKEN, CONFUSING and NOTE.</desc>
+<style>
+  :root {
+    --mcp-bg: #FAFAF7;
+    --mcp-surface: #FFFFFF;
+    --mcp-ink: #1A1A1A;
+    --mcp-ink-muted: #5C5C5C;
+    --mcp-ink-subtle: #9A9A9A;
+    --mcp-border: #D9D9D4;
+    --mcp-primary: #4D6CA2;
+    --mcp-accent: #D98E5F;
+    --mcp-success: #5C9E78;
+    --mcp-warn: #B8895A;
+    --mcp-alert: #C66B5E;
+    --mcp-neutral-1: #EAEAE4;
+    --mcp-neutral-2: #CFCFC8;
+    --mcp-on-fill: #FFFDF9;
+    --mcp-on-accent: #1A1A1A;
+    --mcp-grid: rgba(26,26,26,0.06);
+    --mcp-rule: #8E8E88;
+    --mcp-arrow: #6E6E68;
+    --mcp-neutral-soft: #F2F2EE;
+    --mcp-blue: #4D6CA2;
+    --mcp-blue-ink: #3A5480;
+    --mcp-blue-soft: #E6EBF4;
+    --mcp-blue-line: #A9B9D6;
+    --mcp-orange: #D98E5F;
+    --mcp-orange-ink: #8A4B22;
+    --mcp-orange-soft: #FBEDE4;
+    --mcp-orange-line: #E8BFA3;
+    --mcp-purple: #A14D8C;
+    --mcp-purple-ink: #833E72;
+    --mcp-purple-soft: #F4E4EF;
+    --mcp-purple-line: #D3A5C6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --mcp-bg: #0E0F12;
+      --mcp-surface: #16181C;
+      --mcp-ink: #F2F2EE;
+      --mcp-ink-muted: #B4B4AE;
+      --mcp-ink-subtle: #6E6E68;
+      --mcp-border: #2A2D33;
+      --mcp-primary: #8BA8E0;
+      --mcp-accent: #E8B088;
+      --mcp-success: #7FBF9B;
+      --mcp-warn: #D4B58A;
+      --mcp-alert: #D88880;
+      --mcp-neutral-1: #1F2229;
+      --mcp-neutral-2: #2C3038;
+      --mcp-on-fill: #14161A;
+      --mcp-on-accent: #1A1A1A;
+      --mcp-grid: rgba(241,238,232,0.08);
+      --mcp-rule: #6A6D74;
+      --mcp-arrow: #9A9A94;
+      --mcp-neutral-soft: #1C1E23;
+      --mcp-blue: #8BA8E0;
+      --mcp-blue-ink: #A9BFEA;
+      --mcp-blue-soft: #1B2436;
+      --mcp-blue-line: #3F5482;
+      --mcp-orange: #E8B088;
+      --mcp-orange-ink: #F0C4A3;
+      --mcp-orange-soft: #33231A;
+      --mcp-orange-line: #7A5337;
+      --mcp-purple: #D58CC4;
+      --mcp-purple-ink: #E2A6D3;
+      --mcp-purple-soft: #331F2E;
+      --mcp-purple-line: #6E4466;
+    }
+  }
+  .bg { fill: var(--mcp-bg); }
+  text { font-family: -apple-system, "Segoe UI", system-ui, Roboto, "Helvetica Neue", Arial, sans-serif; fill: var(--mcp-ink); }
+  .t-title { font-size: 24px; font-weight: 600; fill: var(--mcp-ink); }
+  .t-subtitle { font-size: 15px; font-weight: 400; fill: var(--mcp-ink-muted); }
+  .t-head { font-size: 16px; font-weight: 600; fill: var(--mcp-ink); }
+  .t-label { font-size: 14px; font-weight: 400; fill: var(--mcp-ink); }
+  .t-note { font-size: 14px; font-weight: 400; fill: var(--mcp-ink-muted); }
+  .t-value { font-size: 14px; font-weight: 600; fill: var(--mcp-ink); font-variant-numeric: tabular-nums; }
+  .t-tick { font-size: 13px; font-weight: 400; fill: var(--mcp-ink-muted); font-variant-numeric: tabular-nums; }
+  .t-math { font-size: 17px; font-weight: 400; fill: var(--mcp-ink); font-variant-numeric: tabular-nums; }
+  .t-op { font-size: 24px; font-weight: 400; fill: var(--mcp-ink-muted); }
+  .t-code { font-size: 14px; font-weight: 400; fill: var(--mcp-ink); font-family: ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace; }
+  .t-cell14 { font-size: 14px; font-weight: 500; fill: var(--mcp-ink); font-variant-numeric: tabular-nums; }
+  .t-cell16 { font-size: 16px; font-weight: 500; fill: var(--mcp-ink); font-variant-numeric: tabular-nums; }
+  .t-cell18 { font-size: 18px; font-weight: 500; fill: var(--mcp-ink); font-variant-numeric: tabular-nums; }
+  .i { font-style: italic; }
+  .sub { font-size: 13px; }
+  .b { font-weight: 700; }
+  .nofill { fill: none; }
+  .cell { fill: var(--mcp-surface); stroke: var(--mcp-rule); stroke-width: 1; }
+  .card { fill: var(--mcp-neutral-soft); stroke: var(--mcp-border); stroke-width: 1; }
+  .frame { fill: none; stroke: var(--mcp-ink-muted); stroke-width: 1.5; }
+  .rule1 { fill: none; stroke: var(--mcp-rule); stroke-width: 1; }
+  .fine { fill: none; stroke: var(--mcp-border); stroke-width: 0.75; }
+  .gridline { fill: none; stroke: var(--mcp-grid); stroke-width: 0.75; }
+  .axis { fill: none; stroke: var(--mcp-ink-muted); stroke-width: 1; }
+  .flow { fill: none; stroke: var(--mcp-arrow); stroke-width: 1.5; }
+  .lead { fill: none; stroke: var(--mcp-arrow); stroke-width: 1; stroke-dasharray: 4 4; }
+  .brace { fill: none; stroke: var(--mcp-ink-muted); stroke-width: 1; }
+  .arrowhead { fill: var(--mcp-arrow); }
+  .emph { fill: none; stroke-width: 2.5; }
+  .w1 { stroke-width: 1; }
+  .w15 { stroke-width: 1.5; }
+  .d-proj { stroke-dasharray: 6 4; }
+  .d-ref { stroke-dasharray: 1.5 3.5; stroke-linecap: round; }
+  .d-lead { stroke-dasharray: 4 4; }
+  .f-blue-soft { fill: var(--mcp-blue-soft); }
+  .f-orange-soft { fill: var(--mcp-orange-soft); }
+  .f-purple-soft { fill: var(--mcp-purple-soft); }
+  .s-blue-line { stroke: var(--mcp-blue-line); }
+  .s-orange-line { stroke: var(--mcp-orange-line); }
+  .s-purple-line { stroke: var(--mcp-purple-line); }
+</style>
+<defs>
+<marker id="mcp-01-visit-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z" class="arrowhead"/></marker>
+</defs>
+<rect class="bg" data-fit="skip" x="0" y="0" width="960" height="540"/>
+<text x="40" y="48" class="t-title" data-w="375">The same server, in two places</text>
+<text x="40" y="76" class="t-subtitle" data-w="421">One command, and two places that give it different things.</text>
+<rect x="40" y="136" width="216" height="104" rx="8" class="card"/>
+<text x="56" y="168" class="t-head" data-w="109">your terminal</text>
+<text x="56" y="200" class="t-label" data-w="77">your folder,</text>
+<text x="56" y="224" class="t-label" data-w="113">all your variables</text>
+<rect x="40" y="320" width="216" height="104" rx="8" class="f-blue-soft s-blue-line w1"/>
+<text x="56" y="352" class="t-head" data-w="51">a host</text>
+<text x="56" y="384" class="t-label" data-w="110">an empty folder,</text>
+<text x="56" y="408" class="t-label" data-w="100">a few variables</text>
+<rect x="344" y="228" width="160" height="104" rx="8" class="card"/>
+<text x="360" y="260" class="t-head" data-w="82">the server</text>
+<text x="360" y="292" class="t-label" data-w="133">the same command</text>
+<text x="360" y="316" class="t-label" data-w="94">in both places</text>
+<rect x="568" y="228" width="160" height="104" rx="8" class="f-orange-soft s-orange-line w1"/>
+<text x="584" y="260" class="t-head" data-w="67">the tape</text>
+<text x="584" y="292" class="t-label" data-w="68">every line,</text>
+<text x="584" y="316" class="t-label" data-w="89">every answer</text>
+<rect x="792" y="212" width="128" height="136" rx="8" class="f-purple-soft s-purple-line w1"/>
+<text x="808" y="244" class="t-head" data-w="67">findings</text>
+<text x="808" y="276" class="t-label" data-w="63">BROKEN</text>
+<text x="808" y="300" class="t-label" data-w="89">CONFUSING</text>
+<text x="808" y="324" class="t-label" data-w="42">NOTE</text>
+<path d="M256,188 L424,188 L424,225" class="flow" marker-end="url(#mcp-01-visit-arrow)"/>
+<path d="M256,372 L424,372 L424,335" class="flow" marker-end="url(#mcp-01-visit-arrow)"/>
+<path d="M504,280 L565,280" class="flow" marker-end="url(#mcp-01-visit-arrow)"/>
+<path d="M728,280 L789,280" class="flow" marker-end="url(#mcp-01-visit-arrow)"/>
+<text x="40" y="504" class="t-note" data-w="701">A server that works only on the upper way is the one that runs in your terminal and is missing in the host.</text>
+</svg>

@@ -1,0 +1,162 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" role="img" aria-labelledby="mcp-architecture-title" aria-describedby="mcp-architecture-desc">
+<title id="mcp-architecture-title">One visit, and one module for each side of it</title>
+<desc id="mcp-architecture-desc">The module cli takes the command, gets the server from the module config, and starts the module visit. The module visit connects through the module wire, which holds the tape. The module wire starts a program through the module proc, or connects to an address. What the tape holds goes to the module checks, which has the 24 rules. The module card writes what was seen and compares it with an older card.</desc>
+<style>
+  :root {
+    --mcp-bg: #FAFAF7;
+    --mcp-surface: #FFFFFF;
+    --mcp-ink: #1A1A1A;
+    --mcp-ink-muted: #5C5C5C;
+    --mcp-ink-subtle: #9A9A9A;
+    --mcp-border: #D9D9D4;
+    --mcp-primary: #4D6CA2;
+    --mcp-accent: #D98E5F;
+    --mcp-success: #5C9E78;
+    --mcp-warn: #B8895A;
+    --mcp-alert: #C66B5E;
+    --mcp-neutral-1: #EAEAE4;
+    --mcp-neutral-2: #CFCFC8;
+    --mcp-on-fill: #FFFDF9;
+    --mcp-on-accent: #1A1A1A;
+    --mcp-grid: rgba(26,26,26,0.06);
+    --mcp-rule: #8E8E88;
+    --mcp-arrow: #6E6E68;
+    --mcp-neutral-soft: #F2F2EE;
+    --mcp-blue: #4D6CA2;
+    --mcp-blue-ink: #3A5480;
+    --mcp-blue-soft: #E6EBF4;
+    --mcp-blue-line: #A9B9D6;
+    --mcp-orange: #D98E5F;
+    --mcp-orange-ink: #8A4B22;
+    --mcp-orange-soft: #FBEDE4;
+    --mcp-orange-line: #E8BFA3;
+    --mcp-purple: #A14D8C;
+    --mcp-purple-ink: #833E72;
+    --mcp-purple-soft: #F4E4EF;
+    --mcp-purple-line: #D3A5C6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --mcp-bg: #0E0F12;
+      --mcp-surface: #16181C;
+      --mcp-ink: #F2F2EE;
+      --mcp-ink-muted: #B4B4AE;
+      --mcp-ink-subtle: #6E6E68;
+      --mcp-border: #2A2D33;
+      --mcp-primary: #8BA8E0;
+      --mcp-accent: #E8B088;
+      --mcp-success: #7FBF9B;
+      --mcp-warn: #D4B58A;
+      --mcp-alert: #D88880;
+      --mcp-neutral-1: #1F2229;
+      --mcp-neutral-2: #2C3038;
+      --mcp-on-fill: #14161A;
+      --mcp-on-accent: #1A1A1A;
+      --mcp-grid: rgba(241,238,232,0.08);
+      --mcp-rule: #6A6D74;
+      --mcp-arrow: #9A9A94;
+      --mcp-neutral-soft: #1C1E23;
+      --mcp-blue: #8BA8E0;
+      --mcp-blue-ink: #A9BFEA;
+      --mcp-blue-soft: #1B2436;
+      --mcp-blue-line: #3F5482;
+      --mcp-orange: #E8B088;
+      --mcp-orange-ink: #F0C4A3;
+      --mcp-orange-soft: #33231A;
+      --mcp-orange-line: #7A5337;
+      --mcp-purple: #D58CC4;
+      --mcp-purple-ink: #E2A6D3;
+      --mcp-purple-soft: #331F2E;
+      --mcp-purple-line: #6E4466;
+    }
+  }
+  .bg { fill: var(--mcp-bg); }
+  text { font-family: -apple-system, "Segoe UI", system-ui, Roboto, "Helvetica Neue", Arial, sans-serif; fill: var(--mcp-ink); }
+  .t-title { font-size: 24px; font-weight: 600; fill: var(--mcp-ink); }
+  .t-subtitle { font-size: 15px; font-weight: 400; fill: var(--mcp-ink-muted); }
+  .t-head { font-size: 16px; font-weight: 600; fill: var(--mcp-ink); }
+  .t-label { font-size: 14px; font-weight: 400; fill: var(--mcp-ink); }
+  .t-note { font-size: 14px; font-weight: 400; fill: var(--mcp-ink-muted); }
+  .t-value { font-size: 14px; font-weight: 600; fill: var(--mcp-ink); font-variant-numeric: tabular-nums; }
+  .t-tick { font-size: 13px; font-weight: 400; fill: var(--mcp-ink-muted); font-variant-numeric: tabular-nums; }
+  .t-math { font-size: 17px; font-weight: 400; fill: var(--mcp-ink); font-variant-numeric: tabular-nums; }
+  .t-op { font-size: 24px; font-weight: 400; fill: var(--mcp-ink-muted); }
+  .t-code { font-size: 14px; font-weight: 400; fill: var(--mcp-ink); font-family: ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace; }
+  .t-cell14 { font-size: 14px; font-weight: 500; fill: var(--mcp-ink); font-variant-numeric: tabular-nums; }
+  .t-cell16 { font-size: 16px; font-weight: 500; fill: var(--mcp-ink); font-variant-numeric: tabular-nums; }
+  .t-cell18 { font-size: 18px; font-weight: 500; fill: var(--mcp-ink); font-variant-numeric: tabular-nums; }
+  .i { font-style: italic; }
+  .sub { font-size: 13px; }
+  .b { font-weight: 700; }
+  .nofill { fill: none; }
+  .cell { fill: var(--mcp-surface); stroke: var(--mcp-rule); stroke-width: 1; }
+  .card { fill: var(--mcp-neutral-soft); stroke: var(--mcp-border); stroke-width: 1; }
+  .frame { fill: none; stroke: var(--mcp-ink-muted); stroke-width: 1.5; }
+  .rule1 { fill: none; stroke: var(--mcp-rule); stroke-width: 1; }
+  .fine { fill: none; stroke: var(--mcp-border); stroke-width: 0.75; }
+  .gridline { fill: none; stroke: var(--mcp-grid); stroke-width: 0.75; }
+  .axis { fill: none; stroke: var(--mcp-ink-muted); stroke-width: 1; }
+  .flow { fill: none; stroke: var(--mcp-arrow); stroke-width: 1.5; }
+  .lead { fill: none; stroke: var(--mcp-arrow); stroke-width: 1; stroke-dasharray: 4 4; }
+  .brace { fill: none; stroke: var(--mcp-ink-muted); stroke-width: 1; }
+  .arrowhead { fill: var(--mcp-arrow); }
+  .emph { fill: none; stroke-width: 2.5; }
+  .w1 { stroke-width: 1; }
+  .w15 { stroke-width: 1.5; }
+  .d-proj { stroke-dasharray: 6 4; }
+  .d-ref { stroke-dasharray: 1.5 3.5; stroke-linecap: round; }
+  .d-lead { stroke-dasharray: 4 4; }
+  .f-blue-soft { fill: var(--mcp-blue-soft); }
+  .f-orange-soft { fill: var(--mcp-orange-soft); }
+  .f-purple-soft { fill: var(--mcp-purple-soft); }
+  .s-blue-line { stroke: var(--mcp-blue-line); }
+  .s-orange-line { stroke: var(--mcp-orange-line); }
+  .s-purple-line { stroke: var(--mcp-purple-line); }
+</style>
+<defs>
+<marker id="mcp-architecture-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z" class="arrowhead"/></marker>
+</defs>
+<rect class="bg" data-fit="skip" x="0" y="0" width="960" height="540"/>
+<text x="40" y="48" class="t-title" data-w="537">One visit, and one module for each side of it</text>
+<text x="40" y="76" class="t-subtitle" data-w="440">Only proc starts programs, and checks needs no server at all.</text>
+<rect x="40" y="104" width="176" height="104" rx="8" class="card"/>
+<text x="56" y="136" class="t-head" data-w="52">config</text>
+<text x="56" y="168" class="t-note" data-w="133">command, address,</text>
+<text x="56" y="192" class="t-note" data-w="77">a host's file</text>
+<rect x="40" y="248" width="176" height="104" rx="8" class="card"/>
+<text x="56" y="280" class="t-head" data-w="19">cli</text>
+<text x="56" y="312" class="t-note" data-w="126">commands, output</text>
+<rect x="40" y="392" width="176" height="80" rx="8" class="card"/>
+<text x="56" y="424" class="t-head" data-w="36">card</text>
+<text x="56" y="456" class="t-note" data-w="100">write, compare</text>
+<rect x="288" y="248" width="176" height="104" rx="8" class="f-blue-soft s-blue-line w1"/>
+<text x="304" y="280" class="t-head" data-w="35">visit</text>
+<text x="304" y="312" class="t-note" data-w="85">connect, list,</text>
+<text x="304" y="336" class="t-note" data-w="90">call, compare</text>
+<rect x="288" y="392" width="176" height="80" rx="8" class="f-purple-soft s-purple-line w1"/>
+<text x="304" y="424" class="t-head" data-w="58">checks</text>
+<text x="304" y="456" class="t-note" data-w="53">24 rules</text>
+<rect x="536" y="248" width="176" height="104" rx="8" class="f-orange-soft s-orange-line w1"/>
+<text x="552" y="280" class="t-head" data-w="35">wire</text>
+<text x="552" y="312" class="t-note" data-w="102">two transports,</text>
+<text x="552" y="336" class="t-note" data-w="60">one tape</text>
+<rect x="536" y="104" width="176" height="104" rx="8" class="card"/>
+<text x="552" y="136" class="t-head" data-w="37">proc</text>
+<text x="552" y="168" class="t-note" data-w="94">start, and end</text>
+<text x="552" y="192" class="t-note" data-w="74">completely</text>
+<rect x="784" y="104" width="136" height="104" rx="8" class="card"/>
+<text x="800" y="136" class="t-head" data-w="84">a program</text>
+<text x="800" y="168" class="t-note" data-w="67">over stdio</text>
+<rect x="784" y="248" width="136" height="104" rx="8" class="card"/>
+<text x="800" y="280" class="t-head" data-w="90">an address</text>
+<text x="800" y="312" class="t-note" data-w="72">over HTTP</text>
+<path d="M128,248 L128,211" class="flow" marker-end="url(#mcp-architecture-arrow)"/>
+<path d="M128,352 L128,389" class="flow" marker-end="url(#mcp-architecture-arrow)"/>
+<path d="M216,300 L285,300" class="flow" marker-end="url(#mcp-architecture-arrow)"/>
+<path d="M376,352 L376,389" class="flow" marker-end="url(#mcp-architecture-arrow)"/>
+<path d="M464,300 L533,300" class="flow" marker-end="url(#mcp-architecture-arrow)"/>
+<path d="M624,248 L624,211" class="flow" marker-end="url(#mcp-architecture-arrow)"/>
+<path d="M712,156 L781,156" class="flow" marker-end="url(#mcp-architecture-arrow)"/>
+<path d="M712,300 L781,300" class="flow" marker-end="url(#mcp-architecture-arrow)"/>
+<text x="40" y="504" class="t-note" data-w="588">The checks are functions of the tape, so each rule can be tried with a few lines of JSON.</text>
+</svg>

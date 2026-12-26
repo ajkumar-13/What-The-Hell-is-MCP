@@ -99,7 +99,7 @@ Each post opens with a short summary and a scene from everyday life, then works 
 
 ## The code
 
-There is no library to install. Every script a post names opens in that post's code panel: press Run and it prints the transcript the post quotes. Each project is a self-contained `uv` project in the post that starts it, and the posts that extend it show the same project in their own code panel, so the code at the end of a part is the code the posts describe.
+There is no library to install. One project, house-call, is released separately. Every script a post names opens in that post's code panel: press Run and it prints the transcript the post quotes. Each project is a self-contained `uv` project in the post that starts it, and the posts that extend it show the same project in their own code panel, so the code at the end of a part is the code the posts describe.
 
 | Project | What it is | Posts |
 |---|---|---|
@@ -114,6 +114,10 @@ There is no library to install. Every script a post names opens in that post's c
 | Apps | a tool that returns an MCP Apps interface | [24](mcp-024) |
 
 Everything runs on a laptop. A stdio server writes nothing to standard output except protocol messages; every project logs to standard error.
+
+## The project
+
+[house-call](mcp-p01), after post 23, is a command-line program that visits an MCP server as a host would, and says what is broken and what will confuse a model. Its page tells how it was built, what was promised before the test and what was measured, and has a download. It needs no model and no API key.
 
 ## The poster
 

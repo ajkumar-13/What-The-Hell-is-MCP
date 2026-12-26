@@ -1,0 +1,35 @@
+id: mcp-p01
+slug: house-call
+title: "Project: house-call"
+summary: "How we built a program that visits an MCP server as a host does: where it starts the server first, why it keeps a tape of the wire, why it visits twice, and which 4 of 36 planted faults it cannot see."
+date: 2026-12-26
+updated: 2026-12-26
+status: complete
+level: intermediate
+reading_time: 11
+tags: [mcp, project, testing, debugging, command-line, security]
+hero: diagrams/01-visit.svg
+prerequisites: [mcp-010, mcp-023]
+after_post: mcp-023
+outcomes:
+  - id: o1
+    text: "Find out why a server that runs in your terminal does not appear in a host."
+  - id: o2
+    text: "Tell a fault that breaks a host from one that only misleads a model."
+  - id: o3
+    text: "Notice when a server changes its words after you have approved them."
+  - id: o4
+    text: "Say what a check from outside cannot tell you about a server."
+# The files that the code panel shows, read-only. A link ](codebox) with one of these names opens it.
+code_files:
+  - src/house_call/visit.py
+  - src/house_call/wire.py
+  - src/house_call/checks.py
+  - src/house_call/card.py
+  - src/house_call/proc.py
+  - scripts/patients.py
+download:
+  version: "0.1.0"
+  file: download/house-call-0.1.0.zip
+  bytes: 173446
+  sha256: "8140ec4a032369f74c75cde0805d8d4b2927570e085c493eb7ced6350c2a69f6"

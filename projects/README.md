@@ -1,6 +1,8 @@
 # Projects
 
-What The Hell is MCP? has no separately released projects yet. The four builds the posts call "Project 1" to "Project 4" are taught inside the posts, and their code is in each post's code panel:
+- **mcp-p01 [house-call](house-call/README.md)** (a program for the command line), built after post 23: it visits an MCP server as a host would, and says what is broken and what will confuse a model or a person. Version 0.1.0 (2026-12-26), under the git tag `house-call-v0.1.0`; nothing is published to PyPI. It is evaluated with 36 planted faults and 50 interrupted visits (`house-call/docs/EVALUATION.md`).
+
+The four builds the posts call "Project 1" to "Project 4" are taught inside the posts, and their code is in each post's code panel:
 
 | Build | Posts |
 |---|---|

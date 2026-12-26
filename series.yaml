@@ -12,8 +12,8 @@ library: null
 slug_patterns:
   core: ^[0-9]{2,3}-[a-z0-9-]+$
 next_post_ordinal: 25
-next_project_ordinal: 1
-projects: []
+next_project_ordinal: 2
+projects: [mcp-p01]
 levels_used: [beginner, intermediate, advanced]
 vocab: {}
 question_policy: {}

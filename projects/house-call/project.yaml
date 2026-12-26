@@ -1,0 +1,46 @@
+id: mcp-p01
+slug: house-call
+title: "house-call"
+summary: "A command-line program that visits an MCP server as a host would, over stdio or HTTP or from a host's configuration file, and says what is broken and what will confuse a model or a person, each with the evidence and what to do."
+kind: cli
+status: released
+level: intermediate
+after_post: mcp-023
+uses: [mcp-004, mcp-005, mcp-006, mcp-010, mcp-019, mcp-023]
+milestones:
+  - after_post: mcp-023
+    deliverable: "Release 0.1.0: visit, show and compare, 24 rules, a visiting card, and an evaluation with 36 planted faults, servers of others, and 50 visits that are ended at random moments."
+problem: "A server runs in the terminal of its author, and the host shows nothing, or the model never uses a tool, or a call says that it worked and nothing happened. The reasons lie in six different places, and the usual quick check, connecting with the SDK and listing the tools, sees few of them."
+users: "People who write or install MCP servers, and a pipeline that checks a server before a release."
+impact: "Promised before the first complete run: of 36 planted faults the quick check notices at most 12 and house-call at least 32 with the right name, four misses are named in advance, healthy servers get no BROKEN finding, and nothing is left running after 50 visits that are ended at random moments. Measured: 9, 32, the four that were announced, none on ten other servers, and nothing left after 50 visits, 48 of them really cut short. docs/EVALUATION.md has the details and what the runs do not show."
+stack:
+  language: python
+  frameworks: ["mcp 2.3.0"]
+runtime:
+  deploy: none
+  targets: []
+commands:
+  setup: "uv sync --frozen"
+  test: "uv run pytest --cov=src --cov-fail-under=90"
+  lint: "uv run ruff check . && uv run ruff format --check . && uv run pyright"
+  run: "uv run house-call visit --help"
+  eval: "uv run python scripts/evaluate.py faulty"
+quality:
+  coverage_min: 90
+  evaluation: docs/EVALUATION.md
+data:
+  - name: planted-faults
+    source: scripts/patients.py
+    license: MIT
+security:
+  secrets: env
+  threat_notes: docs/SECURITY.md
+  audited: 2026-12-26                 # pip-audit on uv.lock (docs/SECURITY.md)
+release:
+  version: "0.1.0"
+  license: MIT
+  registry: null
+maintenance:
+  owner: "Ajay"
+  verified: 2026-12-26                # tests and commands on Windows, Python 3.11, 3.12 and 3.13
+  cadence: yearly

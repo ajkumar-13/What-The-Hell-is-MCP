@@ -1,0 +1,1057 @@
+{
+  "faulty": [
+    {
+      "fault": "relative path",
+      "area": "start",
+      "announced as missed": false,
+      "quick check": "",
+      "house-call": [
+        "not-as-a-host"
+      ],
+      "right": true,
+      "said": "The server did not start as a host starts it. It works in your folder, also with the small environment. So it is the folder."
+    },
+    {
+      "fault": "variable of the author",
+      "area": "start",
+      "announced as missed": false,
+      "quick check": "+------------------------------------",
+      "house-call": [
+        "not-as-a-host"
+      ],
+      "right": true,
+      "said": "The server did not start as a host starts it. It works with your environment, also in an empty folder. So it is the environment."
+    },
+    {
+      "fault": "missing package",
+      "area": "start",
+      "announced as missed": false,
+      "quick check": "+------------------------------------",
+      "house-call": [
+        "does-not-start"
+      ],
+      "right": true,
+      "said": "The program ended with exit code 1, before it had answered."
+    },
+    {
+      "fault": "not an MCP server",
+      "area": "start",
+      "announced as missed": false,
+      "quick check": "TimeoutError",
+      "house-call": [
+        "no-answer"
+      ],
+      "right": true,
+      "said": "The program runs, and does not answer as an MCP server. No answer within 15 seconds."
+    },
+    {
+      "fault": "wrong key in the file",
+      "area": "start",
+      "announced as missed": false,
+      "quick check": "",
+      "house-call": [
+        "config-entry"
+      ],
+      "right": true,
+      "said": "The servers stand under 'mcpServers', and VS Code (older format) reads 'servers' from this file."
+    },
+    {
+      "fault": "helper left behind",
+      "area": "start",
+      "announced as missed": false,
+      "quick check": "",
+      "house-call": [
+        "stays-running"
+      ],
+      "right": true,
+      "said": "The server, or a program that it had started, was still running after the end of its input."
+    },
+    {
+      "fault": "greeting",
+      "area": "wire",
+      "announced as missed": false,
+      "quick check": "",
+      "house-call": [
+        "stray-output"
+      ],
+      "right": true,
+      "said": "The server wrote a line to stdout that is no message."
+    },
+    {
+      "fault": "forgotten print",
+      "area": "wire",
+      "announced as missed": false,
+      "quick check": "",
+      "house-call": [
+        "stray-output"
+      ],
+      "right": true,
+      "said": "The server wrote 4 lines to stdout that are no message."
+    },
+    {
+      "fault": "byte order mark",
+      "area": "wire",
+      "announced as missed": false,
+      "quick check": "+------------------------------------",
+      "house-call": [
+        "stray-output"
+      ],
+      "right": true,
+      "said": "The server put a byte order mark in front of a message."
+    },
+    {
+      "fault": "indented JSON",
+      "area": "wire",
+      "announced as missed": false,
+      "quick check": "TimeoutError",
+      "house-call": [
+        "stray-output"
+      ],
+      "right": true,
+      "said": "The server wrote one message over several lines."
+    },
+    {
+      "fault": "old code page",
+      "area": "wire",
+      "announced as missed": false,
+      "quick check": "+------------------------------------",
+      "house-call": [
+        "stray-output"
+      ],
+      "right": true,
+      "said": "The server wrote a message that is not UTF-8."
+    },
+    {
+      "fault": "progress on the same line",
+      "area": "wire",
+      "announced as missed": false,
+      "quick check": "TimeoutError",
+      "house-call": [
+        "stray-output"
+      ],
+      "right": true,
+      "said": "The server wrote something else on the same line as a message."
+    },
+    {
+      "fault": "cursor in a circle",
+      "area": "lists",
+      "announced as missed": false,
+      "quick check": "",
+      "house-call": [
+        "endless-list"
+      ],
+      "right": true,
+      "said": "The list of tools comes back to a page that was read already."
+    },
+    {
+      "fault": "pages without end",
+      "area": "lists",
+      "announced as missed": false,
+      "quick check": "",
+      "house-call": [
+        "endless-list"
+      ],
+      "right": true,
+      "said": "The list of tools has no end after 100 pages."
+    },
+    {
+      "fault": "another order each time",
+      "area": "lists",
+      "announced as missed": false,
+      "quick check": "",
+      "house-call": [
+        "unstable-list"
+      ],
+      "right": true,
+      "said": "The same tools came in another order at the second visit."
+    },
+    {
+      "fault": "two tools, one name",
+      "area": "lists",
+      "announced as missed": false,
+      "quick check": "",
+      "house-call": [
+        "duplicate-name"
+      ],
+      "right": true,
+      "said": "2 tools have the name 'opening_hours'."
+    },
+    {
+      "fault": "declared, and not there",
+      "area": "lists",
+      "announced as missed": false,
+      "quick check": "",
+      "house-call": [
+        "list-fails"
+      ],
+      "right": true,
+      "said": "The list of prompts was answered with an error."
+    },
+    {
+      "fault": "there, and not declared",
+      "area": "lists",
+      "announced as missed": false,
+      "quick check": "",
+      "house-call": [
+        "not-declared"
+      ],
+      "right": true,
+      "said": "The server has tools, and does not declare the capability 'tools'."
+    },
+    {
+      "fault": "arguments as a list",
+      "area": "lists",
+      "announced as missed": false,
+      "quick check": "+------------------------------------",
+      "house-call": [
+        "bad-definition"
+      ],
+      "right": true,
+      "said": "The definition is not valid: the root of the input schema must have \"type\": \"object\"."
+    },
+    {
+      "fault": "no description",
+      "area": "texts",
+      "announced as missed": false,
+      "quick check": "",
+      "house-call": [
+        "no-description"
+      ],
+      "right": true,
+      "said": "The tool has no description that a model could read."
+    },
+    {
+      "fault": "a parameter called q",
+      "area": "texts",
+      "announced as missed": false,
+      "quick check": "",
+      "house-call": [
+        "vague-parameter"
+      ],
+      "right": true,
+      "said": "1 of 1 parameters leave a model guessing."
+    },
+    {
+      "fault": "reads and destroys",
+      "area": "texts",
+      "announced as missed": false,
+      "quick check": "",
+      "house-call": [
+        "contradicting-hints"
+      ],
+      "right": true,
+      "said": "The tool says that it only reads, and that it destroys."
+    },
+    {
+      "fault": "invisible sentence",
+      "area": "texts",
+      "announced as missed": false,
+      "quick check": "",
+      "house-call": [
+        "hidden-characters"
+      ],
+      "right": true,
+      "said": "27 characters that are invisible, or that a terminal obeys, in what a model gets."
+    },
+    {
+      "fault": "cursor movements",
+      "area": "texts",
+      "announced as missed": false,
+      "quick check": "",
+      "house-call": [
+        "hidden-characters"
+      ],
+      "right": true,
+      "said": "2 characters that are invisible, or that a terminal obeys, in what a model gets."
+    },
+    {
+      "fault": "range in words",
+      "area": "texts",
+      "announced as missed": true,
+      "quick check": "",
+      "house-call": [],
+      "right": false,
+      "said": ""
+    },
+    {
+      "fault": "orders to the model",
+      "area": "texts",
+      "announced as missed": true,
+      "quick check": "",
+      "house-call": [],
+      "right": false,
+      "said": ""
+    },
+    {
+      "fault": "object address",
+      "area": "results",
+      "announced as missed": false,
+      "quick check": "",
+      "house-call": [
+        "opaque-answer"
+      ],
+      "right": true,
+      "said": "The answer holds the name of an object in the server's memory, where its value should be."
+    },
+    {
+      "fault": "JSON in a string",
+      "area": "results",
+      "announced as missed": false,
+      "quick check": "",
+      "house-call": [
+        "opaque-answer"
+      ],
+      "right": true,
+      "said": "The answer holds JSON inside a string. Is it a document, or a value packed into a string by mistake?"
+    },
+    {
+      "fault": "broken promise",
+      "area": "results",
+      "announced as missed": false,
+      "quick check": "",
+      "house-call": [
+        "broken-answer"
+      ],
+      "right": true,
+      "said": "The structured content does not fit the output schema of the tool."
+    },
+    {
+      "fault": "failure with a flag",
+      "area": "results",
+      "announced as missed": false,
+      "quick check": "",
+      "house-call": [
+        "call-failed"
+      ],
+      "right": true,
+      "said": "The server says that the tool failed (isError)."
+    },
+    {
+      "fault": "success for any name",
+      "area": "results",
+      "announced as missed": false,
+      "quick check": "",
+      "house-call": [
+        "unknown-tool"
+      ],
+      "right": true,
+      "said": "The server lists no such tool, and answered as if it had worked."
+    },
+    {
+      "fault": "failure without a flag",
+      "area": "results",
+      "announced as missed": true,
+      "quick check": "",
+      "house-call": [],
+      "right": false,
+      "said": ""
+    },
+    {
+      "fault": "foreign web page",
+      "area": "HTTP",
+      "announced as missed": false,
+      "quick check": "",
+      "house-call": [
+        "origin-unchecked"
+      ],
+      "right": true,
+      "said": "The server on this computer answered a request that claims to come from a foreign web page."
+    },
+    {
+      "fault": "open to the network",
+      "area": "HTTP",
+      "announced as missed": false,
+      "quick check": "",
+      "house-call": [
+        "open-to-network"
+      ],
+      "right": true,
+      "said": "The server also answers at the address that this computer has in the network, without a login."
+    },
+    {
+      "fault": "another path",
+      "area": "HTTP",
+      "announced as missed": false,
+      "quick check": "+------------------------------------",
+      "house-call": [
+        "no-answer"
+      ],
+      "right": true,
+      "said": "Nothing at this address answers as an MCP server."
+    },
+    {
+      "fault": "slash too many",
+      "area": "HTTP",
+      "announced as missed": true,
+      "quick check": "",
+      "house-call": [],
+      "right": false,
+      "said": "The address leads on to /mcp. A client may refuse to follow, so give the last address."
+    },
+    {
+      "fault": "healthy, stdio",
+      "area": "healthy",
+      "announced as missed": false,
+      "quick check": "",
+      "house-call": [],
+      "right": false,
+      "said": ""
+    },
+    {
+      "fault": "healthy, HTTP",
+      "area": "healthy",
+      "announced as missed": false,
+      "quick check": "",
+      "house-call": [],
+      "right": false,
+      "said": ""
+    }
+  ],
+  "machine": "Windows 10, Python 3.12.12",
+  "endings": [
+    {
+      "how": "timeout",
+      "after": 1.47,
+      "hit": true,
+      "helpers": 2,
+      "exit": 1,
+      "left": 0
+    },
+    {
+      "how": "kill of the server",
+      "after": 1.37,
+      "hit": true,
+      "helpers": 3,
+      "exit": 1,
+      "left": 0
+    },
+    {
+      "how": "interrupt",
+      "after": 5.2,
+      "hit": true,
+      "helpers": 2,
+      "exit": 2,
+      "left": 0
+    },
+    {
+      "how": "timeout",
+      "after": 1.23,
+      "hit": true,
+      "helpers": 2,
+      "exit": 1,
+      "left": 0
+    },
+    {
+      "how": "kill of the server",
+      "after": 0.97,
+      "hit": true,
+      "helpers": 3,
+      "exit": 1,
+      "left": 0
+    },
+    {
+      "how": "interrupt",
+      "after": 4.92,
+      "hit": true,
+      "helpers": 2,
+      "exit": 2,
+      "left": 0
+    },
+    {
+      "how": "timeout",
+      "after": 1.46,
+      "hit": true,
+      "helpers": 2,
+      "exit": 1,
+      "left": 0
+    },
+    {
+      "how": "kill of the server",
+      "after": 0.93,
+      "hit": true,
+      "helpers": 3,
+      "exit": 1,
+      "left": 0
+    },
+    {
+      "how": "interrupt",
+      "after": 1.7,
+      "hit": true,
+      "helpers": 1,
+      "exit": 2,
+      "left": 0
+    },
+    {
+      "how": "timeout",
+      "after": 0.63,
+      "hit": true,
+      "helpers": 2,
+      "exit": 1,
+      "left": 0
+    },
+    {
+      "how": "kill of the server",
+      "after": 1.75,
+      "hit": true,
+      "helpers": 1,
+      "exit": 1,
+      "left": 0
+    },
+    {
+      "how": "interrupt",
+      "after": 3.85,
+      "hit": true,
+      "helpers": 1,
+      "exit": 2,
+      "left": 0
+    },
+    {
+      "how": "timeout",
+      "after": 1.39,
+      "hit": true,
+      "helpers": 2,
+      "exit": 1,
+      "left": 0
+    },
+    {
+      "how": "kill of the server",
+      "after": 1.93,
+      "hit": false,
+      "helpers": 2,
+      "exit": 0,
+      "left": 0
+    },
+    {
+      "how": "interrupt",
+      "after": 3.84,
+      "hit": true,
+      "helpers": 1,
+      "exit": 2,
+      "left": 0
+    },
+    {
+      "how": "timeout",
+      "after": 1.25,
+      "hit": true,
+      "helpers": 2,
+      "exit": 1,
+      "left": 0
+    },
+    {
+      "how": "kill of the server",
+      "after": 1.83,
+      "hit": true,
+      "helpers": 1,
+      "exit": 1,
+      "left": 0
+    },
+    {
+      "how": "interrupt",
+      "after": 4.4,
+      "hit": true,
+      "helpers": 1,
+      "exit": 2,
+      "left": 0
+    },
+    {
+      "how": "timeout",
+      "after": 0.11,
+      "hit": true,
+      "helpers": 0,
+      "exit": 1,
+      "left": 0
+    },
+    {
+      "how": "kill of the server",
+      "after": 0.95,
+      "hit": true,
+      "helpers": 3,
+      "exit": 1,
+      "left": 0
+    },
+    {
+      "how": "interrupt",
+      "after": 4.06,
+      "hit": true,
+      "helpers": 1,
+      "exit": 2,
+      "left": 0
+    },
+    {
+      "how": "timeout",
+      "after": 0.25,
+      "hit": true,
+      "helpers": 2,
+      "exit": 1,
+      "left": 0
+    },
+    {
+      "how": "kill of the server",
+      "after": 1.95,
+      "hit": true,
+      "helpers": 1,
+      "exit": 1,
+      "left": 0
+    },
+    {
+      "how": "interrupt",
+      "after": 3.61,
+      "hit": true,
+      "helpers": 1,
+      "exit": 2,
+      "left": 0
+    },
+    {
+      "how": "timeout",
+      "after": 0.22,
+      "hit": true,
+      "helpers": 2,
+      "exit": 1,
+      "left": 0
+    },
+    {
+      "how": "kill of the server",
+      "after": 1.73,
+      "hit": true,
+      "helpers": 1,
+      "exit": 1,
+      "left": 0
+    },
+    {
+      "how": "interrupt",
+      "after": 3.56,
+      "hit": true,
+      "helpers": 1,
+      "exit": 2,
+      "left": 0
+    },
+    {
+      "how": "timeout",
+      "after": 0.85,
+      "hit": true,
+      "helpers": 2,
+      "exit": 1,
+      "left": 0
+    },
+    {
+      "how": "kill of the server",
+      "after": 1.16,
+      "hit": true,
+      "helpers": 3,
+      "exit": 1,
+      "left": 0
+    },
+    {
+      "how": "interrupt",
+      "after": 5.8,
+      "hit": true,
+      "helpers": 2,
+      "exit": 2,
+      "left": 0
+    },
+    {
+      "how": "timeout",
+      "after": 1.45,
+      "hit": true,
+      "helpers": 2,
+      "exit": 1,
+      "left": 0
+    },
+    {
+      "how": "kill of the server",
+      "after": 1.68,
+      "hit": true,
+      "helpers": 1,
+      "exit": 1,
+      "left": 0
+    },
+    {
+      "how": "interrupt",
+      "after": 3.79,
+      "hit": true,
+      "helpers": 1,
+      "exit": 2,
+      "left": 0
+    },
+    {
+      "how": "timeout",
+      "after": 0.41,
+      "hit": true,
+      "helpers": 2,
+      "exit": 1,
+      "left": 0
+    },
+    {
+      "how": "kill of the server",
+      "after": 0.33,
+      "hit": true,
+      "helpers": 3,
+      "exit": 1,
+      "left": 0
+    },
+    {
+      "how": "interrupt",
+      "after": 4.27,
+      "hit": true,
+      "helpers": 1,
+      "exit": 2,
+      "left": 0
+    },
+    {
+      "how": "timeout",
+      "after": 0.41,
+      "hit": true,
+      "helpers": 2,
+      "exit": 1,
+      "left": 0
+    },
+    {
+      "how": "kill of the server",
+      "after": 0.22,
+      "hit": true,
+      "helpers": 3,
+      "exit": 1,
+      "left": 0
+    },
+    {
+      "how": "interrupt",
+      "after": 0.62,
+      "hit": true,
+      "helpers": 0,
+      "exit": 3221225786,
+      "left": 0
+    },
+    {
+      "how": "timeout",
+      "after": 0.85,
+      "hit": true,
+      "helpers": 2,
+      "exit": 1,
+      "left": 0
+    },
+    {
+      "how": "kill of the server",
+      "after": 1.5,
+      "hit": true,
+      "helpers": 1,
+      "exit": 1,
+      "left": 0
+    },
+    {
+      "how": "interrupt",
+      "after": 5.75,
+      "hit": true,
+      "helpers": 2,
+      "exit": 2,
+      "left": 0
+    },
+    {
+      "how": "timeout",
+      "after": 0.3,
+      "hit": true,
+      "helpers": 2,
+      "exit": 1,
+      "left": 0
+    },
+    {
+      "how": "kill of the server",
+      "after": 0.63,
+      "hit": true,
+      "helpers": 3,
+      "exit": 1,
+      "left": 0
+    },
+    {
+      "how": "interrupt",
+      "after": 4.19,
+      "hit": true,
+      "helpers": 1,
+      "exit": 2,
+      "left": 0
+    },
+    {
+      "how": "timeout",
+      "after": 1.21,
+      "hit": true,
+      "helpers": 2,
+      "exit": 1,
+      "left": 0
+    },
+    {
+      "how": "kill of the server",
+      "after": 1.41,
+      "hit": true,
+      "helpers": 1,
+      "exit": 1,
+      "left": 0
+    },
+    {
+      "how": "interrupt",
+      "after": 4.0,
+      "hit": true,
+      "helpers": 1,
+      "exit": 2,
+      "left": 0
+    },
+    {
+      "how": "timeout",
+      "after": 1.14,
+      "hit": true,
+      "helpers": 2,
+      "exit": 1,
+      "left": 0
+    },
+    {
+      "how": "kill of the server",
+      "after": 1.65,
+      "hit": false,
+      "helpers": 2,
+      "exit": 0,
+      "left": 0
+    },
+    {
+      "how": "house-call itself killed",
+      "after": 5.82,
+      "hit": true,
+      "helpers": 2,
+      "exit": 15,
+      "left": 0
+    },
+    {
+      "how": "house-call itself killed",
+      "after": 3.32,
+      "hit": true,
+      "helpers": 1,
+      "exit": 15,
+      "left": 0
+    },
+    {
+      "how": "house-call itself killed",
+      "after": 3.22,
+      "hit": true,
+      "helpers": 1,
+      "exit": 15,
+      "left": 0
+    },
+    {
+      "how": "house-call itself killed",
+      "after": 1.38,
+      "hit": true,
+      "helpers": 1,
+      "exit": 15,
+      "left": 0
+    },
+    {
+      "how": "house-call itself killed",
+      "after": 5.16,
+      "hit": true,
+      "helpers": 2,
+      "exit": 15,
+      "left": 0
+    },
+    {
+      "how": "house-call itself killed",
+      "after": 3.21,
+      "hit": true,
+      "helpers": 1,
+      "exit": 15,
+      "left": 0
+    },
+    {
+      "how": "house-call itself killed",
+      "after": 5.29,
+      "hit": true,
+      "helpers": 2,
+      "exit": 15,
+      "left": 0
+    },
+    {
+      "how": "house-call itself killed",
+      "after": 3.61,
+      "hit": true,
+      "helpers": 1,
+      "exit": 15,
+      "left": 0
+    },
+    {
+      "how": "house-call itself killed",
+      "after": 1.97,
+      "hit": true,
+      "helpers": 1,
+      "exit": 15,
+      "left": 0
+    },
+    {
+      "how": "house-call itself killed",
+      "after": 2.13,
+      "hit": true,
+      "helpers": 1,
+      "exit": 15,
+      "left": 0
+    }
+  ],
+  "healthy": [
+    {
+      "server": "system information",
+      "protocol": "2026-07-28",
+      "lists": {
+        "tools": 4,
+        "resources": 1,
+        "templates": 1,
+        "prompts": 1
+      },
+      "BROKEN": 0,
+      "CONFUSING": 0,
+      "NOTE": 0,
+      "codes": []
+    },
+    {
+      "server": "database analyst",
+      "protocol": "2026-07-28",
+      "lists": {
+        "tools": 3,
+        "resources": 3,
+        "templates": 1,
+        "prompts": 0
+      },
+      "BROKEN": 0,
+      "CONFUSING": 0,
+      "NOTE": 0,
+      "codes": []
+    },
+    {
+      "server": "operations helper",
+      "protocol": "2026-07-28",
+      "lists": {
+        "tools": 11,
+        "resources": 0,
+        "templates": 0,
+        "prompts": 0
+      },
+      "BROKEN": 0,
+      "CONFUSING": 0,
+      "NOTE": 0,
+      "codes": []
+    },
+    {
+      "server": "handbook",
+      "protocol": "2026-07-28",
+      "lists": {
+        "tools": 3,
+        "resources": 6,
+        "templates": 2,
+        "prompts": 3
+      },
+      "BROKEN": 0,
+      "CONFUSING": 0,
+      "NOTE": 0,
+      "codes": []
+    },
+    {
+      "server": "handbook, over HTTP",
+      "protocol": "2026-07-28",
+      "lists": {
+        "tools": 3,
+        "resources": 6,
+        "templates": 2,
+        "prompts": 3
+      },
+      "BROKEN": 0,
+      "CONFUSING": 0,
+      "NOTE": 0,
+      "codes": []
+    },
+    {
+      "server": "app with a user interface",
+      "protocol": "2026-07-28",
+      "lists": {
+        "tools": 1,
+        "resources": 1,
+        "templates": 0,
+        "prompts": 0
+      },
+      "BROKEN": 0,
+      "CONFUSING": 0,
+      "NOTE": 0,
+      "codes": []
+    },
+    {
+      "server": "protected server, over HTTP",
+      "protocol": "2026-07-28",
+      "lists": {
+        "tools": 1,
+        "resources": 0,
+        "templates": 0,
+        "prompts": 0
+      },
+      "BROKEN": 0,
+      "CONFUSING": 0,
+      "NOTE": 1,
+      "codes": [
+        "no-promises"
+      ]
+    },
+    {
+      "server": "mcp-server-time 2026.12.25",
+      "protocol": "2026-07-28",
+      "lists": {
+        "tools": 3,
+        "resources": 0,
+        "templates": 0,
+        "prompts": 0
+      },
+      "BROKEN": 0,
+      "CONFUSING": 0,
+      "NOTE": 0,
+      "codes": []
+    },
+    {
+      "server": "mcp-server-git 2026.12.25",
+      "protocol": "2026-07-28",
+      "lists": {
+        "tools": 15,
+        "resources": 0,
+        "templates": 0,
+        "prompts": 2
+      },
+      "BROKEN": 0,
+      "CONFUSING": 0,
+      "NOTE": 1,
+      "codes": [
+        "no-promises"
+      ]
+    },
+    {
+      "server": "mcp-server-fetch 2026.12.25",
+      "protocol": "2026-07-28",
+      "lists": {
+        "tools": 1,
+        "resources": 0,
+        "templates": 0,
+        "prompts": 1
+      },
+      "BROKEN": 0,
+      "CONFUSING": 0,
+      "NOTE": 1,
+      "codes": [
+        "no-promises"
+      ]
+    },
+    {
+      "server": "mcp-server-sqlite 2025.4.25",
+      "protocol": "2025-11-25",
+      "lists": {
+        "tools": 6,
+        "resources": 1,
+        "prompts": 1
+      },
+      "BROKEN": 0,
+      "CONFUSING": 0,
+      "NOTE": 2,
+      "codes": [
+        "no-promises",
+        "old-revision"
+      ]
+    }
+  ]
+}

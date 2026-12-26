@@ -44,6 +44,8 @@ uv run python -m <main module>              # stdio, what a desktop host spawns
 uv run python -m <main module> --http       # Streamable HTTP on 127.0.0.1:8000
 ```
 
+**house-call** (`projects/house-call/`, id `mcp-p01`) has its own environment. In its folder: `uv sync --frozen`, then `uv run pytest` (about two minutes), `uv run python scripts/evaluate.py faulty` (four to seven minutes) and `endings` (six to nine).
+
 The client project depends on the first server's by relative path, so syncing one syncs both. Its command line:
 
 ```bash

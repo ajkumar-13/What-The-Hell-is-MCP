@@ -1,0 +1,37 @@
+# What a reader gets, file by file. Built by series-standard/tools/readerzip.py, which refuses names, email addresses,
+# computer paths, keys and notes about our own work. The decision notes, the changelog and the figure scripts stay in the
+# repository. The evaluation goes in, so that a reader can repeat it.
+files:
+  - README.md: download/README.md
+  - LICENSE
+  - pyproject.toml
+  - uv.lock
+  - .gitignore
+  - .python-version
+  - src/house_call/__init__.py
+  - src/house_call/__main__.py
+  - src/house_call/card.py
+  - src/house_call/checks.py
+  - src/house_call/cli.py
+  - src/house_call/config.py
+  - src/house_call/proc.py
+  - src/house_call/secret.py
+  - src/house_call/visit.py
+  - src/house_call/wire.py
+  - scripts/evaluate.py
+  - scripts/evaluation-notes.md
+  - scripts/patients.py
+  - docs/ARCHITECTURE.md
+  - docs/EVALUATION.json
+  - docs/EVALUATION.md
+  - docs/SECURITY.md
+  - docs/diagrams/architecture.svg
+  - tests/conftest.py
+  - tests/test_card.py
+  - tests/test_checks.py
+  - tests/test_config.py
+  - tests/test_outsider.py
+  - tests/test_hiding.py
+  - tests/test_visit.py
+  - tests/test_wire.py
+forbid: ["the series'", mcp-p01, "from our posts"]
