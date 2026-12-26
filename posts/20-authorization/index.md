@@ -526,10 +526,10 @@ The good token, sent with `Origin: https://evil.example`, gets `403   Invalid Or
 The project in the [code panel](codebox) holds the protected server, on port 8123, and the toy authorisation server, on port 9123. The server runs with static tokens, or with `--jwt`, and then it trusts the toy. This is the end of a test run (the seconds vary):
 
 ```
-tests\test_flow.py .......                                               [ 26%]
-tests\test_resource_server.py ...................                        [100%]
+tests\test_flow.py .......                                               [ 25%]
+tests\test_resource_server.py ....................                       [100%]
 
-============================= 26 passed in 0.51s ==============================
+============================= 27 passed in 0.51s ==============================
 ```
 
 With the server running, you can send these by hand:

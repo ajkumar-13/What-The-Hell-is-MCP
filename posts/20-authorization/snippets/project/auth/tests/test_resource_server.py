@@ -214,6 +214,14 @@ async def test_a_claim_of_the_wrong_type_is_refused_and_not_converted():
     assert await _status(_signed(scope=...)) == 403
 
 
+@pytest.mark.filterwarnings("ignore::jwt.warnings.InsecureKeyLengthWarning")
+async def test_the_token_does_not_choose_its_algorithm():
+    """Our own key and good claims, and still a refusal: only HS256 is on the list."""
+    claims = jwt.decode(_signed(), options={"verify_signature": False})
+    assert await _status(jwt.encode(claims, DEMO_SIGNING_KEY, algorithm="HS512")) == 401
+    assert await _status(jwt.encode(claims, None, algorithm="none")) == 401
+
+
 async def test_a_clock_a_little_ahead_is_tolerated():
     """The leeway covers `iat` and `nbf`. An expired token gets none."""
     now = int(time.time())

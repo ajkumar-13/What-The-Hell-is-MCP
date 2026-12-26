@@ -20,6 +20,8 @@ dependencies = [
     # directly to drop <script> and <style> elements before conversion, so it is
     # declared rather than borrowed.
     "beautifulsoup4>=4.12",
+    # The limits in tools.py. It comes with mcp, too.
+    "anyio>=4.9",
 ]
 
 [project.optional-dependencies]

@@ -325,7 +325,7 @@
       "answer": {
         "model": "`Annotated[CallToolResult, ClipMeta]`",
         "accept": [
-          "^(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|might be|not sure|unsure|i think|i guess)\\b)(?![\\s\\S]*\\b(?:not|never|avoid|instead of|rather than)\\s+(?:an?\\s+|the\\s+)?`?(?:typing\\.)?annotated\\s*\\[\\s*(?:mcp_types\\.)?calltoolresult)(?![\\s\\S]*annotated\\s*\\[\\s*clipmeta)(?![\\s\\S]*clipmeta\\s*\\]`?\\s+(?:is not|isn't|is never|was not|wasn't)\\b)[\\s\\S]*\\b(?:typing\\.)?annotated\\s*\\[\\s*(?:mcp_types\\.|types\\.)?calltoolresult\\s*,\\s*clipmeta\\s*\\][\\s\\S]*$"
+          "^(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|might be|not sure|unsure|i think|i guess)\\b)(?![\\s\\S]*\\b(?:not|never|avoid|instead of|rather than)\\s+(?:an?\\s+|the\\s+)?`?(?:typing\\.)?annotated\\s*\\[\\s*(?:mcp_types\\.)?calltoolresult)(?![\\s\\S]*annotated\\s*\\[\\s*clipmeta)(?![\\s\\S]*clipmeta\\s*\\]`?\\s+(?:is not|isn['\\u2018\\u2019]t|is never|was not|wasn['\\u2018\\u2019]t)\\b)[\\s\\S]*\\b(?:typing\\.)?annotated\\s*\\[\\s*(?:mcp_types\\.|types\\.)?calltoolresult\\s*,\\s*clipmeta\\s*\\][\\s\\S]*$"
         ]
       },
       "explanation": "Section 7: the first part, `CallToolResult`, says that the function builds its own content blocks. The second part is the type from which the SDK derives the output schema. So `tools/list` publishes the fields of `ClipMeta`, and the result carries a real audio block.",
@@ -353,7 +353,7 @@
       "answer": {
         "model": "`from_cache`",
         "accept": [
-          "^(?![\\s\\S]*\\b(?:it is|it's|is really|actually|the field is|the answer is)\\s+`?(?:use_cache|ttlms|cachescope|cached|truncated)\\b)(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|might be|not sure|unsure|i think|i guess)\\b)(?![\\s\\S]*\\b(?:not|never|isn't|is not)\\s+(?:the\\s+)?(?:field\\s+)?`?from[_ ]cache)(?![\\s\\S]*\\bfrom[_ ]cache`?\\s*(?:\\bor\\b|/|\\band\\b)\\s*`?(?:use_cache|cached|ttlms|cachescope))(?![\\s\\S]*\\b(?:use_cache|cached|ttlms|cachescope)`?\\s*(?:\\bor\\b|/|\\band\\b)\\s*`?from[_ ]cache)(?![\\s\\S]*\\bfrom[_ ]cache`?\\s+(?:is not|isn't|is never|was not|wasn't)\\b)[\\s\\S]*\\bfrom[_ ]cache\\b[\\s\\S]*$"
+          "^(?![\\s\\S]*\\b(?:it is|it['\\u2018\\u2019]s|is really|actually|the field is|the answer is)\\s+`?(?:use_cache|ttlms|cachescope|cached|truncated)\\b)(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|might be|not sure|unsure|i think|i guess)\\b)(?![\\s\\S]*\\b(?:not|never|isn['\\u2018\\u2019]t|is not)\\s+(?:the\\s+)?(?:field\\s+)?`?from[_ ]cache)(?![\\s\\S]*\\bfrom[_ ]cache`?\\s*(?:\\bor\\b|/|\\band\\b)\\s*`?(?:use_cache|cached|ttlms|cachescope))(?![\\s\\S]*\\b(?:use_cache|cached|ttlms|cachescope)`?\\s*(?:\\bor\\b|/|\\band\\b)\\s*`?from[_ ]cache)(?![\\s\\S]*\\bfrom[_ ]cache`?\\s+(?:is not|isn['\\u2018\\u2019]t|is never|was not|wasn['\\u2018\\u2019]t)\\b)[\\s\\S]*\\bfrom[_ ]cache\\b[\\s\\S]*$"
         ]
       },
       "explanation": "Section 6: `browse_url` and `search_in_page` report `from_cache` in their structured results, so that the model can tell a fresh page from a stored one.",
@@ -406,7 +406,7 @@
       ],
       "status": "reviewed",
       "updated": "2026-12-24",
-      "prompt": "`browse_url` corrects its `max_words` argument with `max(100, min(max_words, MAX_MAX_WORDS))`, where `MAX_MAX_WORDS` is 20,000. Give `returned_words` for two calls: `max_words=50` on a page whose extracted text has 900 words, and `max_words=30000` on a page whose extracted text has 25,000 words.",
+      "prompt": "`browse_url` corrects its `max_words` argument with `max(100, min(max_words, MAX_MAX_WORDS))`, where `MAX_MAX_WORDS` is 20,000. Give `returned_words` for two calls: `max_words=50` on a page whose extracted text has 900 ordinary English words, and `max_words=30000` on such a page with 25,000 words.",
       "answer": {
         "parts": [
           {
@@ -668,14 +668,14 @@
       "connects": [
         "mcp-015"
       ],
-      "solution": "Both tools treat the model's context as scarce. `get_logs` has two limits. `tail_lines` is applied by the Kubernetes API, so it limits what comes over the network. `max_bytes` is applied in the server, so it limits what reaches the model. Both are held within configured maxima. The tool keeps the newest end, because a crash usually explains itself in the last lines, and it moves the cut to the start of a line. It reports `truncated`, `dropped_bytes`, `dropped_lines`, and a `note` that says how to get another window.\n\n`browse_url` first extracts the article, which does most of the work (94.6 and 99.6 percent of the bytes on the two article pages). Then it applies a word limit, held between 100 and 20,000. It keeps the beginning, because an article is usually written to be read from there. It reports `word_count`, `returned_words` and `truncated`, beside the byte counts and the method. The common rule: correct a limit that the model asks for and do not refuse it, keep the part that is most likely to answer the question, and say in the result what was cut, so that the model can ask again.",
+      "solution": "Both tools treat the model's context as scarce. `get_logs` has two limits. `tail_lines` is applied by the Kubernetes API, so it limits what comes over the network. `max_bytes` is applied in the server, so it limits what reaches the model. Both are held within configured maxima. The tool keeps the newest end, because a crash usually explains itself in the last lines, and it moves the cut to the start of a line. It reports `truncated`, `dropped_bytes`, `dropped_lines`, and a `note` that says how to get another window.\n\n`browse_url` first extracts the article, which does most of the work (94.6 and 99.6 percent of the bytes on the two article pages). Then it applies a limit in words, held between 100 and 20,000, and one of ten characters for each allowed word, for texts without spaces. It keeps the beginning, because an article is usually written to be read from there. It reports `word_count`, `returned_words` and `truncated`, beside the byte counts and the method. The common rule: correct a limit that the model asks for and do not refuse it, keep the part that is most likely to answer the question, and say in the result what was cut, so that the model can ask again.",
       "rubric": [
         {
           "criterion": "Names both limits of `get_logs` and what each one limits (the network, and the context)",
           "points": 2
         },
         {
-          "criterion": "Names extraction and the corrected word limit as the limits of `browse_url`",
+          "criterion": "Names extraction, the corrected word limit and the characters allowed for each word as the limits of `browse_url`",
           "points": 2
         },
         {
@@ -692,7 +692,7 @@
         }
       ],
       "answer_length": "two paragraphs",
-      "explanation": "Section 8: `browse_url` limits its result twice, by extraction and by a word limit, and reports `word_count`, `returned_words` and `truncated`. `get_logs` in post 15 limits lines and bytes, keeps the newest end, and reports the dropped counts. Both correct the limit that the model asks for, and both say what was cut.",
+      "explanation": "Section 8: `browse_url` limits its result by extraction, in words and in characters, and reports `word_count`, `returned_words` and `truncated`. `get_logs` in post 15 limits lines and bytes, keeps the newest end, and reports the dropped counts. Both correct the limit that the model asks for, and both say what was cut.",
       "hints": [
         "First list the limits of each tool, and then the fields in which it reports.",
         "Ask where the useful part of a log usually is, and where the useful part of an article is."

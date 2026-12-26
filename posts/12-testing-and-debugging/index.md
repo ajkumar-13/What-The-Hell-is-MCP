@@ -2,7 +2,7 @@
 
 > **TL;DR.** Your tests pass, and a user says that your server is broken. Both can be true, because a test sees only its own level. In this post we put a real client of the Model Context Protocol (MCP) next to a real server in one process, and test what a model is given: descriptions, results, and questions. Then we read the messages on the wire, and we meet tests that pass and prove almost nothing.
 
-![Three stacked panels with the same two boxes in each, so that only what lies between the boxes changes. Level 1, unit tests: a test calls your function, with nothing between them. Level 2, in-memory protocol tests: a client and a server exchange messages across a dashed line, in one process and without a pipe. Level 3, a live host: the same exchange crosses a double line between two processes. Each panel lists two things that the level catches and two that it cannot see, and gives its cost: 23 tests in 1.35 seconds, 28 tests in 1.53 seconds, and minutes by hand.](diagrams/01-three-levels-of-test.svg)
+![Three stacked panels with the same two boxes in each, so that only what lies between the boxes changes. Level 1, unit tests: a test calls your function, with nothing between them. Level 2, in-memory protocol tests: a client and a server exchange messages across a dashed line, in one process and without a pipe. Level 3, a live host: the same exchange crosses a double line between two processes. Each panel lists two things that the level catches and two that it cannot see, and gives its cost: 37 tests in 1.32 seconds, 30 tests in 1.35 seconds, and minutes by hand.](diagrams/01-three-levels-of-test.svg)
 
 *Three levels of test. What lies between the two boxes decides what each one can see.*
 
@@ -12,7 +12,7 @@
 Reading the full post? Leave this closed, because it gives away the answers.
 
 - **Test at three levels.** Unit tests see your functions. `Client(server_object)` sees what the server publishes and returns. Only a real server process shows a stray `print()` or a wrong start command.
-- **The protocol level is cheap.** 28 tests with a real client took about as long as 23 plain function tests.
+- **The protocol level is cheap.** 30 tests with a real client took about as long as 37 plain function tests.
 - **Open the client inside the test.** With `pytest-asyncio`, a client from a yield fixture gives `2 passed, 2 errors`, because another task closes it.
 - **Test what is published.** A missing output schema raises nothing, so assert that it is there. Compare the whole set of parameters, so that no hidden one leaks.
 - **Play the user with a callback.** Test yes, no, decline, and cancel, and look at what happened. All four come back with `isError: false`.
@@ -72,8 +72,8 @@ For each level, ask what it cannot see.
 Level 2 is the easiest to skip, and it costs less than it looks. In the knowledge-base project of [post 23](mcp-023), the search code does not import the SDK. So [`test_index.py`](codebox) is pure level 1, and [`test_server.py`](codebox) is pure level 2:
 
 ```text
-tests/test_index.py    23 passed in 1.35s
-tests/test_server.py   28 passed in 1.53s
+tests/test_index.py    37 passed in 1.32s
+tests/test_server.py   30 passed in 1.35s
 ```
 
 The seconds change from run to run and from machine to machine. What matters is that they are close: no process has to start, so the protocol adds little.
@@ -159,7 +159,7 @@ A unit test could not check any of this: the call was finished and did not ask a
 
 ### Where the seconds go
 
-> **Predict first.** The server of post 05 has 22 tests, and they take 5.38 seconds. The 28 tests of the knowledge base took 1.53. Neither suite starts a process. Where do the extra seconds go?
+> **Predict first.** The server of post 05 has 29 tests, and they take 8.10 seconds. The 30 protocol tests of the knowledge base took 1.35. Neither suite starts a process. Where do the extra seconds go?
 >
 > - **A.** Into opening connections, each with a discovery.
 > - **B.** Into the server's own tools.
@@ -168,26 +168,27 @@ A unit test could not check any of this: the call was finished and did not ask a
 <details>
 <summary>Check your prediction</summary>
 
-**B.** `pytest --durations=3` puts `test_watch_cpu_returns_one_sample_per_second` first, at about two seconds. `watch_cpu` takes one sample per second, and `get_system_info` measures for half a second. It cannot be A, because the other suite opened 28 connections in 1.53 seconds. Nor can it be C, because an in-memory client skips the JSON-RPC framing.
+**B.** `pytest --durations=3` puts the two tests of `watch_cpu` first, at about two seconds each. The tool takes one sample per second, and `get_system_info` measures for half a second. It cannot be A, because the other suite opened 30 connections in 1.35 seconds. Nor can it be C, because an in-memory client skips the JSON-RPC framing.
 
 </details>
 
 So if an in-memory suite is slow, look at your own code first. Each project runs its suite with `uv run --extra dev pytest -q`. The server's:
 
 ```text
-......................                                                   [100%]
-22 passed in 5.38s
+.............................                                            [100%]
+29 passed in 8.10s
 ```
 
-The 93 tests of the client and host from [post 10](mcp-010):
+The 180 tests of the client and host from [post 10](mcp-010):
 
 ```text
-........................................................................ [ 77%]
-.....................                                                    [100%]
-93 passed in 16.91s
+........................................................................ [ 40%]
+........................................................................ [ 81%]
+....................................                                     [100%]
+180 passed in 10.71s
 ```
 
-Those that open a connection use the real server of post 05, in memory. The project depends on it, because a server made up for the test would share the author's assumptions about servers.
+Most of those that open a connection use the real server of post 05, in memory. The project depends on it, because a server made up for the test shares the author's assumptions about servers.
 
 ## 4. Two rules that make async tests work
 
@@ -354,35 +355,7 @@ The script prints `published properties: ['pid']` and `set(props) == {'pid'}: Tr
 
 ### A client that only knows tools loses nothing
 
-Some hosts show tools and no resources. The knowledge base claims to work with them too, so the claim is a test. For each resource it reads the text, fetches the same thing through a tool, and compares. If you add a resource without a tool that reaches it, the suite fails.
-
-<details>
-<summary>Show the test</summary>
-
-From [`test_server.py`](codebox) in the project of post 23:
-
-```python
-    async with Client(mcp) as c:
-        for resource in (await c.list_resources()).resources:
-            uri = str(resource.uri)
-            via_resource = (await c.read_resource(uri)).contents[0].text
-
-            if uri == "knowledge://index":
-                # Covered by list_topics, which returns the same facts as data
-                # rather than as Markdown, so compare on content not on bytes.
-                topics = (await c.call_tool("list_topics", {})).structured_content
-                for topic in topics["topics"]:
-                    assert f"knowledge://doc/{topic['slug']}" in via_resource
-                continue
-
-            slug = uri.rsplit("/", 1)[-1]
-            via_tool = (
-                await c.call_tool("get_doc", {"slug": slug})
-            ).structured_content["text"]
-            assert via_tool == via_resource, f"{uri} is not reachable through get_doc"
-```
-
-</details>
+Some hosts show tools and no resources. The knowledge base claims to work with them too, so the claim is a test. For each resource it reads the text, fetches the same thing through a tool, and compares. If you add a resource without a tool that reaches it, the suite fails. [Post 23](mcp-023) shows the test.
 
 ### One test about the files
 
@@ -592,14 +565,14 @@ Two more answers are worth recognising. A request without `_meta` gets `-32602` 
     "_meta": {
       "io.modelcontextprotocol/serverInfo": {
         "name": "system-info",
-        "version": ""
+        "version": "0.2.0"
       }
     }
   }
 }
 ```
 
-The text repeats `structuredContent` for clients that do not read data. The `version` is empty because the project never sets one.
+The text repeats `structuredContent` for clients that do not read data.
 
 **A failure hides in one of two places.** The first is easy to see: an `error` object with a numeric `code`, and no `result` at all. All five requests by hand ended there, and the SDK's client raises an exception for it.
 
@@ -621,14 +594,14 @@ The second is the one from post 10: a normal result with `isError: true`. Here t
     "_meta": {
       "io.modelcontextprotocol/serverInfo": {
         "name": "system-info",
-        "version": ""
+        "version": "0.2.0"
       }
     }
   }
 }
 ```
 
-That is as the Tools page wants it, so that the model can read the reason and correct itself. But a client that only catches exceptions notices nothing, and hands the error text to the model as the answer. The client project folds both places into one outcome with `read_result`. The test `test_the_raw_result_would_have_looked_successful` guards it, and post 10 shows both.
+A client that only catches exceptions notices nothing. The client project folds both places into one outcome with `read_result`. The test `test_the_raw_result_would_have_looked_successful` guards it, and post 10 shows both.
 
 > **Watch out.** Do not write your tests from the specification alone. The Tools page lists an unknown tool among the protocol errors, with the code `-32602`. This SDK returns a result: `no_such_tool: raised nothing; result_type='complete' is_error=True`, with the text `Unknown tool: no_such_tool`. A test that waits for an exception fails here ([post 06](mcp-006)).
 
@@ -738,7 +711,7 @@ None of it depends on what the machine is doing, so you can save the output in a
 
 ## 11. Make it run: the suites and the scripts behind this post
 
-The three suites are in the [code panel](codebox): 22 tests for the server of [post 05](mcp-005), 93 for the client and host of [post 10](mcp-010), and 51 for the knowledge base of [post 23](mcp-023), 23 in [`test_index.py`](codebox) and 28 in [`test_server.py`](codebox).
+The three suites are in the [code panel](codebox): 29 tests for the server of [post 05](mcp-005), 180 for the client and host of [post 10](mcp-010), and 67 for the knowledge base of [post 23](mcp-023), 37 in [`test_index.py`](codebox) and 30 in [`test_server.py`](codebox).
 
 Eight scripts print the other output in this post. Press Run on any of them. Each took less than twenty seconds, stops whatever it started, and ends no real process. None needs a host, or a network beyond your own machine.
 

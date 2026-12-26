@@ -368,7 +368,7 @@
       "answer": {
         "model": "Version 2 of the SDK uses `httpx2`, which is a separate library from `httpx`. The error in the group is an `httpx2.ConnectError`, a different class with the same name.",
         "accept": [
-          "^(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|might|not sure|unsure|i think|i guess)\\b)(?=[\\s\\S]*(?:httpx\\s?2|(?:different|separate|another|other|new)\\s+(?:\\w+\\s+){0,2}?(?:librar(?:y|ies)|packages?|modules?|class(?:es)?)))(?![\\s\\S]*\\b(?:not|never|isn't|doesn't|no longer)\\s+(?:\\w+\\s+){0,2}?httpx\\s?2\\b)(?![\\s\\S]*\\bhttpx\\s?2\\s+(?:is|are)\\s+(?:just\\s+|only\\s+)?(?:the same|an? alias|identical))[\\s\\S]{15,}$"
+          "^(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|might|not sure|unsure|i think|i guess)\\b)(?=[\\s\\S]*(?:httpx\\s?2|(?:different|separate|another|other|new)\\s+(?:\\w+\\s+){0,2}?(?:librar(?:y|ies)|packages?|modules?|class(?:es)?)))(?![\\s\\S]*\\b(?:not|never|isn['\\u2018\\u2019]t|doesn['\\u2018\\u2019]t|no longer)\\s+(?:\\w+\\s+){0,2}?httpx\\s?2\\b)(?![\\s\\S]*\\bhttpx\\s?2\\s+(?:is|are)\\s+(?:just\\s+|only\\s+)?(?:the same|an? alias|identical))[\\s\\S]{15,}$"
         ]
       },
       "explanation": "Section 3: version 2 uses `httpx2`, and the SDK never raises an exception of `httpx`. The two classes share a name and nothing else, so `isinstance` says no. Import `httpx2` and look for `httpx2.ConnectError`.",
@@ -396,7 +396,7 @@
       "answer": {
         "model": "The task groups of the client wrap the error, so `e` is an `ExceptionGroup` with the `PermissionError` inside, and `isinstance` says no. Catch the error inside the block, use `except*`, or unpack the group.",
         "accept": [
-          "^(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|might|not sure|unsure|i think|i guess)\\b)(?![\\s\\S]*\\b(?:not|never|\\w+n't)\\s+(?:been\\s+|being\\s+|get\\s+|gets\\s+)?(?:wrapped|nested|in(?:side)?\\s+(?:an?\\s+|any\\s+)?(?:\\w+\\s+)?(?:exception\\s*)?group))(?![\\s\\S]*\\bno\\s+(?:base)?exception\\s*group)(?![\\s\\S]*(?<!not )(?<!never )(?<!n't )\\b(?:swallow|suppress|discard)\\w*)(?![\\s\\S]*\\bnever\\s+(?:raised|re-?raised|propagated|escapes)\\s+at\\s+all)(?=[\\s\\S]*(?:exception\\s*group|exceptiongroup|wrap|nest|bundl|aggregat|inside an? (?:\\w+ )?group|group of exceptions|task group re-?raises))[\\s\\S]{15,}$"
+          "^(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|might|not sure|unsure|i think|i guess)\\b)(?![\\s\\S]*\\b(?:not|never|\\w+n['\\u2018\\u2019]t)\\s+(?:been\\s+|being\\s+|get\\s+|gets\\s+)?(?:wrapped|nested|in(?:side)?\\s+(?:an?\\s+|any\\s+)?(?:\\w+\\s+)?(?:exception\\s*)?group))(?![\\s\\S]*\\bno\\s+(?:base)?exception\\s*group)(?![\\s\\S]*(?<!not )(?<!never )(?<!n['\\u2018\\u2019]t )\\b(?:swallow|suppress|discard)\\w*)(?![\\s\\S]*\\bnever\\s+(?:raised|re-?raised|propagated|escapes)\\s+at\\s+all)(?=[\\s\\S]*(?:exception\\s*group|exceptiongroup|wrap|nest|bundl|aggregat|inside an? (?:\\w+ )?group|group of exceptions|\\bis (?:actually |really |now )?an? (?:\\w+ )?group\\b|task group re-?raises))[\\s\\S]{15,}$"
         ]
       },
       "explanation": "Section 4: an exception that leaves `async with Client(...)` passes through task groups, and each puts it into an `ExceptionGroup`. `except Exception` catches the group, but the group is not a `PermissionError`. A handler inside the block sees the error itself. Outside it, use `except*` (Python 3.11 or newer), or unpack the group as the project's tests do.",
@@ -533,10 +533,10 @@
         "d": "d",
         "e": "e"
       },
-      "explanation": "Section 6: text is used as it is. Picture and sound are described by media type and size, and `block.data` keeps the data. A resource link is a pointer and not the content. A blob is described like any other binary data. An unknown type gets the placeholder `unsupported content block`, because a newer server may send something new. Nothing puts Base64 into the model's context, and nothing raises.",
+      "explanation": "Section 6: text is used as it is. Picture and sound are described by media type and size, and `block.data` keeps the data. A resource link is a pointer and not the content. A blob is described like any other binary data. An unknown type gets the placeholder `unsupported content block`, because a newer SDK may know a kind that this reader does not. Nothing puts Base64 into the model's context, and nothing raises.",
       "hints": [
         "Binary data never goes into the model's context.",
-        "What could a newer server send that this client does not know?"
+        "What could a newer SDK hand over that this reader does not know?"
       ]
     },
     {
@@ -707,7 +707,7 @@
       "answer": {
         "model": "Send it back exactly as it came, byte for byte, without inspecting, parsing or modifying it.",
         "accept": [
-          "^(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|might|not sure|unsure|i think|i guess)\\b)(?![\\s\\S]*(?<!not )(?<!never )(?<!n't )(?<!or )(?<!nor )(?<!without )\\b(?:decod(?:e|es|ing)|pars(?:e|es|ing)|inspect(?:s|ing)?|edit(?:s|ing)?|modif(?:y|ies|ying)|chang(?:e|es|ing)|updat(?:e|es|ing)|refresh(?:es|ing)?|regenerat(?:e|es|ing)|alter(?:s|ing)?)\\s+(?:it\\b|the\\s+\\w+|requeststate\\b|this\\b))(?![\\s\\S]*\\b(?:no need|need not|don't|do not|doesn't|does not|never|not)\\s+(?:have to\\s+|need to\\s+)?(?:echo|send|return|include|pass|copy)\\w*)(?=[\\s\\S]*\\b(?:echo|echoes|echoed|echoing|send|sends|sent|sending|return|returns|returned|include|includes|included|pass|passes|passed|copy|copies|copied|repeat|repeats|attach|attaches|attached)\\b)(?=[\\s\\S]*\\b(?:exact|exactly|verbatim|unchanged|unmodified|as[- ]is|byte[- ]for[- ]byte|untouched|identical|same|without (?:any )?(?:change|changing|modification|modifying|alteration|touching|inspect))\\w*)[\\s\\S]{15,}$"
+          "^(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|might|not sure|unsure|i think|i guess)\\b)(?![\\s\\S]*(?<!not )(?<!never )(?<!n['\\u2018\\u2019]t )(?<!or )(?<!nor )(?<!without )\\b(?:decod(?:e|es|ing)|pars(?:e|es|ing)|inspect(?:s|ing)?|edit(?:s|ing)?|modif(?:y|ies|ying)|chang(?:e|es|ing)|updat(?:e|es|ing)|refresh(?:es|ing)?|regenerat(?:e|es|ing)|alter(?:s|ing)?)\\s+(?:it\\b|the\\s+\\w+|requeststate\\b|this\\b))(?![\\s\\S]*\\b(?:no need|need not|don['\\u2018\\u2019]t|do not|doesn['\\u2018\\u2019]t|does not|never|not)\\s+(?:have to\\s+|need to\\s+)?(?:echo|send|return|include|pass|copy)\\w*)(?=[\\s\\S]*\\b(?:echo|echoes|echoed|echoing|send|sends|sent|sending|return|returns|returned|include|includes|included|pass|passes|passed|copy|copies|copied|repeat|repeats|attach|attaches|attached)\\b)(?=[\\s\\S]*\\b(?:exact|exactly|verbatim|unchanged|unmodified|as[- ]is|byte[- ]for[- ]byte|untouched|identical|same|without (?:any )?(?:change|changing|modification|modifying|alteration|touching|inspect))\\w*)[\\s\\S]{15,}$"
         ]
       },
       "explanation": "Section 7, from the MRTR page: the client **must** send back the exact value, and **must not** inspect, parse, or modify it, or assume anything about it. The server of post 05 seals the string. `mrtr_client.py` changes one character of it, and the server refuses with `-32602`.",

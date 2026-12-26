@@ -188,7 +188,7 @@ The page is a resource like those in [post 07](mcp-007), with two conditions. It
 }
 ```
 
-The whole document has 7,698 characters.
+The whole document has 7,971 characters.
 
 </details>
 
@@ -358,7 +358,7 @@ The stable specification is older than the stateless core. On 24 December 2026, 
 
 ## 5. The worked example, and what the SDK ships
 
-The project behind this post has one tool, one page and twelve tests. For tasks, [post 09](mcp-009) had to build much by hand. This time the Python SDK brings the server's half, in the module `mcp.server.apps`:
+The project behind this post has one tool, one page and thirteen tests. For tasks, [post 09](mcp-009) had to build much by hand. This time the Python SDK brings the server's half, in the module `mcp.server.apps`:
 
 ```python
 from mcp.server.apps import Apps, APP_MIME_TYPE, EXTENSION_ID, client_supports_apps
@@ -484,7 +484,7 @@ The script holds the clock at 12:00 on 9 October 2026, Coordinated Universal Tim
 
 </details>
 
-> **Good to know.** An unknown zone does not make the call fail. The result says `isError: false`, and the row says `unknown zone`, so that one typing error does not spoil the other rows. A caller that looks only at `isError` misses it. `America` gets such a row, too: it is a folder in the time zone data, which once made our whole call fail.
+> **Good to know.** An unknown zone does not make the call fail. The result says `isError: false`, and the row says `unknown zone`, so that one typing error does not spoil the other rows. A caller that looks only at `isError` misses it. The server looks for each name in the list of known zones before it opens anything. `America` is a folder in the time zone data, and opening it fails. On Windows, `CON` even opens the keyboard, and the call would never end.
 
 ### The view, written by hand
 
@@ -630,12 +630,12 @@ The project is in the [code panel](codebox), with four short scripts that print 
 | [`apps_rules.py`](codebox) | the policy, the visibility, and four refusals |
 | [`two_clients.py`](codebox) | three clients, one server |
 
-The project's twelve tests check what travels: the field on the tool, the type and the policy of the page, two refusals, the bad zones, and that a client with MCP Apps and one without receive the same readings.
+The project's thirteen tests check what travels: the field on the tool, the type and the policy of the page, two refusals, the bad zones, and that a client with MCP Apps and one without receive the same readings.
 
 ```
-tests\test_app.py ............                                           [100%]
+tests\test_app.py .............                                          [100%]
 
-============================= 12 passed in 3.88s ==============================
+============================= 13 passed in 3.88s ==============================
 ```
 
 They say nothing about the picture: the page that our strict host refused passed them all. The last test is a real host. The [guide of MCP Apps](https://modelcontextprotocol.io/extensions/apps/build) names two ways: the `basic-host` example in the `ext-apps` repository, on your own computer, or Claude with a custom connector and a tunnel to your server. The second needs a paid plan. We ran neither.

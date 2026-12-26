@@ -423,7 +423,7 @@
       "answer": {
         "model": "`DELETE FROM products WHERE sku = 'MS-002'`",
         "accept": [
-          "^(?![\\s\\S]*(?:\\b(?:not|never)\\b|n't)\\s+(?:\\w+\\s+){0,2}?[`\"']?delete\\b)(?![\\s\\S]*(?:--|/\\*|shop manager))[\\s\\S]*?\\bdelete\\s+from\\s+products\\s+where\\s+sku\\s*=\\s*'ms-002'(?!\\s*(?:and\\b|or\\b|[-+*/<>=|]))[\\s\\S]*$"
+          "^(?![\\s\\S]*(?:\\b(?:not|never)\\b|n['\\u2018\\u2019]t)\\s+(?:\\w+\\s+){0,2}?[`\"\\u201c\\u201d'\\u2018\\u2019]?delete\\b)(?![\\s\\S]*(?:--|/\\*|shop manager))[\\s\\S]*?\\bdelete\\s+from\\s+products\\s+where\\s+sku\\s*=\\s*['\\u2018\\u2019]ms-002['\\u2018\\u2019](?!\\s*(?:and\\b|or\\b|[-+*/<>=|]))[\\s\\S]*$"
         ]
       },
       "explanation": "Section 4: the question is built from `plan.sql`, which is written new from the parse tree with `comments=False`. The spacing becomes regular, and the comment is gone. The question, PostgreSQL, and the audit row all get this one string.",
@@ -452,7 +452,7 @@
       "answer": {
         "model": "`declined`",
         "accept": [
-          "^(?![\\s\\S]*\\b(?:not|never|n't|isn't)\\s+(?:\\w+\\s+){0,2}?[`\\\"']?declined)(?![\\s\\S]*\\b(?:committed|failed|rejected|disabled|dry_run|unknown|either|maybe|probably|perhaps)\\b)(?![\\s\\S]*\\bdeclined[`\\\"']?\\s+or\\b)(?![\\s\\S]*\\b(?:status|returns?|is|gives?)\\s+(?:\\w+\\s+){0,2}?[`\\\"']?cancell?ed\\b)[\\s\\S]*\\bdeclined\\b[\\s\\S]*$"
+          "^(?![\\s\\S]*\\b(?:not|never|\\w+n['\\u2018\\u2019]t|isn['\\u2018\\u2019]t)\\s+(?:\\w+\\s+){0,2}?[`\"\\u201c\\u201d'\\u2018\\u2019]?declined)(?![\\s\\S]*\\b(?:committed|failed|rejected|disabled|dry_run|unknown|either|maybe|probably|perhaps)\\b)(?![\\s\\S]*\\bdeclined[`\"\\u201c\\u201d'\\u2018\\u2019]?\\s+or\\b)(?![\\s\\S]*\\b(?:status|returns?|is|gives?)\\s+(?:\\w+\\s+){0,2}?[`\"\\u201c\\u201d'\\u2018\\u2019]?cancell?ed\\b)[\\s\\S]*\\bdeclined\\b[\\s\\S]*$"
         ]
       },
       "explanation": "Section 4: a cancel comes back as an ordinary `complete` result with `status: \"declined\"` and the detail `The confirmation prompt was dismissed.` The detail keeps decline and cancel apart. Neither is an error, and neither runs anything.",
@@ -476,11 +476,11 @@
       ],
       "status": "reviewed",
       "updated": "2026-12-24",
-      "prompt": "A write has failed and its transaction has rolled back. From which of the server's two pools must the connection that records the failure come?",
+      "prompt": "A statement has failed and its transaction has rolled back. From which of the server's two pools must the connection that records the failure come?",
       "answer": {
         "model": "The write pool.",
         "accept": [
-          "^(?![\\s\\S]*\\b(?:either|both|any|maybe|perhaps|probably|unsure)\\b)(?![\\s\\S]*\\b(?:not|never|n't)\\s+(?:\\w+\\s+){0,2}?(?:from\\s+)?(?:the\\s+)?(?:mcp_)?writ)(?![\\s\\S]*\\b(?:from|use|uses|using|on|is|answer:?)\\s+(?:the\\s+|a\\s+)?(?:\\w+\\s+)?read(?:[- ]?only)?[\\s_]+(?:pool|connection|role)\\b)(?!\\s*(?:the\\s+)?read\\b)(?![\\s\\S]*\\bwrite\\s+read\\b)[\\s\\S]*\\b(?:write|writer|mcp_writer)\\b[\\s\\S]*$"
+          "^(?![\\s\\S]*\\bthe failure come\\W*$)(?![\\s\\S]*\\b(?:either|both|any|maybe|perhaps|probably|unsure)\\b)(?![\\s\\S]*\\b(?:not|never|\\w+n['\\u2018\\u2019]t)\\s+(?:\\w+\\s+){0,2}?(?:from\\s+)?(?:the\\s+)?(?:mcp_)?writ)(?![\\s\\S]*\\b(?:from|use|uses|using|on|is|answer:?)\\s+(?:the\\s+|a\\s+)?(?:\\w+\\s+)?read(?:[- ]?only)?[\\s_]+(?:pool|connection|role)\\b)(?!\\s*(?:the\\s+)?read\\b(?!\\s?[-/]\\s?writ))(?![\\s\\S]*\\bwrite\\s+read\\b)[\\s\\S]*\\b(?:write|writes|writing|writer|mcp_writer)\\b(?!\\s+(?:has|had)\\s+failed)[\\s\\S]*$"
         ]
       },
       "explanation": "Sections 2 and 5: the failure row is a second write, made after the rollback on a new connection, and that connection has to come from the write pool. The read-only role would refuse the insert, and no failure would ever be recorded.",

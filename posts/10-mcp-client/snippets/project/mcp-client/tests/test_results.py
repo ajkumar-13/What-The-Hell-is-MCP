@@ -171,9 +171,8 @@ def test_embedded_binary_resource_is_not_inlined():
 
 
 def test_an_unknown_block_type_does_not_raise():
-    """The content union is versioned. A newer server can send a block type
-    this client has never seen, and the right answer is a placeholder, not a
-    crash on `block.type`."""
+    """A newer SDK may hand over a kind of block that this reader has never
+    seen. The right answer is a placeholder, not a crash on `block.type`."""
 
     class FutureContent:
         type = "hologram"

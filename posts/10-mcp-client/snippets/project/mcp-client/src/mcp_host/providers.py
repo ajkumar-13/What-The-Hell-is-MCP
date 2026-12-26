@@ -29,6 +29,14 @@ class ProviderUnavailable(RuntimeError):
     """The provider cannot run: no package, no key, or no model configured."""
 
 
+class RequestFailed(RuntimeError):
+    """The request to the model failed: no connection, overloaded, or refused.
+
+    Every provider raises this, whatever its own package raises. The chat then
+    reports the failure and goes on.
+    """
+
+
 class UnusableReply(RuntimeError):
     """The model's reply is not a finished answer and not a complete tool call."""
 
@@ -213,6 +221,8 @@ class AnthropicProvider:
         self.model = model
         self.max_tokens = max_tokens
         self._client = anthropic.Anthropic()
+        # The base class of everything the package raises for a failed request.
+        self._request_error = anthropic.APIError
 
     @classmethod
     def available(cls) -> bool:
@@ -244,14 +254,17 @@ class AnthropicProvider:
         # blocks the event loop for the whole round trip, which on a slow
         # response is seconds during which no other server can be reached and
         # no read timeout can fire. `to_thread` costs one line.
-        response = await asyncio.to_thread(
-            self._client.messages.create,
-            model=self.model,
-            max_tokens=self.max_tokens,
-            system=system,
-            tools=tools,
-            messages=messages,
-        )
+        try:
+            response = await asyncio.to_thread(
+                self._client.messages.create,
+                model=self.model,
+                max_tokens=self.max_tokens,
+                system=system,
+                tools=tools,
+                messages=messages,
+            )
+        except self._request_error as exc:
+            raise RequestFailed(f"{type(exc).__name__}: {exc}") from exc
         calls = [
             ToolCall(id=b.id, name=b.name, arguments=dict(b.input or {}))
             for b in response.content
@@ -269,6 +282,9 @@ class AnthropicProvider:
                 f"the reply ended with stop reason {response.stop_reason!r}, "
                 f"not {expected!r}; nothing in it was used"
             )
+        # An empty reply would stay in the history, and be sent back each time.
+        if not calls and not text:
+            raise UnusableReply("the reply was empty")
         return LLMReply(text=text or None, tool_calls=calls, raw=response.content)
 
     def append_user(self, messages: list[Any], text: str) -> None:

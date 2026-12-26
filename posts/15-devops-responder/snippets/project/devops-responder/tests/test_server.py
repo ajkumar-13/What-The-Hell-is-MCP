@@ -17,21 +17,41 @@ from __future__ import annotations
 import dataclasses
 import inspect as pyinspect
 import socket
+import sys
 import threading
+import time
 import unicodedata
+from datetime import timedelta
+from types import SimpleNamespace
 
 import pytest
 import urllib3
-from kubernetes.client import ApiClient, Configuration, CoreV1Api, V1Container
+from kubernetes.client import (
+    ApiClient,
+    Configuration,
+    CoreV1Api,
+    CoreV1EventSeries,
+    V1Container,
+    V1OwnerReference,
+)
+from kubernetes.config import kube_config
 from kubernetes.client.rest import ApiException
 from mcp import Client
 from mcp_types import ElicitResult
 
+from k8s_responder import __main__ as command_line
 from k8s_responder import cluster, mcp
 from k8s_responder import diagnose as diagnose_module
 from k8s_responder import inspect as inspect_module
 
-from conftest import make_deployment, make_pod, make_replica_set, make_template
+from conftest import (
+    NOW,
+    make_deployment,
+    make_event,
+    make_pod,
+    make_replica_set,
+    make_template,
+)
 
 APPROVE = {"approve": True, "reason": "paged at 02:00"}
 REFUSE = {"approve": False}
@@ -258,6 +278,32 @@ async def test_get_events_filters_by_type_and_clamps_the_limit(fake):
     assert everything.structured_content["returned"] == 2
 
 
+async def test_an_event_with_only_an_event_time_keeps_its_place(fake):
+    """The scheduler writes such events. Without a time, it would sort as the newest."""
+    single = make_event("FailedScheduling", "0/3 nodes are available", pod="old-pod")
+    single.first_timestamp = single.last_timestamp = single.count = None
+    single.event_time = NOW - timedelta(minutes=59)
+    repeated = make_event("Preempting", "looking for room", pod="other-pod")
+    repeated.first_timestamp = repeated.last_timestamp = repeated.count = None
+    repeated.event_time = NOW - timedelta(minutes=58)
+    repeated.series = CoreV1EventSeries(
+        count=6, last_observed_time=NOW - timedelta(minutes=10)
+    )
+    fake.events += [single, repeated]
+    async with Client(mcp) as c:
+        result = await c.call_tool("get_events", {})
+
+    events = result.structured_content["events"]
+    assert [e["reason"] for e in events] == [
+        "BackOff",
+        "Preempting",
+        "Pulled",
+        "FailedScheduling",
+    ]
+    assert events[3]["last_seen"] == (NOW - timedelta(minutes=59)).isoformat()
+    assert (events[1]["count"], events[3]["count"]) == (6, 1)
+
+
 async def test_list_deployments_marks_the_degraded_ones(fake):
     async with Client(mcp) as c:
         result = await c.call_tool("list_deployments", {})
@@ -315,6 +361,7 @@ async def test_get_logs_caps_bytes_and_says_how_much_it_dropped(fake):
 
 
 async def test_get_logs_clamps_both_bounds_to_the_configured_maximum(fake):
+    fake.logs[("checkout-3c-aaa", "", False)] = "\n".join(["x" * 200] * 500)
     async with Client(mcp) as c:
         result = await c.call_tool(
             "get_logs",
@@ -325,6 +372,8 @@ async def test_get_logs_clamps_both_bounds_to_the_configured_maximum(fake):
     assert result.structured_content["lines_requested"] == cfg.max_tail_lines
     sent = fake.recorder.kwargs_for("read_namespaced_pod_log")[-1]
     assert sent["tail_lines"] == cfg.max_tail_lines
+    assert result.structured_content["truncated"] is True
+    assert result.structured_content["bytes_returned"] <= cfg.max_log_bytes
 
 
 async def test_get_logs_explains_a_missing_previous_instance(fake):
@@ -367,6 +416,16 @@ async def test_get_logs_gets_whole_lines_out_of_the_real_client():
         finally:
             cluster.use(None)
         assert result.structured_content["logs"] == log
+
+
+async def test_a_log_that_breaks_off_is_reported_as_a_read():
+    def broken(**kwargs):
+        raise urllib3.exceptions.ProtocolError("Connection broken")
+
+    with pytest.raises(cluster.ClusterError, match="to a read") as refusal:
+        api = SimpleNamespace(read_namespaced_pod_log=broken)
+        await cluster.call(inspect_module._read_log, api, name="db-0", namespace="a")
+    assert "may have been made" not in str(refusal.value)
 
 
 async def test_get_logs_understands_a_refusal_from_the_real_client():
@@ -475,7 +534,7 @@ async def test_the_question_is_asked_once_and_shows_the_whole_preview(fake):
     re-runs the resolver on every round. Anything live in the message, a
     timestamp or the current replica count, re-renders differently, the answer
     looks stale, and the call loops until it hits the round limit. So the
-    preview of a scale is built from the arguments and nothing else.
+    preview of a scale is built from the arguments and the cluster's name.
     """
     seen: list[str] = []
     async with answering("accept", APPROVE, seen=seen) as c:
@@ -489,6 +548,84 @@ async def test_the_question_is_asked_once_and_shows_the_whole_preview(fake):
     assert "deployment/checkout" in question
     assert "set spec.replicas to 5" in question
     assert "blast radius" in question
+
+
+@pytest.mark.parametrize(
+    "tool, arguments",
+    [
+        ("restart_pod", {"pod_name": "checkout-3c-aaa"}),
+        ("scale_deployment", {"deployment_name": "checkout", "replicas": 0}),
+        ("rollback_deployment", {"deployment_name": "checkout"}),
+    ],
+)
+async def test_the_question_and_the_result_name_the_cluster(tool, arguments, fake):
+    """The same change on staging and on production is not the same question."""
+    where = "kubeconfig context 'staging' (https://staging.example.com:6443)"
+    cluster.use(cluster.Connection(core_v1=fake.core, apps_v1=fake.apps, describe=where))
+    seen: list[str] = []
+    async with answering("accept", APPROVE, seen=seen) as c:
+        result = await c.call_tool(tool, arguments)
+    assert f"  cluster:      {where}" in seen[0].splitlines()
+    assert result.structured_content["applied"] is True
+    assert result.structured_content["preview"]["cluster"] == where
+
+
+KUBECONFIG = """
+apiVersion: v1
+kind: Config
+current-context: staging
+contexts:
+- {name: staging, context: {cluster: one, user: me}}
+- {name: production, context: {cluster: two, user: me}}
+clusters:
+- {name: one, cluster: {server: "https://staging.example.com:6443"}}
+- {name: two, cluster: {server: "https://production.example.com:6443"}}
+users:
+- {name: me, user: {token: none}}
+"""
+
+
+@pytest.fixture
+def kubeconfig(tmp_path, monkeypatch):
+    path = tmp_path / "config"
+    path.write_text(KUBECONFIG, encoding="utf-8")
+    monkeypatch.setattr(kube_config, "KUBE_CONFIG_DEFAULT_LOCATION", str(path))
+    monkeypatch.setattr(Configuration, "_default", None)
+    monkeypatch.delenv("KUBERNETES_SERVICE_HOST", raising=False)
+    return path
+
+
+@pytest.mark.parametrize("context, name", [(None, "staging"), ("production", "production")])
+def test_a_connection_is_described_by_its_context_and_address(context, name, kubeconfig):
+    assert cluster.connect(context).describe == (
+        f"kubeconfig context '{name}' (https://{name}.example.com:6443)"
+    )
+
+
+def test_a_chosen_context_needs_no_current_one(kubeconfig):
+    text = KUBECONFIG.replace("current-context: staging\n", "")
+    kubeconfig.write_text(text, encoding="utf-8")
+    assert "production.example.com" in cluster.connect("production").describe
+    with pytest.raises(cluster.ClusterError, match="No Kubernetes credentials.*current-context"):
+        cluster.connect(None)
+
+
+def test_a_wrong_context_is_named(kubeconfig):
+    with pytest.raises(cluster.ClusterError, match="context 'stagign' cannot be used.*contexts"):
+        cluster.connect("stagign")
+
+
+async def test_nobody_is_asked_about_a_cluster_that_cannot_be_named(monkeypatch):
+    def no_credentials(context):
+        raise cluster.ClusterError("No Kubernetes credentials.")
+
+    monkeypatch.setattr(cluster, "connect", no_credentials)
+    cluster.use(None)
+    seen: list[str] = []
+    async with answering("accept", APPROVE, seen=seen) as c:
+        result = await c.call_tool("restart_pod", {"pod_name": "db-0"})
+    assert result.is_error and "No Kubernetes credentials." in result.content[0].text
+    assert seen == []
 
 
 async def test_the_same_arguments_render_the_same_question(fake):
@@ -549,17 +686,23 @@ async def test_the_maximum_is_configurable(fake):
     assert "maximum is 2" in result.content[0].text
 
 
-async def test_protected_namespaces_are_refused_for_writes(fake):
+@pytest.mark.parametrize(
+    "tool, arguments",
+    [
+        ("restart_pod", {"pod_name": "coredns-abc"}),
+        ("scale_deployment", {"deployment_name": "coredns", "replicas": 2}),
+        ("rollback_deployment", {"deployment_name": "coredns"}),
+    ],
+)
+async def test_protected_namespaces_are_refused_for_writes(tool, arguments, fake):
     seen: list[str] = []
     async with answering("accept", APPROVE, seen=seen) as c:
-        result = await c.call_tool(
-            "restart_pod", {"pod_name": "coredns-abc", "namespace": "kube-system"}
-        )
+        result = await c.call_tool(tool, {**arguments, "namespace": "kube-system"})
 
     assert result.is_error
-    assert "kube-system" in result.content[0].text
+    assert "Refusing to change anything" in result.content[0].text
     assert seen == []
-    assert fake.deleted == []
+    assert fake.recorder.names() == []
 
 
 async def test_protected_namespaces_are_still_readable(fake):
@@ -567,6 +710,43 @@ async def test_protected_namespaces_are_still_readable(fake):
     async with Client(mcp) as c:
         result = await c.call_tool("list_pods", {"namespace": "kube-system"})
     assert result.is_error is not True
+
+
+@pytest.mark.parametrize(
+    "setting, option, values",
+    [
+        ("K8S_RESPONDER_MAX_REPLICAS", "--max-replicas", ["", "twenty", "5.5", "-1"]),
+        (
+            "K8S_RESPONDER_PROTECTED_NAMESPACES",
+            "--protect",
+            ["", " , ", "kube-system;prod", "kube-system prod", "Prod", "kube-*"],
+        ),
+        ("K8S_RESPONDER_MAX_TAIL_LINES", None, ["", "many", "0"]),
+        ("K8S_RESPONDER_MAX_LOG_BYTES", None, ["", "40k", "999"]),
+    ],
+)
+def test_a_limit_that_cannot_be_read_stops_the_start(setting, option, values, monkeypatch):
+    """The default in its place would lift a limit that somebody believes in."""
+    monkeypatch.setattr(mcp, "run", lambda *a, **kw: pytest.fail("the server started"))
+    for value in values:
+        with monkeypatch.context() as env:
+            env.setenv(setting, value)
+            with pytest.raises(ValueError, match=setting):
+                cluster._limits_from_env()
+        if option:
+            monkeypatch.setattr(sys, "argv", ["k8s-responder", f"{option}={value}"])
+            with pytest.raises(SystemExit):
+                command_line.main()
+
+
+def test_limits_that_can_be_read_are_in_force(fake, monkeypatch):
+    monkeypatch.setattr(mcp, "run", lambda *a, **kw: None)
+    monkeypatch.setattr(
+        sys, "argv", ["k8s-responder", "--max-replicas", "0", "--protect", "kube-system, prod"]
+    )
+    command_line.main()
+    assert cluster.limits().max_replicas == 0
+    assert cluster.limits().protected_namespaces == {"kube-system", "prod"}
 
 
 # --------------------------------------------------------------------------
@@ -684,9 +864,45 @@ async def test_a_change_is_sent_once_and_may_have_been_made(broken_api, method, 
 
 async def test_a_read_may_be_repeated(broken_api):
     connection, seen = broken_api
-    with pytest.raises(cluster.ClusterError, match="connection to the Kubernetes API broke"):
+    with pytest.raises(cluster.ClusterError, match="No answer .* to a read") as refusal:
         await cluster.call(connection.core_v1.read_namespaced_pod, name="db-0", namespace="a")
     assert seen == ["GET"] * 4
+    assert "may have been made" not in str(refusal.value)
+
+
+@pytest.mark.parametrize("change", [False, True])
+async def test_an_api_that_never_answers_is_given_up(change, monkeypatch):
+    """This server on 127.0.0.1 takes the request and says nothing for two seconds."""
+    monkeypatch.setattr(cluster, "_TIMEOUT", (1, 0.1))
+    seen: list[str] = []
+    listener = socket.create_server(("127.0.0.1", 0))
+
+    def silent(peer):
+        with peer:
+            seen.append(peer.recv(65536).split(b" ")[0].decode())
+            time.sleep(2)
+
+    def serve():
+        while True:
+            try:
+                peer, _ = listener.accept()
+            except OSError:
+                return
+            threading.Thread(target=silent, args=(peer,), daemon=True).start()
+
+    threading.Thread(target=serve, daemon=True).start()
+    configuration = Configuration(host=f"http://127.0.0.1:{listener.getsockname()[1]}")
+    configuration.proxy = None
+    configuration.retries = cluster._RETRIES
+    api = CoreV1Api(ApiClient(configuration))
+    fn = api.delete_namespaced_pod if change else api.read_namespaced_pod
+    try:
+        with pytest.raises(cluster.ClusterError, match="timed out") as refusal:
+            await cluster.call(fn, name="db-0", namespace="a")
+    finally:
+        listener.close()
+    assert ("it may have been made" in str(refusal.value)) is change
+    assert seen == (["DELETE"] if change else ["GET"] * 4)
 
 
 @pytest.mark.parametrize(
@@ -788,6 +1004,24 @@ async def test_rollout_history_only_lists_replicasets_this_deployment_owns(fake)
     assert data["current_revision"] == 3
     assert [r["revision"] for r in data["revisions"]] == [3, 2, 1]
     assert all("canary" not in r["replica_set"] for r in data["revisions"])
+
+
+async def test_an_owner_that_is_not_the_controller_does_not_count(fake):
+    borrowed = make_replica_set("borrowed", revision=2)
+    borrowed.metadata.owner_references = [
+        V1OwnerReference(
+            api_version="apps/v1",
+            kind="Deployment",
+            name="checkout",
+            uid="uid-checkout",
+            controller=False,
+        )
+    ]
+    fake.replica_sets.insert(0, borrowed)
+    async with Client(mcp) as c:
+        result = await c.call_tool("get_rollout_history", {"deployment_name": "checkout"})
+    names = [r["replica_set"] for r in result.structured_content["revisions"]]
+    assert names == ["checkout-3c", "checkout-2b", "checkout-1a"]
 
 
 async def test_rollback_picks_the_owned_previous_revision(fake):
@@ -1090,6 +1324,23 @@ async def test_a_revision_that_goes_between_two_looks_is_refused(fake):
     assert fake.patches == []
 
 
+async def test_another_template_under_the_approved_number_is_refused(fake):
+    """The person approved a number with its images, and not the number alone."""
+
+    def swap():
+        old = next(rs for rs in fake.replica_sets if rs.metadata.name == "checkout-2b")
+        fake.replica_sets.remove(old)
+        fake.replica_sets.append(
+            make_replica_set("checkout-2x", owner=fake.deployments[0], revision=2)
+        )
+
+    fake.deployment_reads = [lambda: None, lambda: None, swap]
+    async with answering("accept", APPROVE) as c:
+        result = await c.call_tool("rollback_deployment", {"deployment_name": "checkout"})
+    assert result.structured_content["applied"] is False
+    assert fake.patches == []
+
+
 async def test_the_question_after_a_rollback_shows_that_it_leads_back(fake):
     """The numbers have moved: the one before is now the faulty revision."""
     seen: list[str] = []
@@ -1250,6 +1501,20 @@ async def test_impossible_names_are_refused_before_the_question(tool, field, res
     assert fake.recorder.names() == []
 
 
+async def test_impossible_names_are_refused_for_reads_too(fake):
+    """As a namespace, ".." would turn a list of one into a list of all."""
+    async with Client(mcp) as c:
+        for tool in (await c.list_tools()).tools:
+            if tool.name not in READ_TOOLS:
+                continue
+            required = tool.input_schema.get("required", [])
+            for field in ["namespace", *required]:
+                arguments = {**dict.fromkeys(required, "checkout"), field: ".."}
+                result = await c.call_tool(tool.name, arguments)
+                assert result.is_error and "is not a valid" in result.content[0].text
+    assert fake.recorder.names() == []
+
+
 async def test_every_name_that_kubernetes_allows_reaches_the_question(fake):
     seen: list[str] = []
     async with answering("decline", seen=seen) as c:
@@ -1320,5 +1585,5 @@ async def test_every_write_tool_requires_an_answer_before_it_acts(tool_name, fak
         result = await c.call_tool(tool_name, arguments)
 
     assert result.structured_content["applied"] is False
-    assert fake.deleted == []
-    assert fake.patches == []
+    names = fake.recorder.names()
+    assert not [n for n in names if n.startswith(("delete_", "patch_"))]

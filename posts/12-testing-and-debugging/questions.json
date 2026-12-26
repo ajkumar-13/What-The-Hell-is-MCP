@@ -272,7 +272,7 @@
       "answer": {
         "model": "The elicitation capability. The `clientCapabilities` in `_meta` then contain `elicitation` with form mode, so the server may ask the user questions.",
         "accept": [
-          "^(?![\\s\\S]*(?:\\b(?:not|never|no|without|nothing)\\b|n't)(?:\\W+\\w+){0,3}?\\W+(?:declar\\w*|support\\w*|elicit\\w*))(?![\\s\\S]*\\bno\\s+capabilit)(?![\\s\\S]*\\b(?:sampling|roots|tools|logging)\\s+capabilit)(?![\\s\\S]*\\bserver(?:'s)?\\s+(?:own\\s+)?(?:elicitation\\s+)?capabilit)(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|might be|not sure|unsure|i think|i guess)\\b)(?=[\\s\\S]*\\belicit\\w*)(?=[\\s\\S]*\\b(?:capabilit\\w*|supports?|can\\s+(?:handle|answer|render|do)|able\\s+to)\\b|\\W*(?:the\\s+)?elicitation\\W*$)[\\s\\S]*$"
+          "^(?![\\s\\S]*(?:\\b(?:not|never|no|without|nothing)\\b|n['\\u2018\\u2019]t)(?:\\W+\\w+){0,3}?\\W+(?:declar\\w*|support\\w*|elicit\\w*))(?![\\s\\S]*\\bno\\s+capabilit)(?![\\s\\S]*\\b(?:sampling|roots|tools|logging)\\s+capabilit)(?![\\s\\S]*\\bserver(?:['\\u2018\\u2019]s)?\\s+(?:own\\s+)?(?:elicitation\\s+)?capabilit)(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|might be|not sure|unsure|i think|i guess)\\b)(?=[\\s\\S]*\\belicit\\w*)(?=[\\s\\S]*(?:\\b|client)(?:capabilit\\w*|supports?|can\\s+(?:handle|answer|render|do)|able\\s+to)\\b|\\W*(?:the\\s+)?elicitation\\W*(?:form\\W*)?$)[\\s\\S]*$"
         ]
       },
       "explanation": "Passing a callback is also what declares the elicitation capability. A client without one sends an empty `clientCapabilities`. A tool that has to ask then refuses with `-32021` before it asks, and names what was missing: `{\"elicitation\": {\"form\": {}}}`. `mrtr_without_human.py` prints that refusal.",
@@ -685,7 +685,7 @@
       "answer": {
         "model": "['ZeroDivisionError', 'KeyError']",
         "accept": [
-          "^(?![\\s\\S]*['\\\"]ExceptionGroup['\\\"])(?![\\s\\S]*\\[\\s*ExceptionGroup)(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|might be|not sure|unsure|i think|i guess)\\b)(?!(?:(?!ZeroDivision)[\\s\\S])*KeyError)(?![\\s\\S]*ZeroDivision\\w*['\\\"]?\\s*,\\s*['\\\"]?ZeroDivision)(?![\\s\\S]*KeyError['\\\"]?\\s*,\\s*['\\\"]?\\w+(?:Error|Exception|Group))[\\s\\S]*ZeroDivision(?:Error)?[\\s\\S]*KeyError[\\s\\S]*$"
+          "^(?![\\s\\S]*['\\u2018\\u2019\"\\u201c\\u201d]ExceptionGroup['\\u2018\\u2019\"\\u201c\\u201d])(?![\\s\\S]*\\[\\s*ExceptionGroup)(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|might be|not sure|unsure|i think|i guess)\\b)(?!(?:(?!ZeroDivision)[\\s\\S])*KeyError)(?![\\s\\S]*ZeroDivision\\w*['\\u2018\\u2019\"\\u201c\\u201d]?\\s*,\\s*['\\u2018\\u2019\"\\u201c\\u201d]?ZeroDivision)(?![\\s\\S]*KeyError['\\u2018\\u2019\"\\u201c\\u201d]?\\s*,\\s*['\\u2018\\u2019\"\\u201c\\u201d]?\\w+(?:Error|Exception|Group))[\\s\\S]*ZeroDivision(?:Error)?[\\s\\S]*KeyError[\\s\\S]*$"
         ]
       },
       "explanation": "`flatten` returns a plain error as a list with one entry. For anything that has an `exceptions` attribute, it goes through the members in order and unpacks each. The inner group gives `ZeroDivisionError`, and the second member of the outer group gives `KeyError`. The groups themselves do not appear.",

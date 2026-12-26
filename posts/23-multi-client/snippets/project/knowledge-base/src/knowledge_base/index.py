@@ -204,9 +204,35 @@ class SearchHit:
     excerpt: str
 
 
-def _first_heading(text: str) -> str | None:
+# The start of a fenced code block: three or more backticks or tildes.
+_FENCE = re.compile(r"\s*(`{3,}(?=[^`]*$)|~{3,})")
+
+
+def _lines(text: str) -> list[tuple[str, bool]]:
+    """Every line, and whether it stands in a fenced code block.
+
+    In a code block `# ` begins a comment. Taken for a heading, a warning above a
+    dangerous command would vanish from the section.
+    """
+    lines: list[tuple[str, bool]] = []
+    fence = ""
     for line in text.splitlines():
-        if line.startswith("# "):
+        if fence:
+            lines.append((line, True))
+            # Only a line of the same marks, at least as many, ends the block.
+            mark = line.strip()
+            if len(mark) >= len(fence) and set(mark) == {fence[0]}:
+                fence = ""
+        else:
+            match = _FENCE.match(line)
+            fence = match[1] if match else ""
+            lines.append((line, bool(fence)))
+    return lines
+
+
+def _first_heading(text: str) -> str | None:
+    for line, in_code in _lines(text):
+        if line.startswith("# ") and not in_code:
             return line[2:].strip()
     return None
 
@@ -245,12 +271,14 @@ def _split_sections(slug: str, title: str, text: str) -> list[Section]:
                 )
             )
 
-    for line in text.splitlines():
-        if line.startswith("## "):
+    for line, in_code in _lines(text):
+        if in_code:
+            buffer.append(line)
+        elif line.startswith("## "):
             flush()
             heading = line[3:].strip()
             buffer = []
-        elif line.startswith("# "):
+        elif line.startswith("# ") and line[2:].strip() == title:
             # The document title. Already captured, and repeating it in the body
             # would give every document a free hit on its own name.
             continue
@@ -278,7 +306,12 @@ def load_corpus(directory: Path | None = None) -> list[Document]:
         return documents
 
     for path in sorted(root.glob("*.md")):
-        text = path.read_text(encoding="utf-8")
+        try:
+            # `-sig` drops the invisible mark that some Windows editors put first.
+            # With it in front, the title line would not begin with "# ".
+            text = path.read_text(encoding="utf-8-sig")
+        except UnicodeDecodeError as exc:
+            raise ValueError(f"{path} is not UTF-8. Save it as UTF-8 and start again.") from exc
         slug = path.stem
         title = _first_heading(text) or slug.replace("-", " ").title()
         documents.append(

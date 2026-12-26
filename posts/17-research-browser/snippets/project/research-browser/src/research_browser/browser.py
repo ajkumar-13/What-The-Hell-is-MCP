@@ -126,6 +126,8 @@ class PlaywrightFetcher:
         self._guard = guard or GuardProxy()
         self._playwright: Any = None
         self._browser: Any = None
+        self._restarting = asyncio.Lock()
+        self._closing: set[asyncio.Task] = set()
 
     async def start(self) -> None:
         if self._browser is not None:
@@ -148,7 +150,11 @@ class PlaywrightFetcher:
                 # "<-loopback>" takes that exception back.
                 proxy={"server": self._guard.url, "bypass": "<-loopback>"},
                 # WebRTC would otherwise send UDP past the proxy.
-                args=["--force-webrtc-ip-handling-policy=disable_non_proxied_udp"],
+                args=[
+                    "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+                    # A page may not open windows, or it could open hundreds.
+                    "--block-new-web-contents",
+                ],
             )
         except Exception as exc:  # pragma: no cover - depends on the install
             await self.close()
@@ -161,26 +167,67 @@ class PlaywrightFetcher:
         log.info("chromium launched (headless=%s)", self._headless)
 
     async def close(self) -> None:
-        if self._browser is not None:
-            await self._browser.close()
-            self._browser = None
-        if self._playwright is not None:
-            await self._playwright.stop()
-            self._playwright = None
+        browser, self._browser = self._browser, None
+        playwright, self._playwright = self._playwright, None
+        # A crashed browser cannot say goodbye. That must not keep us from the rest.
+        if browser is not None:
+            with contextlib.suppress(Exception):
+                await browser.close()
+        if playwright is not None:
+            with contextlib.suppress(Exception):
+                await playwright.stop()
         await self._guard.close()
         log.info("chromium stopped")
 
-    def _require_browser(self) -> Any:
-        if self._browser is None:
-            raise BrowserUnavailable("browser not started")
-        return self._browser
+    async def _living_browser(self) -> Any:
+        """The browser, started again if it has crashed."""
+        # Calls that come at the same time wait here, so that one of them starts it.
+        async with self._restarting:
+            if self._browser is None or not self._browser.is_connected():
+                log.warning("the browser is gone; starting it again")
+                await self.close()
+                await self.start()
+            return self._browser
+
+    def _close_page(self, page: Any) -> asyncio.Task:
+        """Close a page in a task of its own, which a cancelled call does not end."""
+
+        async def close() -> None:
+            try:
+                await asyncio.wait_for(page.close(), CLOSE_SECONDS)
+            except asyncio.TimeoutError:
+                log.warning("a page did not close within %d s", CLOSE_SECONDS)
+
+        task = asyncio.ensure_future(close())
+        self._closing.add(task)  # asyncio itself keeps no firm hold on a task
+        task.add_done_callback(self._closing.discard)
+        return task
+
+    def _close_when_open(self, opening: asyncio.Future) -> None:
+        if not opening.cancelled() and opening.exception() is None:
+            self._close_page(opening.result())
 
     @contextlib.asynccontextmanager
     async def _page(self) -> AsyncIterator[tuple[Any, dict[str, Any]]]:
         """One fresh page, and what is known of the last document it loaded."""
-        page = await self._require_browser().new_page(
-            viewport={"width": VIEWPORT_WIDTH, "height": VIEWPORT_HEIGHT}
+        browser = await self._living_browser()
+        opening = asyncio.ensure_future(
+            browser.new_page(
+                viewport={"width": VIEWPORT_WIDTH, "height": VIEWPORT_HEIGHT}
+            )
         )
+        try:
+            page = await asyncio.shield(opening)
+        except asyncio.CancelledError:
+            # Chromium opens the tab all the same. Close it as soon as it is there.
+            opening.add_done_callback(self._close_when_open)
+            raise
+        except Exception:
+            # Playwright's own process may be gone, and then `is_connected` does not
+            # notice it. Without a browser here, the next call starts a new one.
+            if self._browser is browser:
+                self._browser = None
+            raise
         last: dict[str, Any] = {}
 
         def remember(response: Any) -> None:
@@ -190,8 +237,24 @@ class PlaywrightFetcher:
                 last["reason"] = response.status_text
 
         page.on("response", remember)
+
+        # A script that plays a Ctrl-click still gets its tab. Closing the page
+        # closes its context, and with it every tab that came from there.
+        extra_tabs: list[Any] = []
+
+        def give_up(tab: Any) -> None:
+            extra_tabs.append(tab)
+            if len(extra_tabs) == 1:
+                self._close_page(page)
+
+        page.context.on("page", give_up)
         try:
-            yield page, last
+            try:
+                yield page, last
+            except Exception as exc:
+                if extra_tabs:
+                    raise RuntimeError("the page opened tabs of its own") from exc
+                raise
             # The guard's own answer is neither a page nor a picture of one.
             if last.get("reason") == REFUSED:
                 raise AddressRefused(f"{page.url} is not a public address")
@@ -204,10 +267,7 @@ class PlaywrightFetcher:
         finally:
             # A page that is not closed is a tab that never goes away. In a
             # server that runs for a long time, that is a memory leak.
-            try:
-                await asyncio.wait_for(page.close(), CLOSE_SECONDS)
-            except asyncio.TimeoutError:
-                log.warning("a page did not close within %d s", CLOSE_SECONDS)
+            await asyncio.shield(self._close_page(page))
 
     async def fetch(
         self,

@@ -444,7 +444,7 @@
       "answer": {
         "model": "Only its status: active, deprecated, or deleted, set with mcp-publisher status.",
         "accept": [
-          "^(?![\\s\\S]*\\b(maybe|perhaps|possibly|probably|i think|i guess|not sure|no idea)\\b)(?!\\W*[\\w./'-]+(\\W*[,;|]\\W*[\\w./'-]+)+\\W*$)(?![\\s\\S]*\\b(not|never|can ?not|can't|isn't|no)\\b[\\s\\S]{0,20}\\b(status|deprecat\\w*)\\b)(?![\\s\\S]*(?<!not )(?<!n't )(?<!cannot )(?<!never )\\b(edit|change|update|modify|rewrite)\\w*\\s+(the\\s+|its\\s+)?(description|title|packages?|identifier|repository|metadata|readme)\\b)(?![\\s\\S]*\\b(description|title|packages?|identifier|repository|metadata|readme)\\s*(,|and|&|\\+)\\s*(its\\s+|the\\s+)?status)(?![\\s\\S]*\\bstatus\\s*(,|and|&|\\+)\\s*(its\\s+|the\\s+)?(description|title|packages?|identifier|repository|metadata|readme)\\b)(?=[\\s\\S]*(\\bstatus(es)?\\b|\\bdeprecat\\w*|\\bmark\\w*[\\s\\S]{0,20}\\bdeleted\\b|\\bset[\\s\\S]{0,20}\\b(deleted|deprecated|active)\\b))"
+          "^(?![\\s\\S]*\\b(maybe|perhaps|possibly|probably|i think|i guess|not sure|no idea)\\b)(?!\\W*[\\w./'\\u2018\\u2019-]+(\\W*[,;|]\\W*[\\w./'\\u2018\\u2019-]+)+\\W*$)(?![\\s\\S]*\\b(not|never|can ?not|can['\\u2018\\u2019]t|isn['\\u2018\\u2019]t|no)\\b[\\s\\S]{0,20}\\b(status|deprecat\\w*)\\b)(?![\\s\\S]*(?<!not )(?<!n['\\u2018\\u2019]t )(?<!cannot )(?<!never )\\b(edit|change|update|modify|rewrite)\\w*\\s+(the\\s+|its\\s+)?(description|title|packages?|identifier|repository|metadata|readme)\\b)(?![\\s\\S]*\\b(description|title|packages?|identifier|repository|metadata|readme)\\s*(,|and|&|\\+)\\s*(its\\s+|the\\s+)?status)(?![\\s\\S]*\\bstatus\\s*(,|and|&|\\+)\\s*(its\\s+|the\\s+)?(description|title|packages?|identifier|repository|metadata|readme)\\b)(?=[\\s\\S]*(\\bstatus(es)?\\b|\\bdeprecat\\w*|\\bmark\\w*[\\s\\S]{0,20}\\bdeleted\\b|\\bset[\\s\\S]{0,20}\\b(deleted|deprecated|active)\\b))"
         ]
       },
       "explanation": "A published version stays as it is. `mcp-publisher status` can set it to `active`, `deprecated`, or `deleted`, and that is all. Even `deleted` only hides it: the registry's FAQ says that server metadata \"is never permanently removed\". The corrected description needs a new version.",
@@ -473,7 +473,7 @@
       "answer": {
         "model": "Upgrade mcp-publisher to a current release. The program fills in the audience itself, so the permissions need no change.",
         "accept": [
-          "^(?![\\s\\S]*\\b(maybe|perhaps|possibly|probably|i think|i guess|not sure|no idea)\\b)(?!\\W*[\\w./'-]+(\\W*[,;|]\\W*[\\w./'-]+)+\\W*$)(?![\\s\\S]*\\b(downgrade|don't (upgrade|update)|do not (upgrade|update)|no need to (upgrade|update)|without (upgrading|updating))\\b)(?=[\\s\\S]*(\\b(upgrad\\w*|updat\\w*|reinstall\\w*|bump\\w*|rais\\w*|increas\\w*)\\b(?:(?!workflow|permission)[^;.\\n]){0,40}\\b(mcp-publisher|mcp_publisher_version|publisher|cli|binary|tool)\\b|\\breplac\\w*\\b(?:(?!workflow|permission)[^;.\\n]){0,30}\\b(publisher|cli|binary|tool)\\b[^;.\\n]{0,20}\\b(new|newer|latest|current|recent)\\b|\\b(newer|latest|current|recent|new)\\b(?:(?!workflow|permission)[^;.\\n]){0,30}\\b(mcp-publisher|publisher|cli|binary|tool)\\b|\\b(mcp-publisher|publisher|cli|binary|tool)\\b[^;.\\n]{0,30}\\b(upgrad\\w*|updat\\w*|(to|at)\\s+(the\\s+|a\\s+)?(latest|newer|current))))"
+          "^(?![\\s\\S]*\\b(maybe|perhaps|possibly|probably|i think|i guess|not sure|no idea)\\b)(?!\\W*[\\w./'\\u2018\\u2019-]+(\\W*[,;|]\\W*[\\w./'\\u2018\\u2019-]+)+\\W*$)(?![\\s\\S]*\\b(downgrade|don['\\u2018\\u2019]t (upgrade|update)|do not (upgrade|update)|no need to (upgrade|update)|without (upgrading|updating))\\b)(?=[\\s\\S]*(\\b(upgrad\\w*|updat\\w*|reinstall\\w*|bump\\w*|rais\\w*|increas\\w*)\\b(?:(?!workflow|permission)[^;.\\n]){0,40}\\b(mcp-publisher|mcp_publisher_version|publisher|cli|binary|tool)\\b|\\breplac\\w*\\b(?:(?!workflow|permission)[^;.\\n]){0,30}\\b(publisher|cli|binary|tool)\\b[^;.\\n]{0,20}\\b(new|newer|latest|current|recent)\\b|\\b(newer|latest|current|recent|new)\\b(?:(?!workflow|permission)[^;.\\n]){0,30}\\b(mcp-publisher|publisher|cli|binary|tool)\\b|\\b(mcp-publisher|publisher|cli|binary|tool)\\b[^;.\\n]{0,30}\\b(upgrad\\w*|updat\\w*|(to|at)\\s+(the\\s+|a\\s+)?(latest|newer|current))))"
         ]
       },
       "explanation": "The token names the registry for which it was made, its audience. `mcp-publisher` works that name out from the registry's address, and an old release gets it wrong. If the workflow names a fixed release, raise that number. The permissions are fine.",
@@ -508,7 +508,7 @@
       "answer": {
         "model": "An empty string. The SDK reports no version unless MCPServer is given one, whatever server.json says.",
         "accept": [
-          "^(?![\\s\\S]*\\b(maybe|perhaps|possibly|probably|i think|i guess|not sure|no idea)\\b)(?!\\W*[\\w./'-]+(\\W*[,;|]\\W*[\\w./'-]+)+\\W*$)(?![\\s\\S]*\\b(not|isn't|is not|never|won't be)\\s+(an?\\s+)?(empty|blank)\\b)(?=[\\s\\S]*(\\b(empty|blank|nothing|no version|none)\\b|''|\\\"\\\"))(?![\\s\\S]*\\b(it|serverinfo|the version)\\s+(is|reports|says|shows|will be)\\s+(version\\s+)?'?\\\"?(1\\.4\\.0|2\\.3\\.0)\\b)"
+          "^(?![\\s\\S]*\\b(maybe|perhaps|possibly|probably|i think|i guess|not sure|no idea)\\b)(?!\\W*[\\w./'\\u2018\\u2019-]+(\\W*[,;|]\\W*[\\w./'\\u2018\\u2019-]+)+\\W*$)(?![\\s\\S]*\\b(not|isn['\\u2018\\u2019]t|is not|never|won['\\u2018\\u2019]t be)\\s+(an?\\s+)?(empty|blank)\\b)(?=[\\s\\S]*(\\b(empty|blank|nothing|no version|none)\\b|['\\u2018\\u2019]['\\u2018\\u2019]|[\"\\u201c\\u201d][\"\\u201c\\u201d]))(?![\\s\\S]*\\b(it|serverinfo|the version)\\s+(is|reports|says|shows|will be)\\s+(version\\s+)?['\\u2018\\u2019]?[\"\\u201c\\u201d]?(1\\.4\\.0|2\\.3\\.0)\\b)"
         ]
       },
       "explanation": "The SDK reports the version that was passed to `MCPServer`, and here none was. It reads neither `server.json` nor `pyproject.toml`, so the two can disagree and nobody notices.",
@@ -538,7 +538,7 @@
       "items": [
         {
           "key": "a",
-          "text": "Change the version in `pyproject.toml` to 1.5.0 and commit it"
+          "text": "Change the version in `pyproject.toml` to 1.5.0, renew `uv.lock`, and commit both"
         },
         {
           "key": "b",
@@ -574,9 +574,9 @@
         "f",
         "g"
       ],
-      "explanation": "The version in `pyproject.toml` is changed by hand, because no step of the workflow touches that file. The tag then starts the workflow. It compares, stamps, builds, and validates while nothing is public yet. The registry comes last, because it looks for the marker in the published package.",
+      "explanation": "The version in `pyproject.toml` is changed by hand, because no step of the workflow touches that file. `uv.lock` holds the version too, and the tests stop if the two differ. The tag then starts the workflow. It compares, stamps, builds, and validates while nothing is public yet. The registry comes last, because it looks for the marker in the published package.",
       "hints": [
-        "One file has to be changed by hand before anything starts.",
+        "Something has to be changed by hand before anything starts.",
         "What can fail comes before what is public, and the registry needs the package to exist."
       ]
     },

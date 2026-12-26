@@ -24,7 +24,7 @@ import os
 
 from . import mcp
 from .app import log
-from .cluster import limits, set_limits
+from .cluster import limits, read_count, read_namespaces, set_limits
 
 
 def main() -> None:
@@ -36,13 +36,10 @@ def main() -> None:
     )
     parser.add_argument(
         "--max-replicas",
-        type=int,
-        default=0,
         help="override the maximum replica count scale_deployment will accept",
     )
     parser.add_argument(
         "--protect",
-        default="",
         help=(
             "comma-separated namespaces the writing tools must refuse; replaces "
             "the default list (kube-system,kube-public,kube-node-lease), so "
@@ -62,12 +59,13 @@ def main() -> None:
         os.environ["K8S_RESPONDER_CONTEXT"] = args.context
 
     overrides: dict[str, object] = {}
-    if args.max_replicas > 0:
-        overrides["max_replicas"] = args.max_replicas
-    if args.protect:
-        overrides["protected_namespaces"] = frozenset(
-            n.strip() for n in args.protect.split(",") if n.strip()
-        )
+    try:
+        if args.max_replicas is not None:
+            overrides["max_replicas"] = read_count("--max-replicas", args.max_replicas)
+        if args.protect is not None:
+            overrides["protected_namespaces"] = read_namespaces("--protect", args.protect)
+    except ValueError as exc:
+        parser.error(str(exc))
     if overrides:
         set_limits(dataclasses.replace(limits(), **overrides))
 

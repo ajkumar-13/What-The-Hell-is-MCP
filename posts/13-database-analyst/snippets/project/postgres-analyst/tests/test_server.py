@@ -255,6 +255,58 @@ async def test_a_timeout_comes_back_as_a_sentence_that_names_the_limit(
     assert f"{database.READ_TIMEOUT_SECONDS:.0f} seconds" in result.structured_content["error"]
 
 
+class _Row:
+    """A record with two columns, which may share a name."""
+
+    def __init__(self, *pairs) -> None:
+        self.pairs = pairs
+
+    def keys(self):
+        return (name for name, _ in self.pairs)
+
+    def items(self):
+        return iter(self.pairs)
+
+
+async def _query(monkeypatch, sql: str, row: _Row):
+    """Run one query against a stand-in. Returns the result and what was sent."""
+    sent: list[str] = []
+
+    class Connection:
+        async def fetch(self, text):
+            sent.append(text)
+            return [row]
+
+    @asynccontextmanager
+    async def connection():
+        yield Connection()
+
+    monkeypatch.setattr(database.db, "read_connection", connection)
+    async with Client(mcp) as c:
+        return await c.call_tool("query_database", {"sql": sql}), sent
+
+
+async def test_a_read_runs_the_rebuilt_text(monkeypatch):
+    result, sent = await _query(
+        monkeypatch, "select id, x from users limit 5000", _Row(("id", 1), ("x", float("nan")))
+    )
+    data = result.structured_content
+    assert sent == [data["executed_sql"]] == ["SELECT id, x FROM users LIMIT 1000"]
+    assert data["rows"] == [{"id": 1, "x": "nan"}]  # JSON has no NaN
+
+
+async def test_two_columns_with_one_name_are_refused(monkeypatch):
+    """An object holds one value for each name, so the other would be lost."""
+    result, _ = await _query(
+        monkeypatch,
+        "SELECT u.id, o.id FROM users u JOIN orders o ON o.user_id = u.id LIMIT 1",
+        _Row(("id", 1), ("id", 77)),
+    )
+    assert result.is_error is True
+    assert "'id'" in result.structured_content["error"]
+    assert "AS" in result.structured_content["error"]
+
+
 # ---------------------------------------------------------------------------
 # The write path. Every one of these runs with no database.
 # ---------------------------------------------------------------------------
@@ -466,14 +518,24 @@ class _TroubledPool:
         self._step("commit")
 
     async def execute(self, sql: str, *args) -> str:
-        if sql.lstrip().startswith("CREATE"):
-            return "CREATE"
+        # asyncpg's execute() runs several statements. No change may go this way.
+        assert sql.lstrip().startswith("CREATE"), f"sent through execute(): {sql!r}"
+        return "CREATE"
+
+    async def prepare(self, sql: str):
         self.statements.append(sql)
+        return self
+
+    async def fetch(self) -> list:
         self._step("statement")
+        return []
+
+    def get_statusmsg(self) -> str:
         return "UPDATE 1"
 
     async def fetchval(self, sql: str, *args) -> int:
         self.rows.append(args[4])
+        self.audited = args
         return len(self.rows)
 
     async def close(self) -> None:
@@ -487,6 +549,24 @@ async def _approved_write(monkeypatch, pool: _TroubledPool):
         return await c.call_tool(
             "write_database", {"sql": "UPDATE users SET active = false WHERE id = 3"}
         )
+
+
+async def test_the_approved_text_is_what_runs_and_what_is_recorded(monkeypatch):
+    """The model's text differs from the text in the question, and only the
+    text in the question may go further."""
+    monkeypatch.setenv("ENABLE_WRITES", "true")
+    pool = _TroubledPool()
+    monkeypatch.setattr(database.db, "_write_pool", pool)
+    seen: list[str] = []
+    async with answering("accept", {"confirm": True}, seen=seen) as c:
+        result = await c.call_tool(
+            "write_database", {"sql": "update users set active=false where id = 3 -- hi"}
+        )
+    approved = "UPDATE users SET active = FALSE WHERE id = 3"
+    assert f"| {approved}\n" in seen[0]
+    assert pool.statements == [approved]
+    assert pool.audited[:5] == ("UPDATE", "users", approved, 1, True)
+    assert result.structured_content["affected_rows"] == 1
 
 
 def _fatal(message: str) -> asyncpg.PostgresError:
@@ -683,7 +763,9 @@ def test_a_recorded_statement_stays_inside_its_own_row():
         "error_message": "no\r- id 2: forged",
     }
     lines = audit.render_audit_markdown([row]).splitlines()
-    assert len([line for line in lines if "UPDATE" in line]) == 1
+    updates = [line for line in lines if "UPDATE" in line]
+    assert len(updates) == 1
+    assert len(re.findall(r"(?<!\\)\|", updates[0])) == 7  # six cells, seven borders
     assert not any(line.startswith(("| b", "| c", "- id 2")) for line in lines)
 
 
@@ -725,6 +807,17 @@ def test_a_value_cannot_imitate_the_end_of_the_question():
     assert last == fake
     assert all(line.startswith("| ") for line in statement)
     assert question.isprintable() or not re.search(r"[^\n -~]", question)
+
+
+def test_characters_that_do_not_print_are_named_in_the_question():
+    """A zero-width space and a no-break space must not look the same."""
+    questions = [
+        writes._confirmation_question(
+            writes.validate_write_statement(f"DELETE FROM users WHERE email = 'a{c}'")
+        )
+        for c in ("\u200b", "\u00a0", "\u2028")
+    ]
+    assert [q.split("'")[1] for q in questions] == [r"a\u200b", r"a\xa0", r"a\u2028"]
 
 
 def test_the_relationships_query_asks_whether_both_tables_are_readable():
@@ -802,10 +895,10 @@ async def test_non_json_column_types_survive_the_trip():
     quietly lose precision on a money column."""
     async with Client(mcp) as c:
         result = await c.call_tool(
-            "query_database", {"sql": "SELECT price, placed_at FROM orders LIMIT 1"}
+            "query_database", {"sql": "SELECT total, placed_at FROM orders LIMIT 1"}
         )
         row = result.structured_content["rows"][0]
-        assert isinstance(row["price"], str)
+        assert isinstance(row["total"], str)
         assert isinstance(row["placed_at"], str)
 
 

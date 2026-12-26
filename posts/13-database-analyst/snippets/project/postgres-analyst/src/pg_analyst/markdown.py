@@ -10,8 +10,10 @@ import re
 
 
 def one_line(value: object) -> str:
-    """The value without line breaks or other characters that do not print."""
-    return "".join(c if c.isprintable() else " " for c in str(value))
+    """The value on one line. A character that does not print becomes its code."""
+    return "".join(
+        c if c.isprintable() else c.encode("unicode_escape").decode() for c in str(value)
+    )
 
 
 def code_span(text: str) -> str:

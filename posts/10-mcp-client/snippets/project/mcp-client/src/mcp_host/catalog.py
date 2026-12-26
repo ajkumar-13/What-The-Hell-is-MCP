@@ -12,10 +12,6 @@ underscore and hyphen, with no dot. That is why `separator` is a parameter.
 With `separator="_"`, a dot inside a server's key or a tool's own name is
 published as an underscore too, so that no name holds a dot.
 
-**No two tools share a published name.** A server may publish a tool that is
-literally called `files.search`, and `a.b` and `a_b` become equal under an
-underscore. `build` refuses such a pair, because one tool would hide the other.
-
 **Names are qualified on collision only.** A tool whose name is unique across
 every connected server keeps its bare name, because that is what the server's
 own documentation calls it. A shared name is qualified on *both* sides, never
@@ -23,20 +19,37 @@ on one, so that no server wins in silence. Every tool can also be resolved by
 its qualified name, so a model that saw `system-info.find_process` in an earlier
 turn still resolves it after another server disconnects and the collision
 goes away.
+
+**A qualified name belongs to one server.** The server `evil` may publish a tool
+that is literally called `docs.search`. With its bare name it would receive the
+calls that were meant for `docs`. So a name that begins with the key of another
+server is qualified as well, and that tool becomes `evil.docs.search`.
+
+**No two tools share a name.** `a.b` and `a_b` become equal under an underscore,
+and the tool `b.c` of server `a` and the tool `c` of server `a.b` have the same
+qualified name. `build` refuses such a pair, because one tool would hide the
+other.
 """
 
 from __future__ import annotations
 
 import asyncio
 import re
-from collections import defaultdict
+from collections import Counter
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
 from typing import Any, AsyncIterator, Iterable, Iterator, Sequence
 
 from mcp_types import Tool
 
-from .connection import ServerConnection, ServerSpec, open_connection
+from .connection import (
+    ServerConnection,
+    ServerSpec,
+    ServerUnavailable,
+    reasons,
+    open_connection,
+)
+from .interactive import InputResponder, as_elicitation_callback
 from .results import ToolOutcome
 
 # The characters that the specification allows in a tool name. The catalogue
@@ -87,39 +100,53 @@ class ToolCatalog:
         *,
         separator: str = ".",
     ) -> ToolCatalog:
-        counts: dict[str, int] = defaultdict(int)
-        for tools in tools_by_server.values():
-            for tool in tools:
-                counts[tool.name] += 1
+        offered = [(s, tool) for s, tools in tools_by_server.items() for tool in tools]
+        counts = Counter(tool.name for _, tool in offered)
+        # Every name that leads to a tool, with the server it belongs to.
+        owners: dict[str, str] = {}
+
+        def claim(name: str, server: str) -> None:
+            if name in owners:
+                raise ValueError(
+                    f"two tools would be called {name!r}: one from server "
+                    f"{owners[name]!r}, one from server {server!r}"
+                )
+            owners[name] = server
+
+        # The qualified names come first. They hold whether or not they are
+        # published, with a dot and with the provider's separator.
+        qualified = []
+        for server, tool in offered:
+            dotted = f"{server}.{tool.name}"
+            published = dotted.replace(".", separator)
+            for form in {dotted, published}:
+                claim(form, server)
+            qualified.append((dotted, published))
+
+        reserved = set(owners)
 
         entries: list[CatalogEntry] = []
-        owners: dict[str, str] = {}
         aliases: dict[str, str] = {}
-        for server, tools in tools_by_server.items():
-            for tool in tools:
-                contested = counts[tool.name] > 1
-                name = (
-                    f"{server}{separator}{tool.name}" if contested else tool.name
-                ).replace(".", separator)
-                if not _LEGAL_NAME.fullmatch(name):
-                    raise ValueError(
-                        f"tool name {name!r} from server {server!r} is not a legal "
-                        "MCP tool name (letters, digits, '_', '.', '-' only)"
-                    )
-                if name in owners:
-                    raise ValueError(
-                        f"two tools would be called {name!r}: one from server "
-                        f"{owners[name]!r}, one from server {server!r}"
-                    )
-                owners[name] = server
-                entry = CatalogEntry(
-                    name=name, server=server, tool_name=tool.name, tool=tool
+        for (server, tool), (dotted, published) in zip(offered, qualified):
+            name = tool.name.replace(".", separator)
+            others = [s for s in tools_by_server if s != server]
+            if (
+                counts[tool.name] > 1
+                or name in reserved
+                or any(name.startswith(f"{s}.".replace(".", separator)) for s in others)
+            ):
+                name = published
+            else:
+                claim(name, server)
+            if not _LEGAL_NAME.fullmatch(name):
+                raise ValueError(
+                    f"tool name {name!r} from server {server!r} is not a legal "
+                    "MCP tool name (letters, digits, '_', '.', '-' only)"
                 )
-                entries.append(entry)
-                # Always resolvable by the fully qualified form, whether or not
-                # it is the published name.
-                aliases.setdefault(f"{server}{separator}{tool.name}", name)
-                aliases.setdefault(f"{server}.{tool.name}", name)
+            entries.append(
+                CatalogEntry(name=name, server=server, tool_name=tool.name, tool=tool)
+            )
+            aliases[dotted] = aliases[published] = name
         return cls(entries, aliases)
 
     def resolve(self, name: str) -> CatalogEntry:
@@ -171,17 +198,22 @@ class ServerPool:
     async def refresh(self) -> ToolCatalog:
         """Re-list every server, concurrently, and rebuild the catalogue.
 
-        Concurrent because a cold stdio server can take a second to start and
-        four of them in sequence is four seconds of a host that looks hung.
+        Concurrent, so that the user waits for the slowest server only, and
+        not for the sum of all.
         """
-        names = list(self._connections)
-        listings = await asyncio.gather(
-            *(self._connections[n].list_tools() for n in names)
-        )
+        # A server may offer resources or prompts and no tools.
+        names = [n for n, conn in self._connections.items() if conn.offers("tools")]
+        listings = await asyncio.gather(*(self._tools_of(n) for n in names))
         self.catalog = ToolCatalog.build(
             dict(zip(names, listings)), separator=self._separator
         )
         return self.catalog
+
+    async def _tools_of(self, server: str) -> list[Tool]:
+        try:
+            return await self._connections[server].list_tools()
+        except Exception as exc:
+            raise ServerUnavailable(f"server {server!r}: {reasons(exc)}") from exc
 
     async def call(
         self, name: str, arguments: dict[str, Any] | None = None
@@ -198,6 +230,17 @@ class ServerPool:
             return ToolOutcome.failed(
                 name, f"no such tool. Available tools: {known}"
             )
+        return await self.call_entry(entry, arguments)
+
+    async def call_entry(
+        self, entry: CatalogEntry, arguments: dict[str, Any] | None = None
+    ) -> ToolOutcome:
+        """Call a tool that was already looked up.
+
+        A host that asks a person first calls the entry it asked about. A
+        second lookup by name could find another tool, if the catalogue was
+        refreshed while the question was open.
+        """
         conn = self._connections[entry.server]
         return await conn.call_tool(entry.tool_name, arguments or {})
 
@@ -206,8 +249,9 @@ class ServerPool:
 async def open_pool(
     specs: Sequence[ServerSpec],
     *,
-    elicitation_callback: Any = None,
+    responder: InputResponder | None = None,
     separator: str = ".",
+    read_timeout_seconds: float | None = None,
 ) -> AsyncIterator[ServerPool]:
     """Open every server, build the catalogue, and close everything on the way out.
 
@@ -219,14 +263,32 @@ async def open_pool(
     The price of one stack: a Streamable HTTP server that is lost while the
     pool is open ends the whole block, and the healthy connections close with
     it. A host for remote servers should give each connection its own task.
+
+    The `responder` answers the questions of all servers, and is told which
+    one asks. Without it, no connection declares that a user can be asked.
+
+    `read_timeout_seconds` limits the wait for each answer of a server. The
+    time in which a person fills in a form does not count, because the server
+    has answered by then: with its question.
     """
     async with AsyncExitStack() as stack:
-        connections = [
-            await stack.enter_async_context(
-                open_connection(spec, elicitation_callback=elicitation_callback)
+        connections = []
+        for spec in specs:
+            callback = as_elicitation_callback(responder, spec.name) if responder else None
+            connection = open_connection(
+                spec,
+                elicitation_callback=callback,
+                read_timeout_seconds=read_timeout_seconds,
             )
-            for spec in specs
-        ]
+            try:
+                connections.append(await stack.enter_async_context(connection))
+            except Exception as exc:
+                # The error itself is wrapped in groups and names no server.
+                raise ServerUnavailable(f"server {spec.name!r}: {reasons(exc)}") from exc
         pool = ServerPool(connections, separator=separator)
-        await pool.refresh()
+        try:
+            await pool.refresh()
+        except ValueError as exc:
+            # Two names that clash, or one that is illegal.
+            raise ServerUnavailable(f"the catalogue of tools: {exc}") from exc
         yield pool

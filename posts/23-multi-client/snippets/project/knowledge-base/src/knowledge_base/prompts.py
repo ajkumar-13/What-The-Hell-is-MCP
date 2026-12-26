@@ -89,7 +89,7 @@ def incident_playbook(symptom: str) -> list[Message]:
 
 @mcp.prompt(
     title="Explain a handbook topic",
-    description="Summarize one handbook document for someone new to it.",
+    description="Summarise one handbook document for someone new to it.",
 )
 def explain_topic(slug: str = "architecture") -> list[Message]:
     """Open a conversation about one named document."""
@@ -129,7 +129,7 @@ async def complete(ref, argument, context):
     """
     if isinstance(ref, PromptReference) and argument.name == "slug":
         prefix = (argument.value or "").lower()
-        return Completion(
-            values=[s for s in sorted(index.documents) if s.startswith(prefix)]
-        )
+        slugs = [s for s in sorted(index.documents) if s.lower().startswith(prefix)]
+        # The specification allows 100 values in one answer.
+        return Completion(values=slugs[:100], total=len(slugs), has_more=len(slugs) > 100)
     return None

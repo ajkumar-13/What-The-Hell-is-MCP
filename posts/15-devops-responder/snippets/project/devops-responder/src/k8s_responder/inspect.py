@@ -263,16 +263,24 @@ def _read_state(state) -> tuple[str, str, str, int | None, str]:
 
 
 def flatten_event(event) -> ClusterEvent:
-    """One V1 event object as a flat record."""
+    """One V1 event object as a flat record.
+
+    There are two ways to write an event. The older one fills in the first and last
+    timestamp and the count. The newer one, which the scheduler uses, has an
+    `event_time`, and a `series` once the event has repeated.
+    """
     involved = event.involved_object
+    series = event.series
+    first = event.first_timestamp or event.event_time
+    last = event.last_timestamp or (series and series.last_observed_time) or first
     return ClusterEvent(
         type=event.type or "",
         reason=event.reason or "",
         object=f"{involved.kind}/{involved.name}" if involved else "",
         message=(event.message or "").strip(),
-        count=event.count or 1,
-        first_seen=timestamp(event.first_timestamp),
-        last_seen=timestamp(event.last_timestamp or event.first_timestamp),
+        count=event.count or (series and series.count) or 1,
+        first_seen=timestamp(first),
+        last_seen=timestamp(last),
     )
 
 

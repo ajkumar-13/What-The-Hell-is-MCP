@@ -2,7 +2,7 @@
 
 > **TL;DR.** The first responder of [post 15](mcp-015) can only look at a Kubernetes cluster. Now this server for the Model Context Protocol (MCP) gets three tools that restart, scale and roll back, each after a person has said yes. But what exactly did the person say yes to, and is it what the tool then does? A rollback can go wrong in several ways without a single error, and report success each time.
 
-![Four numbered stages run left to right. Propose: the model calls scale_deployment on checkout with 5 replicas, with no approval argument, because Resolve strips it from the schema. Guard: a resolver runs guard_namespace and guard_replicas before anything is shown. Approve: a preview built from the arguments alone goes out in an input_required result, and the client asks a person and retries with a new id and the answer. Apply and verify: the scale patch, a second read with requested and observed replicas side by side, and the same preview text returned. A red arrow from the guard stage marks that a request for 500 replicas, with a maximum of 20, ends with no question shown.](diagrams/01-propose-preview-approve.svg)
+![Four numbered stages run left to right. Propose: the model calls scale_deployment on checkout with 5 replicas, with no approval argument, because Resolve strips it from the schema. Guard: a resolver runs guard_namespace and guard_replicas before anything is shown. Approve: a preview built from the arguments and the cluster's name goes out in an input_required result, and the client asks a person and retries with a new id and the answer. Apply and verify: the scale patch, a second read with requested and observed replicas side by side, and the same preview text returned. A red arrow from the guard stage marks that a request for 500 replicas, with a maximum of 20, ends with no question shown.](diagrams/01-propose-preview-approve.svg)
 
 *The limits come before the question, and the change comes after the answer.*
 
@@ -65,7 +65,7 @@ All three tools live in [`remediate.py`](codebox), the only module of the packag
 restart_pod          properties=['pod_name', 'approved'] required=['pod_name', 'approved']
 ```
 
-The model fills in its own permission. The annotation `destructive_hint=True`, which all three tools carry, does not help either. The specification's [Tools page](https://modelcontextprotocol.io/specification/2026-07-28/server/tools) says that clients **must** treat annotations as untrusted unless they come from a trusted server. The [Schema page](https://modelcontextprotocol.io/specification/2026-07-28/schema) adds: "Clients should never make tool use decisions based on `ToolAnnotations` received from untrusted servers."
+The model fills in its own permission. The annotation `destructive_hint=True`, which all three tools carry, does not help either: it is only a hint ([post 15](mcp-015)).
 
 A host has a duty of its own here. The [overview](https://modelcontextprotocol.io/specification/2026-07-28) says that hosts must obtain the user's consent before they invoke any tool, and also that MCP cannot enforce this. Our server cannot see whether it happened. So it asks for itself.
 
@@ -198,18 +198,19 @@ That is the safe way to fail, but it is a protocol error (`MISSING_REQUIRED_CLIE
 
 ## 3. The preview, and why it must be a pure function
 
-"Are you sure?" gives a person nothing to check. A useful question names the operation, the target, the exact call to the application programming interface (API), whether it can be undone, and how far it reaches. In [`remediate.py`](codebox) that is a `ChangePreview`:
+"Are you sure?" gives a person nothing to check. A useful question names the cluster, the operation, the target, the exact call to the application programming interface (API), whether it can be undone, and how far it reaches. In [`remediate.py`](codebox) that is a `ChangePreview`:
 
 ```python
 @dataclass
 class ChangePreview:
     """What a remediation will do, in the words the human is asked to approve.
 
-    Built from the tool's arguments and, for a rollback, from the revision it will
-    restore. Nothing in here follows the state of the pods, which is what keeps
-    the rendered question the same across rounds of the approval exchange.
+    Built from the cluster's name, the tool's arguments and, for a rollback, the
+    revision it will restore. Nothing in here follows the state of the pods, which
+    keeps the rendered question the same across rounds of the approval exchange.
     """
 
+    cluster: str
     operation: str
     target: str
     namespace: str
@@ -224,6 +225,7 @@ Its method `as_question()` turns it into text. For `scale_deployment("checkout",
 ```
 Approve this change to the cluster?
 
+  cluster:      kubeconfig context 'staging' (https://staging.example.com:6443)
   operation:    scale deployment
   target:       deployment/checkout
   namespace:    default
@@ -233,7 +235,9 @@ Approve this change to the cluster?
   blast radius: Every pod of this deployment. Scaling to 5 changes how much traffic it can serve and how much cluster capacity it holds.
 ```
 
-One thing is missing on purpose: how many replicas there are now. Every line comes from the tool's arguments. That makes the preview a **pure function**: the same arguments give the same text, whatever the cluster is doing. That is stricter than the SDK needs, and the simplest way to be safe. (For the rollback, see Section 7.)
+The first line keeps staging and production apart. The script invents its name and address. On a real cluster they come from your kubeconfig, and stay the same while the server runs.
+
+One thing is missing on purpose: how many replicas there are now. All other lines come from the tool's arguments. That makes the preview a **pure function**: the same arguments give the same text, whatever the cluster is doing. (For the rollback, see Section 7.)
 
 The reason is a rule from post 08. The SDK runs the resolver again on every round, and recognises an answered question by a digest of its exact text. If the text has changed, the answer no longer counts, and the user is asked again. The script counts this on a throwaway server, for one question that holds still and one that contains a moving count. The user approves everything:
 
@@ -257,7 +261,7 @@ Ten times yes, and nothing happened. So the project divides the work. The previe
 <details>
 <summary>Show the mistake</summary>
 
-**That anything was changed.** The preview is computed from the arguments and says what was *asked*. A refused call returns it too. What happened stands in other fields: `approved`, `applied`, and the observed values.
+**That anything was changed.** The preview says what was *asked*. A refused call returns it too. What happened stands in other fields: `approved`, `applied`, and the observed values.
 
 </details>
 
@@ -382,7 +386,7 @@ to 6, and the second read is forbidden:
        applied=true observed=-1 outcome="Kubernetes accepted the change of 'checkout' from 3 to 6 replica(s) in namespace 'default'. The state after it could not be read (Kubernetes API error 403 Forbidden). Call list_deployments to check the count."
 ```
 
-If the connection breaks before Kubernetes has answered the change itself, the tool cannot know, and its error says so: "it may have been made. Look before you repeat it." The Kubernetes client repeats a `DELETE` by itself in such a moment, up to three times by default, so our server allows that only for reads.
+If the connection breaks, or 15 seconds pass, before Kubernetes has answered the change itself, the tool cannot know, and its error says so: "it may have been made. Look before you repeat it." The Kubernetes client repeats a `DELETE` by itself in such a moment, up to three times by default, so our server allows that only for reads.
 
 Two smaller decisions show in the last lines of the script:
 
@@ -572,16 +576,16 @@ applied=true from_revision=3 to_revision=2 restored_images=['registry.example.co
 
 ```
 == the suite as published: exit code 0 ==
-110 passed
+132 passed
 == the suite with owned_replica_sets as a pass-through: exit code 1 ==
-11 failed, 99 passed
+13 failed, 119 passed
 FAILED tests/test_server.py::test_rollout_history_only_lists_replicasets_this_deployment_owns
+FAILED tests/test_server.py::test_an_owner_that_is_not_the_controller_does_not_count
 FAILED tests/test_server.py::test_rollback_picks_the_owned_previous_revision
 FAILED tests/test_server.py::test_rolling_back_to_another_deployments_revision_is_refused
-FAILED tests/test_server.py::test_rollback_replaces_the_whole_pod_template
 ```
 
-The other seven are tests of the rollback too.
+The other nine are tests of the rollback too.
 
 With the filter in place, `get_rollout_history` returns `[3, 2, 1]` for `checkout`. A revision that belongs to somebody else is refused, before anybody is asked:
 
@@ -649,16 +653,16 @@ A new revision arises when the pod template changes, and only then. (On a paused
 Some changes should not reach a person at all. Somebody who approves 500 replicas and is then refused may learn that the questions do not matter. So the limits stand in the resolver, which runs before there is a question:
 
 ```python
-def confirm_scale(
+async def confirm_scale(
     deployment_name: str, replicas: int, namespace: str
 ) -> Elicit[Approval]:
     guard_name("namespace", namespace)
     guard_name("deployment", deployment_name)
     guard_namespace(namespace)
     guard_replicas(replicas)
-    return Elicit(
-        preview_scale(deployment_name, replicas, namespace).as_question(), Approval
-    )
+    cluster = (await current()).describe
+    preview = preview_scale(deployment_name, replicas, namespace, cluster)
+    return Elicit(preview.as_question(), Approval)
 ```
 
 If a guard raises, the call is over. [`guards.py`](codebox) tries it with a user who approves everything:
@@ -706,7 +710,7 @@ K8S_RESPONDER_MAX_REPLICAS=50 K8S_RESPONDER_PROTECTED_NAMESPACES=payments gives
    max_replicas=50 protected=['payments']
 ```
 
-Write the three defaults into the value too. The option `--protect` works the same way, and `--max-replicas` sets the other limit. Both limits are read once, when the server starts.
+Write the three defaults into the value too. The option `--protect` works the same way, and `--max-replicas` sets the other limit. Both limits are read once, when the server starts. A value that it cannot read, such as `twenty` or `payments;shop`, stops the start.
 
 ### What the guards are worth
 
@@ -742,18 +746,18 @@ Would this be a case for the tasks extension of [post 09](mcp-009), `io.modelcon
 
 **When nobody will read the question.** At the end of a long session, a person may approve whatever appears. A question means something when it is rare, specific, and expected.
 
-**When the change does not fit into the question.** If seven short fields cannot describe a change, nobody can judge it in a few seconds, and asking turns a decision into a reflex.
+**When the change does not fit into the question.** If eight short fields cannot describe a change, nobody can judge it in a few seconds, and asking turns a decision into a reflex.
 
 ## 11. Make it run: the suite and the scripts behind this post
 
 The tests of the project from [post 15](mcp-015) cover both posts and need no Kubernetes:
 
 ```
-tests\test_diagnose.py ........................                          [ 21%]
-tests\test_server.py ................................................... [ 68%]
-...................................                                      [100%]
+tests\test_diagnose.py ........................                          [ 18%]
+tests\test_server.py ................................................... [ 56%]
+.........................................................                [100%]
 
-============================= 110 passed in 4.54s =============================
+============================= 132 passed in 5.32s =============================
 ```
 
 The tests run the whole approval loop, because the person is a callback: `answering()` in [`test_server.py`](codebox) builds a client whose user always gives the same answer. One test is worth copying. `test_every_write_tool_requires_an_answer_before_it_acts` declines each of the three writing tools and checks that nothing was deleted or patched.
@@ -843,7 +847,7 @@ A last look at the traps, each of which you have now met:
 
 - Specification, [*"Multi Round-Trip Requests"*](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr), revision 2026-07-28: the `input_required` result, the retry, and the rule about undeclared capabilities.
 - Specification, [*"Elicitation"*](https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation), revision 2026-07-28: form mode, and the three actions.
-- Specification, [*"Tools"*](https://modelcontextprotocol.io/specification/2026-07-28/server/tools), revision 2026-07-28: untrusted annotations, and the advice that clients should ask before sensitive operations. The sentence quoted in Section 2 is on the [*"Schema"*](https://modelcontextprotocol.io/specification/2026-07-28/schema) page.
+- Specification, [*"Tools"*](https://modelcontextprotocol.io/specification/2026-07-28/server/tools), revision 2026-07-28: untrusted annotations, and the advice that clients should ask before sensitive operations.
 - Hungerford, O., Morrow, S., and Chang, L., [*"Tool Annotations as Risk Vocabulary: What Hints Can and Can't Do"*](https://blog.modelcontextprotocol.io/posts/2026-03-16-tool-annotations/) (2026-03-16), Model Context Protocol blog: what `destructiveHint` can do, and what it cannot.
 - Kubernetes, [*"Rolling Back a Deployment"*](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#rolling-back-a-deployment): when a revision arises, why only the pod template goes back, and where the change cause comes from.
 - [kubectl source](https://github.com/kubernetes/kubectl/tree/master/pkg/polymorphichelpers), `pkg/polymorphichelpers/rollback.go` and `history.go`: the two operations, the annotations that stay, and the refusal for a paused deployment.

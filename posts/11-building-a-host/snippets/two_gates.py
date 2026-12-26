@@ -4,8 +4,8 @@ Runs the project's command line in this process, with a temporary servers
 file whose one entry starts the server of post 05 as a stdio subprocess. It
 calls terminate_process for PID 999999, which is not running, three times. The
 answers already wait on standard input, so they are not echoed: yes to both
-questions, then no to the host's question, and then nothing at all. The
-subprocess stops when each command returns.
+questions and an empty line for the note, then no to the host's question, and
+then nothing at all. The subprocess stops when each command returns.
 """
 
 from __future__ import annotations
@@ -48,6 +48,6 @@ with tempfile.TemporaryDirectory() as tmp:
     }
     config.write_text(json.dumps({"mcpServers": {"system-info": entry}}), encoding="utf-8")
 
-    run(config, "y\ny\ny\n")
+    run(config, "y\ny\ny\n\n")
     run(config, "n\n")
     run(config, "")

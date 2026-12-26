@@ -31,7 +31,7 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from zoneinfo import ZoneInfo, available_timezones
 
 from mcp.server.apps import Apps, ResourceCsp, client_supports_apps
 from mcp.server.mcpserver import Context, MCPServer
@@ -50,6 +50,14 @@ the `ui://` scheme, which is reserved by the extension.
 """
 
 WIDGET_HTML = (Path(__file__).parent / "widget.html").read_text(encoding="utf-8")
+
+KNOWN_ZONES = available_timezones()
+"""Every zone name in the time zone data, read once.
+
+`ZoneInfo` turns a name into a file name and opens it. On Windows the name `CON`
+opens the console, and the call would wait for the keyboard for ever. So a name
+has to be on this list first.
+"""
 
 DEFAULT_ZONES = ["UTC", "America/New_York", "Europe/London", "Asia/Tokyo"]
 
@@ -92,14 +100,12 @@ def _read(zones: list[str]) -> ClockReadings:
     now = datetime.now(timezone.utc)
     readings: list[Reading] = []
     for zone in zones:
-        try:
-            local = now.astimezone(ZoneInfo(zone))
-        except (ZoneInfoNotFoundError, ValueError, OSError):
+        if zone not in KNOWN_ZONES:
             # An unknown zone is a bad argument, not a server fault. Say so in
-            # the row rather than failing the whole call. OSError is for names
-            # such as "America", which is a folder in the zone data.
+            # the row rather than failing the whole call.
             readings.append(Reading(zone=zone, local_time="unknown zone", utc_offset=""))
             continue
+        local = now.astimezone(ZoneInfo(zone))
         readings.append(
             Reading(
                 zone=zone,

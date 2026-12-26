@@ -30,6 +30,7 @@ call with `-32021` before it ever gets to ask.
 from __future__ import annotations
 
 import asyncio
+import math
 from typing import Any, Protocol, runtime_checkable
 
 from mcp_types import (
@@ -42,6 +43,8 @@ from mcp_types import (
     ListRootsResult,
 )
 
+from .terminal import ask, safe
+
 
 @runtime_checkable
 class InputResponder(Protocol):
@@ -50,9 +53,11 @@ class InputResponder(Protocol):
     One method, because elicitation is the only one of the three request types
     that is not deprecated. Sampling and roots both are, as of 2026-07-28:
     `_fulfil` below answers roots with an empty list and refuses sampling.
+    `server` is the key from the host's configuration. A server can give itself
+    any name, so the name in its own answers would prove nothing.
     """
 
-    async def elicit(self, params: Any) -> ElicitResult: ...
+    async def elicit(self, params: Any, server: str = "server") -> ElicitResult: ...
 
 
 class ScriptedResponder:
@@ -71,7 +76,7 @@ class ScriptedResponder:
         # once per call rather than once per round.
         self.seen = seen if seen is not None else []
 
-    async def elicit(self, params: Any) -> ElicitResult:
+    async def elicit(self, params: Any, server: str = "server") -> ElicitResult:
         self.seen.append(getattr(params, "message", ""))
         return ElicitResult(action=self.action, content=self.content)
 
@@ -79,26 +84,33 @@ class ScriptedResponder:
 class ConsoleResponder:
     """Asks the human at the terminal.
 
-    Every read goes through `asyncio.to_thread`. A bare `input()` inside a
-    coroutine blocks the event loop: nothing else progresses, no other
-    server's call completes, and a read timeout cannot fire until the user has
-    pressed Enter. It is one of the easiest ways to make an async host feel
-    broken.
+    Every read goes through `ask` in terminal.py, so the other connections go
+    on while the user thinks.
 
-    Output is ASCII only. On Windows, output that goes to a pipe or a file is
-    often encoded as cp1252, where printing a checkmark or an arrow raises
-    `UnicodeEncodeError`.
+    One responder serves every server of a host, and approved calls run
+    together. So two servers may ask at the same moment, and the lock lets the
+    second one wait until the first has its answer.
     """
 
-    async def elicit(self, params: Any) -> ElicitResult:
+    def __init__(self) -> None:
+        self._terminal = asyncio.Lock()
+
+    async def elicit(self, params: Any, server: str = "server") -> ElicitResult:
+        async with self._terminal:
+            try:
+                return await self._ask_user(params, server)
+            except EOFError:
+                # Nobody can answer any more. Half a form is not a yes, and a
+                # crash would be the wrong failure.
+                return ElicitResult(action="cancel")
+
+    async def _ask_user(self, params: Any, server: str) -> ElicitResult:
         mode = getattr(params, "mode", "form")
-        message = getattr(params, "message", "")
+        print(f"\n[{safe(server)} asks] {safe(getattr(params, 'message', ''))}")
 
         if mode == "url":
-            url = getattr(params, "url", "")
-            print(f"\n[server asks] {message}")
-            print(f"  open: {url}")
-            answer = await _ask("  done? [y/N] ")
+            print(f"  open: {safe(getattr(params, 'url', ''))}")
+            answer = await ask("  done? [y/N] ")
             if answer.strip().lower() not in {"y", "yes"}:
                 return ElicitResult(action="decline")
             return ElicitResult(action="accept")
@@ -107,8 +119,7 @@ class ConsoleResponder:
         properties: dict[str, Any] = schema.get("properties") or {}
         required = set(schema.get("required") or [])
 
-        print(f"\n[server asks] {message}")
-        answer = await _ask("  answer? [y/N/c to cancel] ")
+        answer = await ask("  answer? [y/N/c to cancel] ")
         choice = answer.strip().lower()
         if choice in {"c", "cancel"}:
             return ElicitResult(action="cancel")
@@ -117,53 +128,76 @@ class ConsoleResponder:
 
         content: dict[str, Any] = {}
         for key, prop in properties.items():
-            label = prop.get("description") or key
-            raw = (await _ask(f"  {label}: ")).strip()
-            if not raw and key not in required:
-                continue
-            content[key] = _coerce(raw, prop.get("type"))
+            label = safe(prop.get("description") or key)
+            choices = _choices(prop) or _choices(prop.get("items") or {})
+            if choices:
+                label += f" ({safe(', '.join(map(str, choices)))})"
+            while True:
+                raw = (await ask(f"  {label}: ")).strip()
+                if not raw and key not in required:
+                    break
+                try:
+                    content[key] = _parse(raw, prop)
+                    break
+                except ValueError as exc:
+                    print(f"    not understood: {exc}")
         return ElicitResult(action="accept", content=content)
 
 
-async def _ask(prompt: str) -> str:
-    """Read one line without stalling the event loop.
+def _choices(prop: dict[str, Any]) -> list[str]:
+    """The answers that a field allows, or an empty list if it allows any."""
+    titled = prop.get("oneOf") or prop.get("anyOf") or []
+    return prop.get("enum") or [c["const"] for c in titled if "const" in c]
 
-    An EOF (piped input that ran out, a closed terminal) reads as an empty
-    answer, which every caller below treats as "no". Crashing the host because
-    stdin closed would be the wrong failure.
+
+def _parse(raw: str, prop: dict[str, Any]) -> Any:
+    """Turn one typed line into what the requested schema asked for.
+
+    A line that does not fit raises `ValueError`, and the question is asked
+    again. A guess would send the server a value that nobody typed. Limits
+    such as `minimum` are left to the server, which has to check them anyway.
     """
-    try:
-        return await asyncio.to_thread(input, prompt)
-    except EOFError:
-        return ""
-
-
-def _coerce(raw: str, kind: str | None) -> Any:
-    """Turn a console string into what the requested schema asked for."""
+    kind = prop.get("type")
+    if kind == "array":
+        parts = [part.strip() for part in raw.split(",")]
+        return [_parse(part, prop.get("items") or {}) for part in parts if part]
     if kind == "boolean":
-        return raw.strip().lower() in {"y", "yes", "true", "1"}
+        if raw.lower() in {"y", "yes", "true", "1"}:
+            return True
+        if raw.lower() in {"n", "no", "false", "0"}:
+            return False
+        raise ValueError("please answer y or n")
     if kind == "integer":
         try:
             return int(raw)
         except ValueError:
-            return 0
+            raise ValueError("please type a whole number") from None
     if kind == "number":
         try:
-            return float(raw)
+            number = float(raw)
         except ValueError:
-            return 0.0
+            number = math.nan
+        # `float` also reads "nan" and "inf", which JSON cannot carry.
+        if not math.isfinite(number):
+            raise ValueError("please type a number")
+        return number
+    choices = _choices(prop)
+    if choices and raw not in choices:
+        raise ValueError("please type one of the answers in brackets")
     return raw
 
 
-def as_elicitation_callback(responder: InputResponder) -> Any:
+def as_elicitation_callback(responder: InputResponder, server: str = "server") -> Any:
     """Adapt a responder to the callback `Client(...)` expects.
 
     The SDK's callback takes `(context, params)`; `context` is request
-    plumbing a host rarely needs, so it is dropped here.
+    plumbing a host rarely needs, so it is dropped here. What a person does
+    need is the name of the server that asks. So make one callback for each
+    connection, as `open_pool` does.
     """
 
     async def callback(context: Any, params: Any) -> ElicitResult:
-        return await responder.elicit(params)
+        return await responder.elicit(params, server)
 
     return callback
 
@@ -187,6 +221,7 @@ async def call_with_input(
        how it recognises the continuation.
     3. Key the responses by the same keys the server used in `input_requests`.
     """
+    server = getattr(client, "name", "server")
     session = getattr(client, "client", client)
     session = getattr(session, "session", session)
     arguments = arguments or {}
@@ -199,7 +234,7 @@ async def call_with_input(
 
         responses: dict[str, Any] = {}
         for key, request in (result.input_requests or {}).items():
-            responses[key] = await _fulfil(request, responder)
+            responses[key] = await _fulfil(request, responder, server)
 
         result = await session.call_tool(
             name,
@@ -209,6 +244,9 @@ async def call_with_input(
             request_state=result.request_state,
         )
 
+    # The last permitted answer may have been the one that was missing.
+    if not isinstance(result, InputRequiredResult):
+        return result
     raise RuntimeError(
         f"tool {name!r} still asking for input after {max_rounds} rounds; "
         "the server is most likely rewording its question between rounds, "
@@ -216,10 +254,10 @@ async def call_with_input(
     )
 
 
-async def _fulfil(request: Any, responder: InputResponder) -> Any:
+async def _fulfil(request: Any, responder: InputResponder, server: str) -> Any:
     """Answer one entry of `input_requests`."""
     if isinstance(request, ElicitRequest):
-        return await responder.elicit(request.params)
+        return await responder.elicit(request.params, server)
     if isinstance(request, ListRootsRequest):
         # Roots are deprecated as of 2026-07-28. An empty list is an honest
         # answer: this host exposes no filesystem roots.

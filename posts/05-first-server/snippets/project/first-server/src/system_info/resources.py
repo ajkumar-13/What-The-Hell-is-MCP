@@ -21,6 +21,7 @@ from mcp.server.mcpserver.exceptions import ResourceNotFoundError
 from mcp.server.mcpserver.prompts.base import Message, UserMessage
 
 from .app import mcp
+from .tools import printable
 
 _GB = 1024**3
 
@@ -52,10 +53,10 @@ def top_processes() -> str:
 
     lines = ["| PID | Name | Memory (MB) |", "| --- | --- | --- |"]
     for pid, name, rss in rows[:10]:
-        # Escape pipes so a process with a pipe in its name cannot break out of
-        # the table and forge extra rows. Untrusted text going into a formatted
-        # document is exactly where injection starts.
-        safe_name = name.replace("|", "\\|")
+        # A line break or a pipe in a name would forge rows or columns, so both
+        # are escaped, and the backslash too, or it would undo the escape.
+        # Untrusted text in a formatted document is where injection starts.
+        safe_name = printable(name).replace("\\", "\\\\").replace("|", "\\|")
         lines.append(f"| {pid} | {safe_name} | {rss / (1024 * 1024):.1f} |")
 
     return "\n".join(lines)

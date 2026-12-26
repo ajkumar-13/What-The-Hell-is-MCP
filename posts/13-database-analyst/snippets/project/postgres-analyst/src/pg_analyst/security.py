@@ -5,7 +5,7 @@ Posts 13 and 14. This module has no database dependency at all, which is why
 
 ## How it works
 
-Every statement is parsed with `sqlglot` using `dialect="postgres"`, and the
+Every statement is parsed with `sqlglot` in its PostgreSQL dialect, and the
 checks below walk the resulting tree. That is a real difference from a
 tokeniser or a regex, and it shows up immediately:
 
@@ -23,8 +23,14 @@ The statement that eventually runs is regenerated from the tree rather than
 taken from the string that arrived, with comments dropped on the way out. Two
 things follow from that. Text that the parser skipped, such as a comment, does
 not survive the round trip. And the statement in the confirmation prompt, the statement in
-the audit row, and the statement PostgreSQL executes are one string, so there is
-no gap between what a human approved and what ran.
+the audit row, and the statement PostgreSQL executes are one string.
+
+Writing the statement again is a step that can go wrong, too. sqlglot is made
+to translate between databases, and it also changes statements that need no
+translation: `a = b IS NOT NULL` comes back as `NOT a = b IS NULL`, which asks
+something else. `PlainPostgres` turns this off. And `render()` parses the new
+text once more, and refuses it unless the tree is the one that was checked and
+every string, quoted name, and operator is still there.
 
 ## What this layer still cannot catch
 
@@ -42,10 +48,14 @@ Read this part before you decide the parser is the security control. It is not.
 - **Names lie.** A table can be a view, and a view can sit on top of a
   `SECURITY DEFINER` function that does whatever it likes with the privileges
   of its owner. The parser sees an identifier.
-- **Regenerating the SQL trades one bug class for another.** Text the parser
-  ignored can no longer ride along; a `sqlglot` generation bug that changes the
-  meaning of a statement becomes possible. That trade is worth making, but it
-  is a trade, and it is why the tools hand `executed_sql` back to the caller.
+- **`sqlglot` checks `sqlglot`.** The second parse finds text that `sqlglot`
+  itself reads differently. Where `sqlglot` and PostgreSQL disagree about a
+  statement, it finds nothing: if your database has a type named `string`,
+  `x::string` still runs as `x::TEXT`. So the tools hand `executed_sql` back to the
+  caller, and both paths send it in a way that PostgreSQL accepts only for a
+  single command.
+- **It assumes `standard_conforming_strings = on`,** PostgreSQL's default. With
+  the setting off, a backslash also counts in an ordinary string.
 - **Valid PostgreSQL gets refused.** Much of the syntax that `sqlglot` does not
   model comes back as an opaque `exp.Command` node, and this module refuses those,
   because a node it cannot see inside is a node it cannot check.
@@ -63,26 +73,53 @@ writes without a table, and only the read-only setting refuses it.
 
 from __future__ import annotations
 
+import re
+from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
+from itertools import pairwise
 
 import sqlglot
 from sqlglot import exp
-from sqlglot.errors import ParseError, TokenError
+from sqlglot.dialects.postgres import Postgres
+from sqlglot.tokens import Token, TokenType
 
 
 class SecurityError(Exception):
     """Raised when a statement is refused before it reaches the database."""
 
 
+class TooManySteps(SecurityError):
+    """The parser was stopped, so nothing is known about the statement."""
+
+
 #: The most rows any single read may return. Also the ceiling this module
 #: clamps an over-large LIMIT down to.
 MAX_ROWS = 1000
 
+#: Limits for the parser, because every other call waits while it works. An
+#: ordinary statement needs about one step for each word or symbol. Steps give
+#: the same answer on a slow machine and on a fast one, and seconds do not.
+MAX_SQL_LENGTH = 5000
+MAX_PARSE_STEPS = 20_000
+
+ENDS_OF_GROUP_BY = {
+    TokenType.WINDOW,
+    TokenType.LIMIT,
+    TokenType.OFFSET,
+    TokenType.FETCH,
+    TokenType.UNION,
+    TokenType.INTERSECT,
+    TokenType.EXCEPT,
+}
+INTERVAL_UNITS = {"YEAR", "MONTH", "DAY", "HOUR", "MINUTE", "SECOND", "TO"}
+
 #: Functions refused on both the read and the write path. Every one of these
-#: does something a SQL analyst has no business doing. The list covers what
-#: PostgreSQL 17 ships, plus three of its optional extensions, and it cannot be
-#: complete: a function that somebody defines tomorrow is not on it.
-#: `nextval` is left out, because an INSERT may need it.
+#: does something a SQL analyst has no business doing. The names come from
+#: PostgreSQL 17 and three of its optional extensions, and the list is not
+#: complete. Server control such as `pg_switch_wal` is missing, because
+#: PostgreSQL closes it to ordinary roles, and so is any function that somebody
+#: defines tomorrow. `nextval` is left out, because an INSERT may need it.
 DANGEROUS_FUNCTIONS = frozenset(
     """
     pg_sleep pg_sleep_for pg_sleep_until
@@ -115,6 +152,19 @@ DANGEROUS_FUNCTIONS = frozenset(
     dblink dblink_exec dblink_connect dblink_connect_u
     dblink_open dblink_send_query
     crosstab crosstab2 crosstab3 crosstab4 connectby xpath_table
+    """.split()
+)
+
+#: PostgreSQL's own aggregates. Without GROUP BY, each turns all rows into one.
+AGGREGATES = frozenset(
+    """
+    any_value array_agg avg bit_and bit_or bit_xor bool_and bool_or count every
+    json_agg json_agg_strict json_object_agg jsonb_agg jsonb_agg_strict jsonb_object_agg
+    max min range_agg range_intersect_agg string_agg sum xmlagg
+    corr covar_pop covar_samp regr_avgx regr_avgy regr_count regr_intercept regr_r2
+    regr_slope regr_sxx regr_sxy regr_syy
+    stddev stddev_pop stddev_samp var_pop var_samp variance
+    mode percentile_cont percentile_disc
     """.split()
 )
 
@@ -170,6 +220,22 @@ _NODE_NAMES: dict[type[exp.Expression], str] = {
 }
 
 
+CANNOT_WRITE = (
+    "The parser cannot write this statement back without changing it. "
+    "Simplify the part with unusual quotes, names, or operators."
+)
+
+_STRINGS = (
+    TokenType.STRING,
+    TokenType.NATIONAL_STRING,
+    TokenType.BYTE_STRING,
+    TokenType.HEREDOC_STRING,
+    TokenType.UNICODE_STRING,
+    TokenType.HEX_STRING,
+    TokenType.BIT_STRING,
+)
+
+
 @dataclass(frozen=True)
 class QueryPlan:
     """A read that passed every check.
@@ -194,15 +260,203 @@ class WritePlan:
     sql: str
 
 
-def render(statement: exp.Expression) -> str:
+def render(statement: exp.Expression, source: str) -> str:
     """Turn a validated tree back into the SQL that will actually run.
 
     `comments=False` is the load-bearing argument. Without it sqlglot copies
     comments through verbatim, and a comment is a place to hide text from
     somebody skim-reading a confirmation prompt or an audit row. They are inert
     to PostgreSQL, so dropping them costs nothing.
+
+    sqlglot does not write everything back correctly. So the new text is parsed
+    again, and it has to give the tree that was checked. That finds nothing where
+    sqlglot dropped something while it read. So every string, quoted name, and
+    operator of the `source` has to be in the new text, too.
     """
-    return statement.sql(dialect="postgres", comments=False)
+    try:
+        sql = statement.sql(dialect=PlainPostgres, comments=False)
+        same = parse_single_statement(sql) == statement
+        old, new = must_come_back(source), must_come_back(sql)
+        lost = old - new
+        # sqlglot reads BETWEEN without its AND, and the column name regexp as ~.
+        same = same and all(new[word] <= old[word] for word in ("AND", "~"))
+    except TooManySteps:
+        raise
+    except Exception as exc:  # a failure here is a refusal as well
+        raise SecurityError(CANNOT_WRITE) from exc
+    if lost:
+        raise SecurityError(
+            f"The parser cannot keep {min(lost)} as it is. Write this part in another way, "
+            "such as LIKE for ~~, cosine_distance(a, b) for a <=> b, or "
+            "jsonb_extract_path(a, b) for a -> b."
+        )
+    if not same:
+        raise SecurityError(CANNOT_WRITE)
+    return sql
+
+
+def must_come_back(sql: str) -> Counter:
+    """How often each string, each quoted name, and each operator occurs."""
+    found = Counter()
+    for token in tokenize(sql):
+        if token.token_type in _STRINGS:
+            found[f"'{token.text}'"] += 1
+        elif token.token_type is TokenType.IDENTIFIER:
+            found[f'"{token.text}"'] += 1
+        elif token.token_type is TokenType.AND:
+            found["AND"] += 1
+        # A comma may become FROM, as in substring(name, 2).
+        elif not re.search(r"[\w;,.]", token.text):
+            found[{"!=": "<>", "==": "="}.get(token.text, token.text)] += 1
+    return found
+
+
+def check_length(sql: str) -> None:
+    """Refuse a statement that is too long, before anything reads it."""
+    if len(sql or "") > MAX_SQL_LENGTH:
+        raise SecurityError(
+            f"The statement has {len(sql)} characters, and the most allowed here is "
+            f"{MAX_SQL_LENGTH}. Split it, or make it shorter."
+        )
+
+
+def keep_form(form: str, parse: Callable) -> Callable:
+    """The same parse function, but the node remembers how it was written."""
+
+    def parse_and_note(*args) -> exp.Expression | None:
+        node = parse(*args)
+        if node is not None:
+            node.meta["form"] = form
+        return node
+
+    return parse_and_note
+
+
+class PlainParser(Postgres.parser_class):
+    """sqlglot's parser for PostgreSQL, without translations, and with a limit.
+
+    It may read the same words in several ways, and with some brackets every
+    level doubles the work: `ARRAY[ARRAY[...` can take hours in 200 characters.
+    So it counts its steps.
+    """
+
+    # A function that sqlglot does not know comes back as it was. One that it knows
+    # may change: date_trunc('day', placed_at, 'UTC') loses its zone. Only these stay,
+    # because words such as FROM can stand between their brackets.
+    FUNCTIONS = {}
+    NO_PAREN_FUNCTIONS = {}
+    FUNCTION_PARSERS = {
+        name: Postgres.parser_class.FUNCTION_PARSERS[name]
+        for name in ("CAST", "EXTRACT", "OVERLAY", "POSITION", "SUBSTRING", "TRIM")
+    }
+
+    # PlainWriter needs to know how these four were written.
+    FUNCTION_PARSERS["CAST"] = keep_form("CAST", FUNCTION_PARSERS["CAST"])
+    COLUMN_OPERATORS = dict(Postgres.parser_class.COLUMN_OPERATORS)
+    COLUMN_OPERATORS[TokenType.DCOLON] = keep_form("::", COLUMN_OPERATORS[TokenType.DCOLON])
+    UNARY_PARSERS = dict(Postgres.parser_class.UNARY_PARSERS)
+    UNARY_PARSERS[TokenType.NOT] = keep_form("NOT", UNARY_PARSERS[TokenType.NOT])
+    _parse_paren = keep_form("(", Postgres.parser_class._parse_paren)
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.steps = 0
+
+    def count(self, steps: int) -> None:
+        self.steps += steps
+        if self.steps > MAX_PARSE_STEPS:
+            raise TooManySteps(
+                "This statement takes the parser too many steps. Use fewer brackets."
+            )
+
+    def _advance(self, times: int = 1) -> None:
+        # sqlglot calls this for every step from one word to another.
+        self.count(1)
+        super()._advance(times)
+
+    def _parse_disjunction(self) -> exp.Expression | None:
+        # Behind ROLLUP (a), CUBE (a), or GROUPING SETS (a), sqlglot takes LIMIT,
+        # WINDOW, and UNION for one more column.
+        if self._curr.token_type in ENDS_OF_GROUP_BY:
+            return None
+        return super()._parse_disjunction()
+
+    def _parse_bracket(self, this: exp.Expression | None = None) -> exp.Expression | None:
+        # In `a[1][1]...` and `a.f().f()...`, sqlglot walks through the whole
+        # expression again for each new part, so every node counts as a step.
+        if this is not None:
+            self.count(sum(1 for _ in this.walk()))
+        return super()._parse_bracket(this)
+
+    def _parse_interval(self, *args, **kwargs) -> exp.Expression | None:
+        # sqlglot turns INTERVAL '1.5' DAY into '1.5 days', but PostgreSQL drops the half.
+        if self._curr.token_type is not TokenType.INTERVAL:
+            return None
+        if self._next.token_type is not TokenType.STRING:
+            return None
+        self._advance()
+        value, unit = self._parse_primary(), []
+        while self._curr.token_type is not TokenType.IDENTIFIER and (
+            self._curr.text.upper() in INTERVAL_UNITS
+        ):
+            unit.append(self._curr.text.upper())
+            self._advance()
+        return exp.Interval(this=value, unit=exp.var(" ".join(unit)) if unit else None)
+
+
+class PlainWriter(Postgres.generator_class):
+    """sqlglot's writer, with every NOT, cast, and bracket where it stood.
+
+    sqlglot moves them, and then PostgreSQL reads another question. It writes
+    `a = b IS NOT NULL` as `NOT a = b IS NULL`, and `data ->> 'x'::text` as
+    `CAST(data ->> 'x' AS TEXT)`.
+    """
+
+    SINGLE_STRING_INTERVAL = False
+    MULTI_ARG_DISTINCT = True  # string_agg(DISTINCT country, ', ')
+    TRANSFORMS = {
+        **Postgres.generator_class.TRANSFORMS,
+        exp.Pow: lambda self, node: self.binary(node, "^"),
+    }
+
+    def paren_sql(self, node: exp.Paren) -> str:
+        # Brackets without the note are sqlglot's own.
+        return super().paren_sql(node) if node.meta.get("form") == "(" else self.sql(node.this)
+
+    def cast_sql(self, node: exp.Cast, safe_prefix: str | None = None) -> str:
+        form = node.meta.get("form")
+        if form == "CAST":
+            return super().cast_sql(node, safe_prefix)
+        value, to = self.sql(node, "this"), self.sql(node, "to")
+        return f"{value}::{to}" if form == "::" else f"{to} {value}"  # or DATE '2026-01-31'
+
+    def not_sql(self, node: exp.Not) -> str:
+        if node.meta.get("form") == "NOT":
+            return super().not_sql(node)
+        # The NOT stood inside: x IS NOT NULL, x NOT IN (1, 2), x !~ 'a'.
+        left = self.sql(node.this, "this")
+        node.this.set("this", exp.Var(this=""))
+        right = self.sql(node.this).lstrip()
+        if right.startswith("IS "):
+            return f"{left} IS NOT {right[3:]}"
+        return f"{left} !{right}" if right.startswith("~") else f"{left} NOT {right}"
+
+
+class PlainPostgres(Postgres):
+    """sqlglot's PostgreSQL, except that it leaves a statement as it is.
+
+    With an offset other than 0, sqlglot works out the sum in `a[1-1-1...]`. For a
+    long one that takes seconds, and no step is counted.
+    """
+
+    INDEX_OFFSET = 0
+    Parser = PlainParser
+    Generator = PlainWriter
+
+
+def tokenize(sql: str) -> list[Token]:
+    """The words, strings, and symbols of a statement, before any parsing."""
+    return sqlglot.tokenize(sql, dialect="postgres")
 
 
 def describe(node: exp.Expression) -> str:
@@ -224,9 +478,39 @@ def parse_single_statement(sql: str) -> exp.Expression:
         raise SecurityError("Empty statement.")
 
     try:
-        statements = [s for s in sqlglot.parse(text, dialect="postgres") if s is not None]
-    except (ParseError, TokenError) as exc:
-        raise SecurityError(f"Could not parse this as PostgreSQL: {exc}") from exc
+        tokens = tokenize(text)
+        parsed = PlainParser(dialect=PlainPostgres).parse(tokens, text)
+    except TooManySteps:
+        raise
+    except Exception as exc:  # whatever went wrong, nothing has been checked
+        # sqlglot underlines the place with codes that only a terminal knows.
+        reason = re.sub(r"\x1b\[\d*m", "", str(exc))
+        raise SecurityError(f"Could not parse this as PostgreSQL: {reason}") from exc
+
+    # A comment behind the last semicolon comes back as a Semicolon node.
+    statements = [s for s in parsed if s is not None and not isinstance(s, exp.Semicolon)]
+
+    # In E'...' a backslash changes what follows it, a closing quote included,
+    # and sqlglot does not keep it when it writes the string back.
+    for token in tokens:
+        if token.token_type is TokenType.BYTE_STRING and "\\" in text[token.start : token.end]:
+            raise SecurityError(
+                "A backslash in an E'...' string is not supported. Write the text "
+                "in an ordinary string."
+            )
+
+    # sqlglot reads 1_000 as 1 AS _000, and the number 0x1F as the bits x'1F'.
+    for token in tokens:
+        after = text[token.end + 1 : token.end + 2]
+        if (token.token_type is TokenType.NUMBER and (after.isalpha() or after == "_")) or (
+            token.token_type in (TokenType.HEX_STRING, TokenType.BIT_STRING)
+            and text[token.start] == "0"
+        ):
+            raise SecurityError("Write a number with decimal digits only, such as 1000.")
+
+    # sqlglot reads x::bit varying as x::bit AS varying, and one bit is left.
+    if any(a.text.upper() == "BIT" and b.text.upper() == "VARYING" for a, b in pairwise(tokens)):
+        raise SecurityError("Write varbit instead of bit varying.")
 
     if not statements:
         raise SecurityError("Empty statement.")
@@ -253,36 +537,30 @@ def parse_single_statement(sql: str) -> exp.Expression:
     return statement
 
 
-def function_names(statement: exp.Expression) -> set[str]:
-    """Every function called anywhere in the tree, lowercased.
-
-    Two cases, and the order matters. `sqlglot` gives functions it knows a
-    typed node (`COUNT` becomes `exp.Count`), and functions it does not know an
-    `exp.Anonymous` carrying the raw name. `exp.Anonymous` is a subclass of
-    `exp.Func`, so it has to be tested first.
-    """
-    names: set[str] = set()
-    for node in statement.walk():
-        if isinstance(node, exp.Anonymous):
-            names.add(node.name.lower())
-        elif isinstance(node, exp.Func):
-            names.add(node.sql_name().lower())
-    return names
+def names_outside_strings(statement: exp.Expression) -> set[str]:
+    """Every word of the statement that would run, in lower case, strings left out."""
+    try:
+        tokens = tokenize(statement.sql(dialect=PlainPostgres, comments=False))
+    except Exception as exc:
+        raise SecurityError(CANNOT_WRITE) from exc
+    return {token.text.lower() for token in tokens if token.token_type not in _STRINGS}
 
 
 def check_dangerous_functions(statement: exp.Expression) -> None:
-    """Refuse a statement that calls anything on the blocklist.
+    """Refuse a statement that has a name from the blocklist outside its strings.
 
-    Post 13's first draft did this with `func in sql.lower()`, which has both
-    failure modes: it rejects `WHERE note = 'pg_sleep'`, and it misses
-    `pg_sleep` reached through a wrapper. Walking the tree fixes the first
-    outright. The second is unfixable here and is why the read role's
-    `statement_timeout` exists.
+    PostgreSQL knows many ways to write a call: `f(x)`, `(x).f`, `t.f`,
+    `TREAT(x AS f)`. A search for calls has to know them all. A search for the
+    name does not, and it costs only a column or table that has such a name.
+
+    `WHERE note = 'pg_sleep'` passes, because that name is inside a string. So
+    does a wrapper that calls `pg_sleep` under another name. That is unfixable
+    here and is why the read role's `statement_timeout` exists.
     """
-    hits = sorted(function_names(statement) & DANGEROUS_FUNCTIONS)
+    hits = sorted(names_outside_strings(statement) & DANGEROUS_FUNCTIONS)
     if hits:
         raise SecurityError(
-            f"Function '{hits[0]}' is not allowed. It is on the list of functions that "
+            f"The name '{hits[0]}' is not allowed. It is on the list of functions that "
             "can stall, lock, write, read files, or run SQL that this check cannot see."
         )
 
@@ -310,16 +588,24 @@ def is_aggregate_only(statement: exp.Expression) -> bool:
 
     An ungrouped aggregate returns one row by construction, so requiring a
     LIMIT on it would be noise. A grouped aggregate returns one row per group
-    and gets no exemption.
+    and gets no exemption. ORDER BY and DISTINCT get none either, because a
+    function that returns many rows can stand there.
     """
     if not isinstance(statement, exp.Select):
         return False
-    if statement.args.get("group"):
+    if any(statement.args.get(part) for part in ("group", "order", "distinct")):
         return False
     projections = statement.expressions
     if not projections:
         return False
-    return all(isinstance(p.unalias(), exp.AggFunc) for p in projections)
+    for projection in projections:
+        value = projection.unalias()
+        # FILTER (...) and WITHIN GROUP (...) stand around the aggregate.
+        while isinstance(value, (exp.Filter, exp.WithinGroup)):
+            value = value.this
+        if not isinstance(value, exp.Anonymous) or value.name.lower() not in AGGREGATES:
+            return False
+    return True
 
 
 def enforce_limit(
@@ -345,6 +631,9 @@ def enforce_limit(
             "Add 'LIMIT n' to the statement."
         )
 
+    if isinstance(limit, exp.Fetch):
+        raise SecurityError("Write LIMIT n instead of FETCH FIRST n ROWS.")
+
     value = limit.expression
     if not isinstance(value, exp.Literal) or value.is_string:
         raise SecurityError(
@@ -368,12 +657,15 @@ def enforce_limit(
 
 def validate_read_query(sql: str, max_rows: int = MAX_ROWS) -> QueryPlan:
     """Validate a statement for the read path. Raises `SecurityError`."""
+    check_length(sql)
     statement = parse_single_statement(sql)
 
     if not isinstance(statement, _READ_ROOTS):
+        advice = "Write it as one SELECT ... LIMIT n."
+        if type(statement) in _WRITE_ROOTS:
+            advice = "Use the write_database tool for changes."
         raise SecurityError(
-            f"Only SELECT is allowed here, and this is {describe(statement)}. "
-            "Use the write_database tool for changes."
+            f"Only SELECT is allowed here, and this is {describe(statement)}. {advice}"
         )
 
     reject_nested_mutations(statement)
@@ -402,7 +694,7 @@ def validate_read_query(sql: str, max_rows: int = MAX_ROWS) -> QueryPlan:
 
     return QueryPlan(
         operation="SELECT",
-        sql=render(statement),
+        sql=render(statement, sql),
         limit=limit,
         limit_was_clamped=clamped,
     )
@@ -415,6 +707,7 @@ def validate_write_statement(sql: str) -> WritePlan:
     `MERGE`. A model with a shell into your schema is a different product from
     a model that can correct a row, and this server is the second one.
     """
+    check_length(sql)
     statement = parse_single_statement(sql)
 
     operation = _WRITE_ROOTS.get(type(statement))
@@ -440,10 +733,14 @@ def validate_write_statement(sql: str) -> WritePlan:
             "table. Add a WHERE clause naming the rows you mean."
         )
 
+    # PostgreSQL turns an UPDATE of this view into SET, which is not allowed here.
+    if "pg_settings" in target_table(statement).lower():
+        raise SecurityError("An UPDATE of pg_settings is a SET, which is not allowed here.")
+
     return WritePlan(
         operation=operation,
         table=target_table(statement),
-        sql=render(statement),
+        sql=render(statement, sql),
     )
 
 
@@ -462,4 +759,4 @@ def target_table(statement: exp.Expression) -> str:
     # Without the alias: the model may choose any text for it.
     target = target.copy()
     target.set("alias", None)
-    return target.sql(dialect="postgres")
+    return target.sql(dialect=PlainPostgres)

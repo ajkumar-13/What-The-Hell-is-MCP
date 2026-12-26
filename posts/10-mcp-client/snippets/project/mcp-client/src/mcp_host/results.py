@@ -59,12 +59,13 @@ class Block:
 
 
 def describe_block(block: Any) -> Block:
-    """Flatten any content block, including ones this SDK version predates.
+    """Flatten any content block, including kinds that this reader predates.
 
     The `isinstance` chain is ordered by how common each type is. The final
-    fallback matters: the union is versioned and a newer server may send a
-    block type this client has never heard of. Falling through to a readable
-    placeholder keeps the call usable instead of raising on an unknown `type`.
+    fallback is for a newer SDK. This one rejects a result that holds a kind it
+    does not know, so such a block never gets here. An SDK that knows more kinds
+    than this chain would hand them over, and a readable placeholder then keeps
+    the rest of the result usable.
     """
     if isinstance(block, TextContent):
         return Block("text", block.text)

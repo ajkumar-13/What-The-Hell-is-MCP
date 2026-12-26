@@ -77,7 +77,7 @@ Here we were lucky, because the text happens to begin with "Error". The next ser
   "_meta": {
     "io.modelcontextprotocol/serverInfo": {
       "name": "system-info",
-      "version": ""
+      "version": "0.2.0"
     }
   },
   "content": [
@@ -110,7 +110,7 @@ In our project the line between client and host runs between files:
 - **This post, the client:** [`connection.py`](codebox), [`results.py`](codebox), and [`interactive.py`](codebox).
 - **[Post 11](mcp-011), the host:** [`catalog.py`](codebox), [`permissions.py`](codebox), [`providers.py`](codebox), and [`loop.py`](codebox).
 
-A host with four servers holds four clients. They have four transports and four separate lifetimes, and none of them knows of the others. Merging their tools into one list for the model is the host's work.
+A host with four servers holds four clients. Merging their tools into one list for the model is the host's work.
 
 ## 3. Three transports, one `Client`
 
@@ -161,9 +161,7 @@ Mcp-Method: tools/call
 Mcp-Name: get_system_info
 ```
 
-The message is the same, and only the envelope differs.
-
-> **Good to know.** Some servers want one of a tool's arguments repeated in a header, and the client learns that from the list of tools. So list the tools before you call them over HTTP. If the server answers `HeaderMismatch` (`-32020`), the SDK fetches the list and sends the call once more. None of our runs needed that.
+> **Good to know.** Some servers want one of a tool's arguments repeated in a header, and the client learns that from the list of tools. So list the tools before you call them over HTTP. If the server answers `HeaderMismatch` (`-32020`), the SDK fetches the list and sends the call once more.
 
 ### One function for all three
 
@@ -195,7 +193,9 @@ async def _transport_for(spec: ServerSpec, stack: AsyncExitStack) -> Any:
         import httpx2
 
         http_client = await stack.enter_async_context(
-            httpx2.AsyncClient(headers=spec.headers, timeout=30.0)
+            httpx2.AsyncClient(
+                headers=spec.headers, timeout=httpx2.Timeout(30.0, read=300.0)
+            )
         )
         return streamable_http_client(spec.url, http_client=http_client)
 
@@ -213,10 +213,10 @@ async def _transport_for(spec: ServerSpec, stack: AsyncExitStack) -> Any:
 [`transports.py`](codebox) opens the server of post 05 through it three times:
 
 ```
-memory server 'system-info' version '', protocol 2026-07-28, tools: get_system_info, find_process, terminate_process, watch_cpu
-stdio  server 'system-info' version '', protocol 2026-07-28, tools: get_system_info, find_process, terminate_process, watch_cpu
+memory server 'system-info' version '0.2.0', protocol 2026-07-28, tools: get_system_info, find_process, terminate_process, watch_cpu
+stdio  server 'system-info' version '0.2.0', protocol 2026-07-28, tools: get_system_info, find_process, terminate_process, watch_cpu
        processes the stdio connection started: True; still running after the block: 0
-http   server 'system-info' version '', protocol 2026-07-28, tools: get_system_info, find_process, terminate_process, watch_cpu
+http   server 'system-info' version '0.2.0', protocol 2026-07-28, tools: get_system_info, find_process, terminate_process, watch_cpu
 ```
 
 The one in memory is not a stand-in. Every request goes through the server's real handlers, schemas, and checks. Only the process, the socket, and the JSON-RPC framing are missing. That is why the project's tests run in seconds, and [post 12](mcp-012) builds on it.
@@ -275,9 +275,9 @@ server process still running after close(): True
 
 Two bugs work together here.
 
-**The wrong task closes it.** The transport and the session each contain a task group of the library `anyio`, a set of background tasks that start and end together. A task group must be exited by the task that entered it. But `close()` runs in whatever task happens to call it. In a real host that may be a signal handler or a shutdown hook. The message names nothing that you wrote.
+**The wrong task closes it.** The transport and the session each contain a task group of the library `anyio`, a set of background tasks that start and end together. A task group must be exited by the task that entered it. But `close()` runs in whatever task happens to call it. In a real host that may be a signal handler or a shutdown hook.
 
-**The second line never runs.** When the first `__aexit__` raises, Python leaves the method. The transport is not closed, and so the process lives on. The clean-up fails exactly when something else has already gone wrong.
+**The second line never runs.** When the first `__aexit__` raises, Python leaves the method. The transport is not closed, and so the process lives on.
 
 > **Find the mistake.** A colleague puts the second line into a `finally`. From then on the server's process is gone after every `close()`. "The `RuntimeError` is still in the log," they say, "but it is harmless now." What will the code that calls `close()` notice?
 
@@ -321,7 +321,7 @@ async def open_connection(
         yield ServerConnection(spec, client)
 ```
 
-> **Tip.** Give `read_timeout_seconds` a value: clients **should** "Implement timeouts for tool calls", says the Tools page. Without one, a call over stdio may wait for ever. Over HTTP the limits of the HTTP client apply, 300 seconds of silence for the SDK's own and 30 in our branch with headers. When they run out, the whole connection goes. So choose a shorter value.
+> **Tip.** Give `read_timeout_seconds` a value: clients **should** "Implement timeouts for tool calls", says the Tools page. Without one, a call over stdio may wait for ever. Over HTTP the client gives up after 300 seconds of silence, and the whole connection goes. Our command line takes 60.
 
 ### The exception that arrives in a wrapper
 
@@ -335,12 +335,12 @@ server process running inside the block: True; after it: False
 
 The process is gone, as promised. But the error has changed its shape. Each task group that it passes on the way out puts it into an `ExceptionGroup`. So an `except ZeroDivisionError` around the whole block does not fire, and neither does an `except ConnectionError` in your host.
 
-Catch errors inside the block where you can. Outside it, use `except*`, which looks into groups and needs Python 3.11. Our project still supports 3.10, so its tests unpack the group with a small function.
+Catch errors inside the block where you can. Outside it, use `except*`, which looks into groups and needs Python 3.11. Our project still supports 3.10, so it unpacks the group with a small function.
 
 <details>
 <summary>Show the function, and the test that uses it</summary>
 
-From [`test_client.py`](codebox):
+From [`connection.py`](codebox):
 
 ```python
 def flatten(exc: BaseException) -> list[BaseException]:
@@ -376,27 +376,27 @@ Once the connection is open, the client knows who it is talking to. `ServerConne
         return self.client.protocol_version
 
     async def list_tools(self) -> list[Tool]:
-        return list((await self.client.list_tools()).tools)
+        return await _all_pages(self.client.list_tools, "tools")
 
     async def list_resources(self) -> list[Any]:
-        return list((await self.client.list_resources()).resources)
+        return await _all_pages(self.client.list_resources, "resources")
 
     async def list_prompts(self) -> list[Any]:
-        return list((await self.client.list_prompts()).prompts)
+        return await _all_pages(self.client.list_prompts, "prompts")
 ```
 
 `server_info` is the name and version that the server gives itself. In this revision it arrives in the `_meta` of a result, and a server may leave it out. Then the property is `None`, so do not build on it.
 
-> **Find the mistake.** All 93 tests of the project pass with this code. Remember how [post 07](mcp-007) described long lists. With which servers will `list_tools` go wrong, and what will the model notice?
+> **Find the mistake.** A colleague shortens `list_tools` to `return list((await self.client.list_tools()).tools)`. With our server it works. Remember how [post 07](mcp-007) described long lists. With which servers will it go wrong, and what will the model notice?
 
 <details>
 <summary>Show the mistake</summary>
 
-**With servers that send their list in pages.** The method returns the `.tools` of the first page and throws away `nextCursor`. The model notices nothing, because nobody tells it that there are more tools. Our tests cannot notice either: the server of post 05 is built with `MCPServer`, which always sends a single page.
+**With servers that send their list in pages.** The line returns the `.tools` of the first page and throws away `nextCursor`. The model notices nothing, because nobody tells it that there are more tools. The server of post 05 cannot show it: it is built with `MCPServer`, which always sends a single page.
 
 </details>
 
-For our server one page is enough. For servers that you do not know, go on asking with `cursor=` until `next_cursor is None`. An empty string is still a cursor.
+`_all_pages` goes on asking with `cursor=` until `next_cursor is None`. An empty string is still a cursor. After 100 pages it raises, because a broken server may never stop.
 
 ### What the client may remember
 
@@ -424,7 +424,7 @@ The project's command line prints what it has found. [`cli_run.py`](codebox) run
 
 ```
 $ mcp-host list
-[ok] system-info: system-info  (protocol 2026-07-28)
+[ok] system-info: system-info 0.2.0 (protocol 2026-07-28)
 
 system-info
   get_system_info  [read-only]
@@ -447,9 +447,9 @@ Now for the interpreter's missing sentence. [`wire_frames.py`](codebox) writes t
 
 ```
 -> {"name": "find_process", "arguments": {"name": "zzz-no-such-process"}}
-<- {"jsonrpc":"2.0","id":1,"result":{"content":[{"text":"{\n  \"query\": \"zzz-no-such-process\",\n  \"total_matches\": 0,\n  \"returned\": 0,\n  \"processes\": []\n}","type":"text"}],"isError":false,"resultType":"complete","structuredContent":{"query":"zzz-no-such-process","total_matches":0,"returned":0,"processes":[]},"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"system-info","version":""}}}}
+<- {"jsonrpc":"2.0","id":1,"result":{"content":[{"text":"{\n  \"query\": \"zzz-no-such-process\",\n  \"total_matches\": 0,\n  \"returned\": 0,\n  \"processes\": []\n}","type":"text"}],"isError":false,"resultType":"complete","structuredContent":{"query":"zzz-no-such-process","total_matches":0,"returned":0,"processes":[]},"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"system-info","version":"0.2.0"}}}}
 -> {"name": "get_sysinfo", "arguments": {}}
-<- {"jsonrpc":"2.0","id":2,"result":{"content":[{"text":"Unknown tool: get_sysinfo","type":"text"}],"isError":true,"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"system-info","version":""}}}}
+<- {"jsonrpc":"2.0","id":2,"result":{"content":[{"text":"Unknown tool: get_sysinfo","type":"text"}],"isError":true,"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"system-info","version":"0.2.0"}}}}
 -> {"name": "find_process", "arguments": "not-an-object"}
 <- {"jsonrpc":"2.0","id":3,"error":{"code":-32602,"message":"Invalid request parameters","data":""}}
 ```
@@ -498,14 +498,17 @@ And in [`connection.py`](codebox), the exceptions join it:
         inside `open_connection`, and the exception leaves that block. Handle
         it there.
 
-        The broad `except Exception` is deliberate and is the one place in
-        this project where one belongs. A host that dies because one tool call
-        blew up is worse than a host that tells the model the call blew up.
+        The broad `except Exception` is deliberate. A host that dies because
+        one tool call blew up is worse than a host that tells the model the
+        call blew up.
         """
         try:
+            # A model can write half a character. UTF-8 cannot carry it, and
+            # over stdio the attempt to send it would end the connection.
+            json.dumps(arguments, ensure_ascii=False, default=str).encode()
             result = await self.client.call_tool(name, arguments or {})
         except Exception as exc:  # noqa: BLE001 - see docstring
-            return ToolOutcome.failed(name, f"{type(exc).__name__}: {exc}")
+            return ToolOutcome.failed(name, reasons(exc))
         return read_result(name, result)
 ```
 
@@ -515,7 +518,7 @@ Now a failed call gives the host `ok=False`, whether it raised or carried the fl
 TOOL FAILED (find_process): Error executing tool find_process: 2 validation errors for find_processArguments
 ```
 
-A model can work with a failure that it can recognise. It may correct the argument and call again.
+A model that recognises a failure may correct the argument and call again.
 
 <details>
 <summary>Show the flag in Python, and the test that guards it</summary>
@@ -566,7 +569,7 @@ So a host needs a handler around the block as well, one for each connection. A s
 
 So `ok=False` only means "we have no good answer". A timeout leaves the same doubt, and so does a block that ended because the connection was lost. Before a host repeats a call that changes something, it should look at what is there.
 
-![A decision flow for one tool result. The first question is whether the call raised, and a yes becomes a failed outcome. Otherwise the flow asks whether is_error is true, before the content is used, and a yes becomes the same failed outcome. On the success path, structuredContent is expected when the tool declares an output schema, and each content block is dispatched by its type through five branches for text, image, audio, resource link, and embedded resource, plus a sixth branch for an unknown type from a newer server. Images, audio, and binary resources are described and not inlined.](diagrams/02-result-handling.svg)
+![A decision flow for one tool result. The first question is whether the call raised, and a yes becomes a failed outcome. Otherwise the flow asks whether is_error is true, before the content is used, and a yes becomes the same failed outcome. On the success path, structuredContent is expected when the tool declares an output schema, and each content block is dispatched by its type through five branches for text, image, audio, resource link, and embedded resource, plus a sixth branch for an unknown type. Images, audio, and binary resources are described and not inlined.](diagrams/02-result-handling.svg)
 
 *Above the line, did it work? Below it, what did it bring?*
 
@@ -596,14 +599,14 @@ FutureContent    kind=unknown        unsupported content block: hologram
 
 **Pictures are described.** A screenshot can be a megabyte of Base64. As text it would fill a large part of the model's context and tell it nothing. The line says that there is a picture, and `block.data` still holds it, so the host can show it to the user, or hand it to a model that reads images.
 
-**An unknown kind gets a placeholder.** A later revision may add a sixth kind. These two lines at the end of `describe_block` are ready for it:
+**An unknown kind gets a placeholder.** Release 2.3.0 of the SDK rejects a result with a kind that it does not know, so the call ends with `ok=False`. A newer SDK may know a kind that our reader does not. For that day, `describe_block` ends with these two lines:
 
 ```python
     kind = getattr(block, "type", None) or type(block).__name__
     return Block("unknown", f"unsupported content block: {kind}", {"type": kind})
 ```
 
-Without them, one new block would cost you the whole result.
+Without them, the reader would have to drop the block or raise.
 
 ### `structuredContent` is a separate field
 
@@ -666,7 +669,7 @@ And this is what came back:
   "_meta": {
     "io.modelcontextprotocol/serverInfo": {
       "name": "system-info",
-      "version": ""
+      "version": "0.2.0"
     }
   },
   "content": [
@@ -713,23 +716,19 @@ What remains for you is the callback, and in a terminal it has to wait for a per
 
 </details>
 
-So the project's [`interactive.py`](codebox) reads the line in another thread:
+So the `ConsoleResponder` in [`interactive.py`](codebox) reads each line with our `ask`, which runs `input` in a thread that nobody waits for at the end. With `asyncio.to_thread`, Ctrl+C would have no effect until somebody presses Enter. Around the whole form stands this:
 
 ```python
-async def _ask(prompt: str) -> str:
-    """Read one line without stalling the event loop.
-
-    An EOF (piped input that ran out, a closed terminal) reads as an empty
-    answer, which every caller below treats as "no". Crashing the host because
-    stdin closed would be the wrong failure.
-    """
-    try:
-        return await asyncio.to_thread(input, prompt)
-    except EOFError:
-        return ""
+        async with self._terminal:
+            try:
+                return await self._ask_user(params, server)
+            except EOFError:
+                # Nobody can answer any more. Half a form is not a yes, and a
+                # crash would be the wrong failure.
+                return ElicitResult(action="cancel")
 ```
 
-The `except` is worth copying too. When nobody can answer any more, the safe reading is "no".
+`_terminal` is a lock. Without it, two servers could ask at once, and a yes for one could reach the other. A mistyped number is asked for again, never guessed.
 
 ### Do it by hand
 
@@ -744,7 +743,7 @@ Sometimes you want the loop in your own hands. A host may want to put the questi
 
         responses: dict[str, Any] = {}
         for key, request in (result.input_requests or {}).items():
-            responses[key] = await _fulfil(request, responder)
+            responses[key] = await _fulfil(request, responder, server)
 
         result = await session.call_tool(
             name,
@@ -837,19 +836,21 @@ You can build one now. Here are four reasons not to:
 
 ## 10. Make it run: the project and the scripts behind this post
 
-The project depends on the server of [post 05](mcp-005). It has 93 tests, shared with [post 11](mcp-011), and those that need a server open it in memory.
+The project depends on the server of [post 05](mcp-005). It has 180 tests, shared with [post 11](mcp-011), and those that need a server open it in memory.
 
 <details>
 <summary>Show the test run</summary>
 
 ```
-tests\test_catalog.py ..................                                 [ 19%]
-tests\test_client.py ......................                              [ 43%]
-tests\test_permissions.py ..........................                     [ 70%]
-tests\test_providers.py ............                                     [ 83%]
+tests\test_catalog.py .....................                              [ 11%]
+tests\test_cli.py ......................................                 [ 32%]
+tests\test_client.py ..............................                      [ 49%]
+tests\test_interactive.py ......................                         [ 61%]
+tests\test_permissions.py .......................................        [ 83%]
+tests\test_providers.py ...............                                  [ 91%]
 tests\test_results.py ...............                                    [100%]
 
-============================= 93 passed in 40.12s =============================
+============================ 180 passed in 10.71s =============================
 ```
 
 </details>
@@ -882,7 +883,7 @@ limit
 
 </details>
 
-> **Good to know.** The project prints `[ok]` and `->` instead of a tick and an arrow. When output on Windows goes to a pipe or a file, Python often encodes it as cp1252, which has neither character. Then `print` raises a `UnicodeEncodeError`, and the traceback points at your output code.
+> **Good to know.** The project prints `[ok]` and `->` instead of a tick and an arrow. When output on Windows goes to a pipe or a file, Python often encodes it as cp1252, which has neither character. Then `print` raises a `UnicodeEncodeError`. A tool's answer may hold any character, so the command line prints `\u2705` where a tick does not fit.
 
 ## Case file: the dome that never opened
 

@@ -15,12 +15,15 @@ import pytest
 
 from pg_analyst.security import (
     DANGEROUS_FUNCTIONS,
+    MAX_PARSE_STEPS,
     MAX_ROWS,
+    MAX_SQL_LENGTH,
     QueryPlan,
     SecurityError,
     WritePlan,
     is_aggregate_only,
     parse_single_statement,
+    render,
     validate_read_query,
     validate_write_statement,
 )
@@ -192,8 +195,67 @@ def test_functions_that_run_text_write_lock_or_signal_are_refused(sql):
     assert "not allowed" in str(excinfo.value)
 
 
+@pytest.mark.parametrize(
+    ("validate", "sql"),
+    [
+        (validate_read_query, "SELECT id FROM users WHERE id IN ({}) LIMIT 1"),
+        (validate_write_statement, "DELETE FROM users WHERE id IN ({})"),
+    ],
+)
+def test_a_statement_that_is_too_long_is_refused_unread(validate, sql):
+    room = MAX_SQL_LENGTH - len(sql.format(""))
+    validate(sql.format("1" * room))  # the control: exactly at the limit
+    with pytest.raises(SecurityError) as excinfo:
+        validate(sql.format("1" * (room + 1)))
+    assert str(MAX_SQL_LENGTH) in str(excinfo.value)
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "ARRAY[" * 14 + "1" + "]" * 14,  # every level doubles the work
+        "a" + "[1]" * 400,  # every part walks through all the others again
+        "a" + ".f()" * 400,
+    ],
+    ids=["nested", "subscripts", "calls"],
+)
+def test_a_statement_cannot_keep_the_parser_busy(expression):
+    with pytest.raises(SecurityError) as excinfo:
+        validate_read_query(f"SELECT {expression} LIMIT 1")
+    assert "too many steps" in str(excinfo.value)
+
+
+def test_the_parser_does_not_work_out_a_sum(monkeypatch):
+    """No step counts this work. For 320 numbers it took sqlglot nine seconds."""
+
+    def simplify(*args, **kwargs):
+        raise AssertionError("sqlglot does arithmetic")
+
+    monkeypatch.setattr("sqlglot.optimizer.simplify.simplify", simplify)
+    total = "-".join(["1"] * 300)
+    for expression in (f"tags[{total}]", f"date_add(placed_at, {total})"):
+        validate_read_query(f"SELECT {expression} FROM orders LIMIT 1")
+        validate_write_statement(f"DELETE FROM orders WHERE note = {expression}")
+
+
+def test_a_long_ordinary_statement_stays_far_below_the_limit_on_steps(monkeypatch):
+    """The limit counts steps, so a busy machine cannot refuse this."""
+    monkeypatch.setattr("pg_analyst.security.MAX_PARSE_STEPS", MAX_PARSE_STEPS // 2)
+    columns = ", ".join(f"u.column_{n}" for n in range(300))
+    validate_read_query(f"SELECT {columns} FROM users u LIMIT 1")
+
+
+def test_too_many_steps_in_the_second_parse_are_named_as_well(monkeypatch):
+    statement = parse_single_statement("SELECT 1 LIMIT 1")
+    monkeypatch.setattr("pg_analyst.security.MAX_PARSE_STEPS", 3)
+    with pytest.raises(SecurityError) as excinfo:
+        render(statement, "SELECT 1 LIMIT 1")
+    assert "too many steps" in str(excinfo.value)
+
+
 def test_a_blocked_name_is_refused_however_it_is_written():
-    """A schema in front, quotes, upper case, a call in FROM: same function."""
+    """PostgreSQL runs the function in each of these. A schema in front, quotes,
+    and upper case change nothing, and `(x).f`, `t.f`, and `TREAT` are calls too."""
     for name in DANGEROUS_FUNCTIONS:
         for call in (
             f"SELECT {name}(1) LIMIT 1",
@@ -201,10 +263,20 @@ def test_a_blocked_name_is_refused_however_it_is_written():
             f"SELECT pg_catalog.{name}(1) LIMIT 1",
             f'SELECT "pg_catalog"."{name}"(1) LIMIT 1',
             f"SELECT * FROM pg_catalog.{name}(1) AS t LIMIT 1",
+            f"SELECT TREAT(1 AS {name}) LIMIT 1",
+            f'SELECT (1::float8)."{name}" LIMIT 1',
+            f"SELECT g.{name} FROM generate_series(1, 2) g LIMIT 1",
         ):
             with pytest.raises(SecurityError) as excinfo:
                 validate_read_query(call)
             assert f"'{name}' is not allowed" in str(excinfo.value), call
+
+
+@pytest.mark.parametrize("call", ["TREAT(30 AS pg_sleep)", "(30::float8).pg_sleep"])
+def test_a_blocked_name_is_refused_in_a_write_too(call):
+    with pytest.raises(SecurityError) as excinfo:
+        validate_write_statement(f"DELETE FROM users WHERE {call} IS NULL")
+    assert "'pg_sleep' is not allowed" in str(excinfo.value)
 
 
 def test_a_function_name_inside_a_string_literal_is_not_a_function_call():
@@ -220,8 +292,10 @@ def test_a_function_name_inside_a_string_literal_is_not_a_function_call():
     assert "pg_sleep" in plan.sql
 
 
-def test_a_column_named_after_a_blocked_function_is_still_fine():
-    validate_read_query("SELECT pg_read_file FROM audit_notes LIMIT 1")
+def test_a_column_named_after_a_blocked_function_is_refused_too():
+    """The price of a check that does not have to know every way to call."""
+    with pytest.raises(SecurityError):
+        validate_read_query("SELECT pg_read_file FROM audit_notes LIMIT 1")
 
 
 # ---------------------------------------------------------------------------
@@ -238,6 +312,39 @@ def test_an_ungrouped_aggregate_does_not_need_a_limit():
     plan = validate_read_query("SELECT count(*) FROM users")
     assert plan.limit is None
     assert not plan.limit_was_clamped
+
+
+@pytest.mark.parametrize(
+    "columns",
+    [
+        "count(*) FILTER (WHERE active) AS active",
+        "percentile_cont(0.5) WITHIN GROUP (ORDER BY id)",
+        "mode() WITHIN GROUP (ORDER BY country) FILTER (WHERE active), max(id)",
+        "every(active), jsonb_agg(country)",
+    ],
+)
+def test_filter_and_within_group_are_still_aggregates(columns):
+    assert validate_read_query(f"SELECT {columns} FROM users").limit is None
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT count(*) FROM users ORDER BY generate_series(1, 1000000000)",
+        "SELECT DISTINCT ON (generate_series(1, 9)) count(*) FROM users",
+        "SELECT count(*) OVER () FROM users",
+    ],
+)
+def test_an_aggregate_that_can_return_many_rows_needs_a_limit(sql):
+    with pytest.raises(SecurityError) as excinfo:
+        validate_read_query(sql)
+    assert "LIMIT" in str(excinfo.value)
+
+
+def test_fetch_first_is_refused_with_the_words_to_write_instead():
+    with pytest.raises(SecurityError) as excinfo:
+        validate_read_query("SELECT id FROM users FETCH FIRST 5 ROWS ONLY")
+    assert "Write LIMIT n" in str(excinfo.value)
 
 
 def test_a_grouped_aggregate_does_need_a_limit():
@@ -282,6 +389,161 @@ def test_the_statement_that_runs_is_regenerated_from_the_tree():
     plan = validate_read_query("SELECT   1 /* ; DROP TABLE users */ LIMIT 1  ")
     assert "DROP" not in plan.sql
     assert plan.sql == "SELECT 1 LIMIT 1"
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "data -> 'a'' ; DROP TABLE users; --'",
+        "U&'a'' ; DROP TABLE users; --'",
+        r"E'a\\' || ' ; DROP TABLE users; --'",
+        r"E'a\' ; DROP TABLE users; --'",
+    ],
+)
+def test_text_inside_a_literal_cannot_come_out_as_sql(expression):
+    """PostgreSQL would read each of these as harmless. sqlglot 30.13.0 writes
+    them back with the closing quote in the wrong place."""
+    with pytest.raises(SecurityError):
+        validate_read_query(f"SELECT {expression} FROM orders LIMIT 1")
+    with pytest.raises(SecurityError):
+        validate_write_statement(f"DELETE FROM orders WHERE note = {expression}")
+
+
+# sqlglot 30.13.0 would write another question for each of these, or refuse it.
+UNCHANGED = [
+    # A NOT would move to the front, and brackets would appear.
+    "a = b IS NOT NULL",
+    "a = b IS NOT TRUE",
+    "a = b NOT IN (1, 2)",
+    "a NOT LIKE 'x' @> b",
+    "a !~ 'x' IS NOT DISTINCT FROM b",
+    "NOT a = b",
+    "(a + b) * c",
+    # A cast would take more or less with it.
+    "data ->> 'x'::TEXT",
+    "DATE '2026-01-31'::TEXT",
+    "JSON '[1]' ->> 0",
+    "-a::INT + CAST(b + 1 AS INT)",
+    # An operator would become a function, or a function an operator.
+    "a ^ b ^ c",
+    "10 * MOD(7, 4)",
+    # The time zone, the letters of a format, or the name would be lost.
+    "DATE_TRUNC('day', placed_at, 'UTC')",
+    "TO_CHAR(placed_at, 'month')",
+    "TO_HEX(255)",
+    "STRING_AGG(DISTINCT note, ', ' ORDER BY note)",
+    "current_time",
+    # An interval would change its length, or its text would end too early.
+    "INTERVAL '1.5' DAY",
+    "INTERVAL '1 day ago'",
+    "INTERVAL '1'' ; DROP TABLE users; --'",
+    "DATE_PART('a'' ; DROP TABLE users; --', placed_at)",
+]
+
+
+@pytest.mark.parametrize("expression", UNCHANGED)
+def test_a_statement_comes_back_as_it_was_written(expression):
+    read = f"SELECT {expression} FROM orders LIMIT 1"
+    assert validate_read_query(read).sql == read
+    write = f"UPDATE orders SET note = {expression} WHERE {expression}"
+    assert validate_write_statement(write).sql == write
+
+
+@pytest.mark.parametrize(
+    ("expression", "reason"),
+    [
+        ("a ~~ 'x'", "cannot keep ~~"),
+        ("a <=> '[1, 2]'", "cosine_distance"),
+        ("data -> key", "cannot keep ->"),
+        ("a LIKE ANY (b) NOT LIKE 'x'", "cannot write"),  # a second NOT would come in
+        ("a AS 'x'", "cannot keep 'x'"),
+        ("a::bit varying", "varbit"),  # all bits but the first would be gone
+        ('"MyFunc"(1)', 'cannot keep "MyFunc"'),
+        ('a::"Date"', 'cannot keep "Date"'),  # a type of your own, and not date
+        # An AND or a ~ would come in, and a string would become a column.
+        ("a BETWEEN data #> text '{a}' AND 5", "cannot write"),
+        ("regexp x", "cannot write"),
+        ("coalesce(U&'email' -> 'x', a)", "cannot"),
+    ],
+)
+def test_what_cannot_come_back_unchanged_is_refused(expression, reason):
+    with pytest.raises(SecurityError) as excinfo:
+        validate_read_query(f"SELECT {expression} FROM orders LIMIT 1")
+    assert reason in str(excinfo.value)
+    with pytest.raises(SecurityError) as excinfo:
+        validate_write_statement(f"INSERT INTO notes SELECT {expression} FROM orders")
+    assert reason in str(excinfo.value)
+
+
+@pytest.mark.parametrize(
+    "end",
+    [
+        "ROLLUP (country) LIMIT 20",
+        "GROUPING SETS ((country), ()) OFFSET 1 LIMIT 20",
+        "CUBE (country) UNION (SELECT 'all', 0) LIMIT 20",
+    ],
+)
+def test_a_grouping_with_totals_may_stand_right_before_the_end(end):
+    """sqlglot alone takes the LIMIT, OFFSET, or UNION for one more column."""
+    plan = validate_read_query(f"SELECT country, count(*) FROM users GROUP BY {end}")
+    assert plan.limit == 20 and "LIMIT 20" in plan.sql
+
+
+@pytest.mark.parametrize("number", ["1_000", "0x1F", "0b101"])
+def test_a_number_that_sqlglot_misreads_is_refused(number):
+    """1_000 would run as `1 AS _000`, and 0x1F as the bits x'1F'."""
+    with pytest.raises(SecurityError) as excinfo:
+        validate_read_query(f"SELECT {number} LIMIT 1")
+    assert "decimal digits" in str(excinfo.value)
+
+
+@pytest.mark.parametrize("sql", ["TABLE users", "VALUES (1)", "(SELECT 1 LIMIT 1)"])
+def test_only_a_write_is_sent_to_the_write_tool(sql):
+    with pytest.raises(SecurityError) as excinfo:
+        validate_read_query(sql)
+    assert "write_database" not in str(excinfo.value)
+    with pytest.raises(SecurityError) as excinfo:
+        validate_read_query("DELETE FROM users WHERE id = 3")
+    assert "Use the write_database tool" in str(excinfo.value)
+
+
+def test_a_comment_behind_the_last_semicolon_is_not_a_second_statement():
+    assert validate_read_query("SELECT 1 LIMIT 5; -- note").sql == "SELECT 1 LIMIT 5"
+
+
+def test_a_parse_error_carries_no_terminal_codes():
+    with pytest.raises(SecurityError) as excinfo:
+        validate_read_query("SELECT id FROM users LIMIT 5 5")
+    assert "Could not parse" in str(excinfo.value)
+    assert "\x1b" not in str(excinfo.value)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT id FROM users WHERE created_at > now() - INTERVAL '7 days' LIMIT 5",
+        "SELECT 1e5, 1.5, .5, 5::int, x'1F' LIMIT 1",
+        "SELECT date_part('year', placed_at), 'it''s' FROM orders LIMIT 5 -- note",
+        "SELECT data->>'Total', substring(note, 2) FROM orders WHERE id != 3 LIMIT 5",
+        "SELECT E'plain', INTERVAL '2' DAY, date '2026-01-31' LIMIT 1",
+    ],
+)
+def test_the_second_parse_does_not_refuse_ordinary_reads(sql):
+    validate_read_query(sql)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT " + "(" * 1000 + "1" + ")" * 1000 + " LIMIT 1",
+        "SELECT * FROM " + "(SELECT * FROM " * 100 + "t" + ") q" * 100 + " LIMIT 1",
+    ],
+    ids=["brackets", "subqueries"],
+)
+def test_a_statement_that_breaks_the_parser_is_refused(sql):
+    """Whatever the parser raises, the answer is a refusal."""
+    with pytest.raises(SecurityError):
+        validate_read_query(sql)
 
 
 # ---------------------------------------------------------------------------
@@ -362,6 +624,23 @@ def test_a_write_with_a_dangerous_function_is_refused():
         validate_write_statement(
             "UPDATE users SET full_name = pg_read_file('/etc/passwd') WHERE id = 1"
         )
+
+
+def test_a_mutation_nested_in_a_write_is_refused():
+    """The person would be asked about the UPDATE, and the DELETE would run too."""
+    with pytest.raises(SecurityError) as excinfo:
+        validate_write_statement(
+            "WITH gone AS (DELETE FROM orders RETURNING *) "
+            "UPDATE users SET active = false WHERE id = 1"
+        )
+    assert "nested DELETE" in str(excinfo.value)
+
+
+@pytest.mark.parametrize("table", ["pg_settings", 'pg_catalog."pg_settings"'])
+def test_settings_cannot_be_changed_through_a_table(table):
+    with pytest.raises(SecurityError) as excinfo:
+        validate_write_statement(f"UPDATE {table} SET setting = 'off' WHERE name = 'x'")
+    assert "pg_settings" in str(excinfo.value)
 
 
 def test_the_write_plan_carries_the_regenerated_statement():

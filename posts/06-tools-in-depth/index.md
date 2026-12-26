@@ -145,6 +145,8 @@ And this is what reaches the client, as [`tool_object.py`](codebox) prints it:
 }
 ```
 
+(This is Python 3.12. From 3.13 on, Python drops the common indentation of a docstring, so your description has fewer spaces.)
+
 Hold the two against each other, and two things stand out:
 
 - **A parameter is missing.** The function takes `pid` and `approval`, and only `pid` was published. The server fills in `approval` itself, by asking the user, so the model is not told about it ([post 08](mcp-008)).
@@ -289,7 +291,7 @@ For a dataclass or a typed dictionary, the SDK does this for you. (A list become
   "_meta": {
     "io.modelcontextprotocol/serverInfo": {
       "name": "system-info",
-      "version": ""
+      "version": "0.2.0"
     }
   }
 }
@@ -442,7 +444,7 @@ else:
 
 </details>
 
-So this bug needs a test of its own. The project's suite opens with it. From [`test_server.py`](codebox) in post 05's project:
+So this bug needs a test of its own. The project's suite has one. From [`test_server.py`](codebox) in post 05's project:
 
 ```python
 async def test_every_tool_publishes_an_output_schema():
@@ -742,7 +744,7 @@ The result of `tools/list` **must** also carry `ttlMs` and `cacheScope`, which s
 
 ## 11. Make it run: the scripts behind this post
 
-Eight scripts in the [code panel](codebox) print what this post quotes. They ran with `mcp==2.3.0` and Python 3.12.12. Press Run on any of them: each takes a few seconds and needs no host and no network. The two tests quoted here are among the 22 of the project in [post 05](mcp-005).
+Eight scripts in the [code panel](codebox) print what this post quotes. They ran with `mcp==2.3.0` and Python 3.12.12. Press Run on any of them: each takes a few seconds and needs no host and no network. The two tests quoted here are among the 29 of the project in [post 05](mcp-005).
 
 - [`tool_object.py`](codebox): one complete entry, and its annotations in both spellings (Sections 2 and 8).
 - [`input_schema.py`](codebox): the form before and after, and two calls that break its rules (Section 3).

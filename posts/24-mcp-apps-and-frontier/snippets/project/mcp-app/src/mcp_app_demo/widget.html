@@ -121,6 +121,12 @@
         // structuredContent is the field to read. `content` carries the same
         // facts as JSON text for the model and for text-only hosts; parsing that
         // back out would be working against the design.
+        if (result && result.isError) {
+          // Old rows under a new error would look like fresh ones.
+          rows.replaceChildren();
+          status.textContent = "The tool failed: " + (result.content?.[0]?.text ?? "no reason given");
+          return;
+        }
         const data = result && result.structuredContent;
         if (!data || !data.readings) {
           status.textContent = "No structured content in that result.";

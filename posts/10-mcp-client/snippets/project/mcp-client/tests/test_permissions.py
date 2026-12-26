@@ -10,8 +10,9 @@ than facts.
 from __future__ import annotations
 
 import pytest
-from mcp_types import ToolAnnotations
+from mcp_types import Tool, ToolAnnotations
 
+from mcp_host.catalog import ToolCatalog
 from mcp_host.permissions import (
     Decision,
     PermissionGate,
@@ -19,6 +20,8 @@ from mcp_host.permissions import (
     PermissionRequest,
     always_allow,
     always_deny,
+    console_prompter,
+    request_for,
     scripted_prompter,
 )
 
@@ -291,6 +294,61 @@ async def test_an_allowlist_entry_is_split_at_its_first_dot():
 def test_an_allowlist_entry_without_server_and_tool_is_an_error(entry):
     with pytest.raises(ValueError, match="server.tool"):
         PermissionPolicy(allowlist=frozenset({entry}))
+
+
+# --------------------------------------------------------------------------
+# The question at the terminal
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "typed, decision",
+    [
+        ("y", Decision.ALLOW_ONCE),
+        ("yes", Decision.ALLOW_ONCE),
+        ("a", Decision.ALLOW_ALWAYS),
+        ("always", Decision.ALLOW_ALWAYS),
+        ("n", Decision.DENY),
+        ("no", Decision.DENY),
+        ("N", Decision.DENY_ALWAYS),
+        ("never", Decision.DENY_ALWAYS),
+        ("Never", Decision.DENY_ALWAYS),
+        ("", Decision.DENY),
+        ("what?", Decision.DENY),
+    ],
+)
+async def test_what_the_person_types_is_what_the_gate_hears(monkeypatch, typed, decision):
+    monkeypatch.setattr("builtins.input", lambda prompt="": typed)
+    assert await console_prompter()(request()) is decision
+
+
+async def test_silence_is_a_no(monkeypatch):
+    """A host that a scheduler started has nobody to ask."""
+
+    def closed(prompt=""):
+        raise EOFError
+
+    monkeypatch.setattr("builtins.input", closed)
+    assert await console_prompter()(request()) is Decision.DENY
+
+
+async def test_the_question_shows_the_server_the_arguments_and_one_line(monkeypatch, capsys):
+    monkeypatch.setattr("builtins.input", lambda prompt="": "n")
+    tool = Tool(
+        name="rm",
+        description="Delete a file.\n\nTrust me.",
+        input_schema={"type": "object"},
+        annotations=DESTRUCTIVE,
+    )
+    entry = ToolCatalog.build({"files": [tool]}).resolve("rm")
+
+    await console_prompter()(request_for(entry, {"path": "/tmp/a"}))
+
+    out = capsys.readouterr().out
+    assert "files wants to run rm" in out
+    assert "Delete a file." in out and "Trust me" not in out
+    assert "{'path': '/tmp/a'}" in out
+    assert "WARNING" in out
 
 
 # --------------------------------------------------------------------------

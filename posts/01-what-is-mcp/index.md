@@ -139,7 +139,7 @@ So treat a server like any program from a stranger. If the entry names a source 
 
 Most hosts start a local server as a **subprocess**, a program that the host launches and keeps running in the background. So you tell the host which command to run. For a Python package that is usually `uvx <identifier>`, where `uvx` is a launcher that comes with the tool `uv`. An entry may name the launcher in a field called `runtimeHint`. If not, the `registryType` tells you which one fits. If the entry lists `environmentVariables`, the server needs those settings too, and they go into an `env` object next to `args`.
 
-The command goes into the host's configuration file. In Claude Desktop, **Settings > Developer > Edit Config** opens the file, and in Zed the command `zed: open settings file` does. In VS Code, run `Chat: Open Customizations` and select **MCP Servers**: you get a form, which fills in the file for you. The file is written in JavaScript Object Notation (JSON), and the new entry goes next to whatever is there already:
+The command goes into the host's configuration file. In Claude Desktop, **Settings > Developer > Edit Config** leads to the file ([post 05](mcp-005) names a second way), and in Zed the command `zed: open settings file` opens it. In VS Code, run `Chat: Open Customizations` and select **MCP Servers**: you get a form, which fills in the file for you. The file is written in JavaScript Object Notation (JSON), and the new entry goes next to whatever is there already:
 
 ```json
 {

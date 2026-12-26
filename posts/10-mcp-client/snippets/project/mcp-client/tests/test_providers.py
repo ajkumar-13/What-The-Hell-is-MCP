@@ -20,6 +20,11 @@ from mcp_host.loop import ToolLoop
 from mcp_host.permissions import PermissionGate, always_allow
 from mcp_host.providers import AnthropicProvider, UnusableReply
 
+
+class OverloadedError(Exception):
+    """Stands in for the errors of the `anthropic` package."""
+
+
 # The rule for a tool name in Claude's tool format.
 CLAUDE_NAME = re.compile(r"[a-zA-Z0-9_-]{1,128}")
 
@@ -41,10 +46,13 @@ def claude(monkeypatch):
 
     def create(**kwargs):
         api.requests.append(kwargs)
-        return api.replies.pop(0)
+        answer = api.replies.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
 
     client = SimpleNamespace(messages=SimpleNamespace(create=create))
-    package = SimpleNamespace(Anthropic=lambda: client)
+    package = SimpleNamespace(Anthropic=lambda: client, APIError=OverloadedError)
     monkeypatch.setitem(sys.modules, "anthropic", package)
     monkeypatch.setenv(AnthropicProvider.MODEL_ENV, "a-model")
     monkeypatch.setenv(AnthropicProvider.KEY_ENV, "not-a-key")
@@ -113,6 +121,19 @@ async def test_any_other_ending_is_not_an_answer_and_runs_nothing(
     assert [m["role"] for m in loop.messages] == ["user"]
 
 
+@pytest.mark.parametrize("content", [(), (SimpleNamespace(type="text", text=" "),)])
+async def test_an_empty_answer_does_not_stay_in_the_history(claude, content):
+    claude.replies = [reply("end_turn", *content)]
+    provider = AnthropicProvider()
+
+    async with open_pool([], separator=provider.separator) as pool:
+        loop = ToolLoop(pool, PermissionGate(always_allow()), provider)
+        with pytest.raises(UnusableReply, match="empty"):
+            await loop.run("hello")
+
+    assert [m["role"] for m in loop.messages] == ["user"]
+
+
 async def test_chat_sends_only_names_that_claude_accepts(claude, monkeypatch, capsys):
     specs, _ = two_servers()
     claude.replies = [reply("max_tokens", TEXT), reply("end_turn", TEXT)]
@@ -128,3 +149,19 @@ async def test_chat_sends_only_names_that_claude_accepts(claude, monkeypatch, ca
     out = capsys.readouterr().out
     assert "[error] the reply ended with stop reason 'max_tokens'" in out
     assert out.count("assistant>") == 1
+
+
+async def test_a_failed_request_does_not_end_the_chat(claude, monkeypatch, capsys):
+    specs, _ = two_servers()
+    claude.replies = [OverloadedError("try later"), reply("end_turn", TEXT)]
+    typed = iter(["first", "second", "quit"])
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(typed))
+
+    assert await cmd_chat(specs, "anthropic", 8) == 0
+
+    out = capsys.readouterr().out
+    assert "[error] OverloadedError: try later" in out
+    assert out.count("assistant>") == 1
+    # The first question is still in the conversation.
+    sent = [m["content"] for m in claude.requests[1]["messages"] if m["role"] == "user"]
+    assert sent == ["first", "second"]

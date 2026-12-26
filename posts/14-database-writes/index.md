@@ -90,7 +90,7 @@ The earlier version also had this line:
 `write_gates.py` evaluates it with only the read role's address set:
 
 ```
-the first edition's write URL: postgresql://mcp_readonly:readonly_password@localhost:5432/analytics
+the first edition's write URL: postgresql://mcp_readonly:readonly_password@127.0.0.1:5432/analytics
 Database().write_url today:    None
 ```
 
@@ -275,7 +275,7 @@ tool write_database
   annotations      : readOnly=False destructive=True idempotent=False
 ```
 
-The project's test asserts the whole set, `set(props) == {"sql", "dry_run"}`. A test for the absence of `approval` alone would stay green when the next hidden parameter leaks. The `destructive` hint may help a host decide what to show. But the [Tools page](https://modelcontextprotocol.io/specification/2026-07-28/server/tools) says that clients MUST consider annotations untrusted unless they come from trusted servers. So the gate has to be in the server.
+The project's test asserts the whole set, `set(props) == {"sql", "dry_run"}`. A test for the absence of `approval` alone would stay green when the next hidden parameter leaks. The `destructive` hint enforces nothing (post 13), so the gate has to be in the server.
 
 > **Good to know.** All of this keeps the *model* from answering. The server still learns only that the client reported a yes. The specification says that hosts must obtain the user's consent, and also that MCP cannot enforce this at the protocol level. With a client that answers by itself, gate 3 is open.
 
@@ -304,7 +304,7 @@ Four cases need no question: writes are off, it is a dry run, there is no write 
   asked=0 body got AcceptedElicitation[Any], data=DeclinedElicitation(action='decline'), isinstance(ap, DeclinedElicitation)=False
 ```
 
-The SDK treats the returned value as an answer that is already there, and wraps it as *accepted*. A body that looked only at `isinstance(approval, DeclinedElicitation)` would take the skip for an accept. So `write_database` checks all four conditions itself, before it looks at `approval`. That order is part of the design.
+The SDK treats the returned value as an answer that is already there, and wraps it as *accepted*. A body that looked only at `isinstance(approval, DeclinedElicitation)` would take the skip for an accept. So `write_database` checks all four conditions itself, before it looks at `approval`.
 
 ### One annotation keeps the answers apart
 
@@ -338,7 +338,7 @@ accept {"confirm": true}   asked=1 isError=false status='committed' detail='Comm
 
 The third line is the empty checkbox of post 08: accept means that the form came back. The [Elicitation page](https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation) says that a server must handle a decline and a cancel, and not what it must return. A plain result is our choice.
 
-> **Watch out.** A test client without an `elicitation_callback` cannot be asked at all. The call fails with `-32021`, and the message names the resolver that wanted to ask: `Client did not declare the form elicitation capability required by resolver 'pg_analyst.writes:_confirm_write'`. This is a gap in the test and no fault of the server.
+> **Watch out.** A test client without an `elicitation_callback` cannot be asked at all. The call fails with `-32021`, and the message names the resolver that wanted to ask: `Client did not declare the form elicitation capability required by resolver 'pg_analyst.writes:_confirm_write'`.
 
 ### What the person reads is what runs
 
@@ -348,7 +348,7 @@ The question is built from the plan, and from nothing else:
 def _confirmation_question(plan: WritePlan) -> str:
     """Render the confirmation prompt. Pure function of the plan."""
     # A bar before every line: a line break in a value cannot fake the end.
-    statement = "\n".join(f"| {one_line(line)}" for line in plan.sql.splitlines())
+    statement = "\n".join(f"| {one_line(line)}" for line in plan.sql.split("\n"))
     return (
         f"Commit this {plan.operation} against {one_line(plan.table)}?\n\n"
         f"{statement}\n\n"
@@ -378,11 +378,11 @@ Commit this UPDATE against users?
 
 Removing it would change the statement. A quoted name can carry a sentence in the same way.
 
-What the server can do is mark the border. A value may hold line breaks and imitate the end of our question, so `one_line()` clears each line of characters that do not print, and every line of the statement gets a bar. **What stands behind a bar can be the model's text, and may try to persuade.**
+What the server can do is mark the border. A value may hold line breaks and imitate the end of our question, so every line of the statement gets a bar, and `one_line()` writes a character that does not print as its code, such as `\u200b`. **What stands behind a bar can be the model's text, and may try to persuade.**
 
 </details>
 
-An approved statement is not always an understood one, either. `UPDATE users SET active = FALSE WHERE created_at < CURRENT_TIMESTAMP - INTERVAL '1 YEAR'` is easy to read, and it does not say how many people that is. PostgreSQL picks the rows when the statement runs. If the data changes while the question is open, the same words can hit other rows. The parser limits the shape of a statement and never its reach.
+An approved statement is not always an understood one, either. `UPDATE users SET active = FALSE WHERE created_at < NOW() - INTERVAL '1 year'` is easy to read, and it does not say how many people that is. PostgreSQL picks the rows when the statement runs. If the data changes while the question is open, the same words can hit other rows. The parser limits the shape of a statement and never its reach.
 
 And a yes wears out. Somebody who confirms one write a week can read it. Somebody who confirms forty in an afternoon may stop reading. For a steady stream of writes, build a narrower tool that takes no free SQL. A better-looking question does not solve it.
 
@@ -392,8 +392,10 @@ Now the copy in the notary's book. After the yes, `write_database` does this:
 
 ```python
         async with db.write_transaction() as conn:
-            command_tag = await conn.execute(plan.sql)
-            touched = affected_rows(command_tag)
+            # PostgreSQL prepares only one command. A bare execute() would run several.
+            statement = await conn.prepare(plan.sql)
+            await statement.fetch()
+            touched = affected_rows(statement.get_statusmsg())
             audit_id = await record_operation(
                 operation=plan.operation,
                 target_table=plan.table,
@@ -406,14 +408,16 @@ Now the copy in the notary's book. After the yes, `write_database` does this:
             committing = True
 ```
 
-`conn=conn` is the line that matters. The audit row goes onto the same connection, inside the same transaction. This tool saves no change without its record. The count comes from PostgreSQL's command tag, such as `INSERT 0 3`, `UPDATE 5`, or `DELETE 2`, whose last field is the number of rows. The flag `committing` notes how far we got, and we will need it soon.
+The parser stands between the approval and the action, and [post 13](mcp-013) shows `sqlglot` turning a harmless text into SQL. The rebuilt text is therefore checked again before anybody is asked, and PostgreSQL gets it as a prepared statement, which holds only one command.
+
+`conn=conn` puts the audit row onto the same connection, inside the same transaction. This tool saves no change without its record. The count comes from PostgreSQL's command tag, such as `INSERT 0 3`, `UPDATE 5`, or `DELETE 2`, whose last field is the number of rows. The flag `committing` notes how far we got.
 
 To see the order of events, [`transaction_trace.py`](codebox) puts a stand-in in place of the pools. It writes down each step, answers with the tag that the seeded data would give, and drops what a rolled-back transaction inserted. The project's code is unchanged. This is a success:
 
 ```
 1. acquire: write pool
 2. BEGIN
-3. execute("DELETE FROM orders WHERE status = 'cancelled'") returns 'DELETE 1'
+3. run("DELETE FROM orders WHERE status = 'cancelled'") returns 'DELETE 1'
 4. fetchval(audit insert, success=True) returns id 1
 5. COMMIT
 {"status": "committed", "operation": "DELETE", "table": "orders", "executed_sql": "DELETE FROM orders WHERE status = 'cancelled'", "affected_rows": 1, "audit_id": 1, "detail": "Committed. 1 row(s) changed, recorded in the audit log as entry 1."}
@@ -424,7 +428,7 @@ And this is a failure, for which the stand-in refuses the statement:
 ```
 1. acquire: write pool
 2. BEGIN
-3. execute("DELETE FROM orders WHERE status = 'cancelled'") raises InsufficientPrivilegeError
+3. run("DELETE FROM orders WHERE status = 'cancelled'") raises InsufficientPrivilegeError
 4. ROLLBACK
 5. acquire: write pool
 6. fetchval(audit insert, success=False) returns id 1
@@ -453,7 +457,7 @@ What if the audit insert is the step that fails? Then the change goes too:
 ```
 1. acquire: write pool
 2. BEGIN
-3. execute("UPDATE users SET active = FALSE WHERE id = 3") returns 'UPDATE 1'
+3. run("UPDATE users SET active = FALSE WHERE id = 3") returns 'UPDATE 1'
 4. fetchval(audit insert, success=True) raises InsufficientPrivilegeError
 5. ROLLBACK
 6. acquire: write pool
@@ -586,12 +590,12 @@ A trail that the write role can only add to has to belong to another role. That 
 
 The trail is published at `postgres://audit`, as Markdown. It is read through the *read* pool: the role file gives `mcp_readonly` a default `SELECT` on whatever `mcp_writer` creates.
 
-It is a resource for the same reason as the schema in post 13. The host or the user attaches it, to check the assistant's work. We did not add a tool for it, because the assistant should not need its own oversight to decide what to do next. This is a matter of design. It locks nothing: the model can read the table through `query_database`.
+It is a resource for the same reason as the schema in post 13. The host or the user attaches it, to check the assistant's work. We did not add a tool for it, because the assistant should not need its own oversight to decide what to do next. That locks nothing: the model can read the table through `query_database`.
 
-Whoever can talk to the model can get a statement recorded here, so each value is treated as hostile. A line break would start a new row, and a pipe a new cell, so [`audit.py`](codebox) replaces the first and escapes the second. [`transaction_trace.py`](codebox) records an `UPDATE` whose text has three pipes and a newline, enough to begin a forged row. It stays one row of six cells:
+Whoever can talk to the model can get a statement recorded here, so each value is treated as hostile. A line break would start a new row, and a pipe a new cell, so [`audit.py`](codebox) writes the first as `\n` and escapes the second. [`transaction_trace.py`](codebox) records an `UPDATE` whose text has three pipes and a newline, enough to begin a forged row. It stays one row of six cells:
 
 ```
-| 2026-10-09 12:00:00 | ok | UPDATE | `products` | 1 | `UPDATE products SET name = 'a \| ok \| \| forged' WHERE id = 8` |
+| 2026-10-09 12:00:00 | ok | UPDATE | `products` | 1 | `UPDATE products SET name = 'a \| ok \|\n\| forged' WHERE id = 8` |
 ```
 
 A backtick in the statement would end the code format early, and an image link behind it could be loaded. The fence around a statement is therefore longer than any row of backticks inside it.
@@ -621,10 +625,11 @@ Only the approved write left a row. The time is the stand-in's clock.
 The whole project is in the [code panel](codebox). Without a database, its tests end like this:
 
 ```
-........................................................................ [ 48%]
-................................................................ssssssss [ 96%]
-sssss                                                                    [100%]
-136 passed, 13 skipped in 6.48s
+........................................................................ [ 31%]
+........................................................................ [ 62%]
+........................................................................ [ 94%]
+sssssssssssss                                                            [100%]
+216 passed, 13 skipped in 4.33s
 ```
 
 The thirteen skipped tests are all on the read path. The write path is tested with stand-ins: every gate, every answer, and each way in which a `COMMIT` can end. No test saves a change in a real PostgreSQL.

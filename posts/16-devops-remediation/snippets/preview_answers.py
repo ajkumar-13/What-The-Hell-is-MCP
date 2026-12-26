@@ -42,9 +42,14 @@ from k8s_responder import cluster  # noqa: E402
 logging.getLogger().setLevel(logging.CRITICAL)
 
 
+# How the server describes a cluster that it reached through a kubeconfig. Both
+# the name and the address are invented here.
+WHERE = "kubeconfig context 'staging' (https://staging.example.com:6443)"
+
+
 def install():
     state = populated()
-    cluster.use(cluster.Connection(core_v1=state.core, apps_v1=state.apps, describe="fake"))
+    cluster.use(cluster.Connection(core_v1=state.core, apps_v1=state.apps, describe=WHERE))
     return state
 
 

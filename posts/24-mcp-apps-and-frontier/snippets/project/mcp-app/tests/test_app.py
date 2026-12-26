@@ -143,8 +143,7 @@ async def test_an_unknown_zone_is_a_row_not_a_failure():
 
 
 async def test_a_folder_in_the_zone_data_does_not_spoil_the_other_rows():
-    """`America` is a folder, so opening it raises an OSError, which is
-    PermissionError on Windows and IsADirectoryError elsewhere."""
+    """`America` is a folder, and opening it as a zone raises an error."""
     async with Client(mcp) as c:
         result = await c.call_tool("world_clock", {"zones": ["America", "Asia/Tokyo"]})
         assert result.is_error is not True
@@ -152,6 +151,17 @@ async def test_a_folder_in_the_zone_data_does_not_spoil_the_other_rows():
 
     assert folder["local_time"] == "unknown zone"
     assert tokyo["utc_offset"] == "+0900"
+
+
+async def test_a_name_that_is_not_on_the_list_is_never_opened(monkeypatch):
+    """On Windows, opening `CON` waits for the keyboard for ever."""
+    opened = []
+    monkeypatch.setattr(server, "ZoneInfo", lambda name: opened.append(name) or timezone.utc)
+    async with Client(mcp) as c:
+        result = await c.call_tool("world_clock", {"zones": ["CON", "America/CON", "../UTC", "UTC"]})
+    times = [r["local_time"] for r in result.structured_content["readings"]]
+    assert times[:3] == ["unknown zone"] * 3 and times[3] != "unknown zone"
+    assert opened == ["UTC"]
 
 
 async def test_a_known_zone_actually_resolves():

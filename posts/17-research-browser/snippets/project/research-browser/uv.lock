@@ -973,6 +973,7 @@ name = "mcp-research-browser"
 version = "0.2.0"
 source = { editable = "." }
 dependencies = [
+    { name = "anyio" },
     { name = "beautifulsoup4" },
     { name = "markdownify" },
     { name = "mcp", extra = ["cli"] },
@@ -992,6 +993,7 @@ provider = [
 [package.metadata]
 requires-dist = [
     { name = "anthropic", marker = "extra == 'provider'", specifier = ">=0.78" },
+    { name = "anyio", specifier = ">=4.9" },
     { name = "beautifulsoup4", specifier = ">=4.12" },
     { name = "markdownify", specifier = ">=1.0,<2" },
     { name = "mcp", extras = ["cli"], specifier = "==2.3.0" },

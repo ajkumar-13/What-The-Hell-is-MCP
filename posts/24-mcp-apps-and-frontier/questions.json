@@ -319,7 +319,7 @@
       "answer": {
         "model": "`text/html;profile=mcp-app`",
         "accept": [
-          "(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|might|not sure|unsure|i think|i guess)\\b)(?![\\s\\S]*\\b(?:not|never|isn't|is not)\\s+(?:the\\s+)?`?text/html\\s*;\\s*profile)(?![\\s\\S]*profile\\s*=\\s*\\\"?mcp-app\\\"?`?\\s*(?:,\\s*)?\\bor\\b)(?![\\s\\S]*\\bor\\b\\s+`?text/html\\s*;\\s*profile)^[\\s\\S]{0,120}\\btext/html\\s*;\\s*profile\\s*=\\s*\\\"?mcp-app\\b[\\s\\S]{0,120}$"
+          "^(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|might|not sure|unsure|i think|i guess)\\b)(?![\\s\\S]*\\b(?:not|never|isn['\\u2018\\u2019]t|is not)\\s+(?:the\\s+)?`?text/html\\s*;\\s*profile)(?![\\s\\S]*profile\\s*=\\s*[\"\\u201c\\u201d]?mcp-app[\"\\u201c\\u201d]?`?\\s*(?:,\\s*)?\\bor\\b)(?![\\s\\S]*\\bor\\b\\s+`?text/html\\s*;\\s*profile)[\\s\\S]{0,120}\\btext/html\\s*;\\s*profile\\s*=\\s*[\"\\u201c\\u201d]?mcp-app\\b[\\s\\S]{0,120}$"
         ]
       },
       "explanation": "Section 2: the address must start with `ui://`, and the type must be `text/html;profile=mcp-app`. The SDK refuses a `ui://` resource with plain `text/html`, as `apps_rules.py` shows.",
@@ -347,7 +347,7 @@
       "answer": {
         "model": "`False`: it returns `True` only when the client also lists `text/html;profile=mcp-app` in the extension's `mimeTypes`, and these settings have no such list.",
         "accept": [
-          "^(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|not sure|unsure|i think|i guess)\\b)(?=(?:(?!(?<!not )(?<!n't )(?<!never )(?<!not return )(?<!n't return )(?<!never return )\\btrue\\b(?<!not `true)(?<!not return `true)(?<!n't return `true))[\\s\\S])*\\bfalse\\b)(?![\\s\\S]*(?:\\b(?:not|never)|n't)\\s+(?:return\\s+|be\\s+)?`?false\\b)(?![\\s\\S]*\\bfalse\\b`?\\s*(?:,\\s*)?or\\s+`?true\\b)(?=[\\s\\S]*(?:mime|text/html|profile\\s*=\\s*mcp-app|(?:media|page|content)[\\s-]+type|types?\\s+of\\s+page))(?=\\S+(?:\\s+\\S+){3})[\\s\\S]{3,400}$"
+          "^(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|not sure|unsure|i think|i guess)\\b)(?=(?:(?!(?<!not )(?<!n['\\u2018\\u2019]t )(?<!never )(?<!not return )(?<!n['\\u2018\\u2019]t return )(?<!never return )\\btrue\\b(?<!not `true)(?<!not return `true)(?<!n['\\u2018\\u2019]t return `true))[\\s\\S])*\\bfalse\\b)(?![\\s\\S]*(?:\\b(?:not|never)|n['\\u2018\\u2019]t)\\s+(?:return\\s+|be\\s+)?`?false\\b)(?![\\s\\S]*\\bfalse\\b`?\\s*(?:,\\s*)?or\\s+`?true\\b)(?=[\\s\\S]*(?:mime|text/html|profile\\s*=\\s*mcp-app|(?:media|page|content)[\\s-]+type|types?\\s+of\\s+page))(?=\\S+(?:\\s+\\S+){3})[\\s\\S]{3,400}$"
         ]
       },
       "explanation": "Section 5: `client_supports_apps` wants the name of the extension and the type of page in `mimeTypes`. In `two_clients.py`, a client that named the extension without the type was logged with `MCP Apps negotiated on this request: False`.",
@@ -714,7 +714,7 @@
       "answer": {
         "model": "A separate Standards Track SEP, with its own core-maintainer review.",
         "accept": [
-          "^(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|might|not sure|unsure|i think|i guess)\\b)(?![\\s\\S]*\\b(?:not|no|never|isn't|doesn't|don't)\\s+(?:\\w+\\s+){0,2}?(?:a\\s+|an\\s+|the\\s+)?(?:separate\\s+|new\\s+|its\\s+own\\s+|second\\s+)?`?standards?[\\s-]*track)(?![\\s\\S]*standards?[\\s-]*track[\\s\\S]*\\bor\\b[\\s\\S]*extensions?[\\s-]*track)(?![\\s\\S]*extensions?[\\s-]*track[\\s\\S]*\\bor\\b[\\s\\S]*standards?[\\s-]*track)[\\s\\S]{0,200}\\bstandards?[\\s-]*track\\b[\\s\\S]{0,200}$"
+          "^(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|might|not sure|unsure|i think|i guess)\\b)(?![\\s\\S]*\\b(?:not|no|never|isn['\\u2018\\u2019]t|doesn['\\u2018\\u2019]t|don['\\u2018\\u2019]t)\\s+(?:\\w+\\s+){0,2}?(?:a\\s+|an\\s+|the\\s+)?(?:separate\\s+|new\\s+|its\\s+own\\s+|second\\s+)?`?standards?[\\s-]*track)(?![\\s\\S]*standards?[\\s-]*track[\\s\\S]*\\bor\\b[\\s\\S]*extensions?[\\s-]*track)(?![\\s\\S]*extensions?[\\s-]*track[\\s\\S]*\\bor\\b[\\s\\S]*standards?[\\s-]*track)[\\s\\S]{0,200}\\bstandards?[\\s-]*track\\b[\\s\\S]{0,200}$"
         ]
       },
       "explanation": "Section 7: the way into the core is optional and separate, and it takes a Standards Track SEP. A proposal that was accepted on the Extensions Track does not make an extension part of the core.",

@@ -24,7 +24,7 @@ import pytest
 from mcp import Client
 from mcp_types import PromptReference
 
-from knowledge_base import mcp
+from knowledge_base import mcp, prompts
 from knowledge_base._version import __version__
 
 
@@ -308,6 +308,18 @@ async def test_completion_filters_by_prefix():
             argument={"name": "slug", "value": "zzz"},
         )
         assert miss.completion.values == []
+
+
+async def test_completion_sends_at_most_100_values(monkeypatch):
+    slugs = {f"Doc-{n:03}": None for n in range(120)}
+    monkeypatch.setattr(prompts.index, "documents", slugs)
+    async with Client(mcp) as c:
+        hit = await c.complete(
+            ref=PromptReference(name="explain_topic"),
+            argument={"name": "slug", "value": "doc"},
+        )
+    assert len(hit.completion.values) == 100
+    assert hit.completion.total == 120 and hit.completion.has_more is True
 
 
 # --------------------------------------------------------------------------

@@ -5,11 +5,10 @@ Post 14. Two rules make this useful rather than decorative:
 1. **The successful-write row is inserted inside the write's own
    transaction.** If the write rolls back, the row rolls back with it, so the
    log never claims something happened that did not.
-2. **Every audit write goes through the write pool.** An earlier version used
-   the read-only pool for `ensure_audit_table()` and for the failure-path
-   insert. The first meant the server could not start against a properly
-   hardened read-only role; the second meant that failures, which are the
-   entries you most want, were the ones that were never recorded.
+2. **Every audit write goes through the write pool.** With the read-only pool
+   in `ensure_audit_table()`, the server could not start against a properly
+   hardened read-only role. With it in the failure-path insert, failures, which
+   are the entries you most want, would never be recorded.
 
 The trail is exposed as a resource so a human can read it in the same
 conversation the writes happened in. It is not exposed as a tool the model can
@@ -101,8 +100,7 @@ async def ensure_audit_table() -> None:
     the user as a server that will not start and says nothing about why.
     """
     async with db.write_connection() as conn:
-        # asyncpg does not reliably run several statements in one execute(),
-        # so these go one at a time.
+        # One at a time, so that an error names the statement that caused it.
         await conn.execute(_CREATE_TABLE_SQL)
         await conn.execute(_CREATE_TIME_INDEX_SQL)
         await conn.execute(_CREATE_OPERATION_INDEX_SQL)

@@ -20,7 +20,9 @@ property of a pinned dependency rather than of this repository.
 
 from __future__ import annotations
 
-from research_browser.extract import extract
+import time
+
+from research_browser.extract import MAX_TITLE_CHARS, _tidy, extract
 
 # Exact sizes of the committed fixtures, in UTF-8 bytes.
 ARTICLE_RAW_BYTES = 76_201
@@ -166,6 +168,20 @@ def test_the_fallback_never_returns_javascript_as_prose(spa_shell_html: str) -> 
     # Nor the serialised store, which is the other large inline script.
     assert "buildId" not in result.text
     assert "__NEXT_DATA__" not in result.text
+
+
+def test_a_long_run_of_spaces_takes_no_time() -> None:
+    """The old regular expression needed many seconds for this line."""
+    started = time.perf_counter()
+
+    assert _tidy("a" + " " * 60_000 + "b  \nc") == "a" + " " * 60_000 + "b\nc"
+    assert time.perf_counter() - started < 1
+
+
+def test_a_title_has_a_limit() -> None:
+    result = extract("<p>text</p>", title="T" * 100_000)
+
+    assert result.title == "T" * MAX_TITLE_CHARS
 
 
 def test_the_fallback_runs_when_trafilatura_declines() -> None:

@@ -25,7 +25,9 @@ import pytest
 
 from research_browser.browser import PageResult, ScreenshotResult, browser
 from research_browser.cache import cache
+from research_browser.extract import Extraction, extract
 from research_browser.summarize import ExtractiveSummarizer, use_summarizer
+from research_browser.worker import ExtractionWorkers, workers
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 
@@ -143,9 +145,20 @@ def fetcher() -> FixtureFetcher:
     return browser.require()
 
 
+async def extract_here(html: str, *, url: str, title: str) -> Extraction:
+    return extract(html, url=url, title=title)
+
+
+async def no_start() -> None:
+    pass
+
+
 @pytest.fixture(autouse=True)
-def isolated_server() -> None:
+def isolated_server(monkeypatch: pytest.MonkeyPatch) -> None:
     """Give every test a clean cache, a fixture browser, and no provider.
+
+    Extraction runs in the test's own process, because each test would otherwise
+    wait for a worker to start. `real_workers` brings the workers back.
 
     The summarizer is pinned to the extractive one on purpose. Without this, a
     developer who happens to have ANTHROPIC_API_KEY exported would run a
@@ -155,6 +168,15 @@ def isolated_server() -> None:
     use_summarizer(ExtractiveSummarizer())
     cache.clear()
     cache.reset_stats()
+    monkeypatch.setattr(workers, "run", extract_here)
+    monkeypatch.setattr(workers, "start", no_start)
+
+
+@pytest.fixture
+def real_workers(monkeypatch: pytest.MonkeyPatch) -> ExtractionWorkers:
+    """The server's own workers, in processes of their own."""
+    monkeypatch.undo()
+    return workers
 
 
 @pytest.fixture

@@ -220,6 +220,7 @@ class _Page:
     def __init__(self, url: str, status: int, reason: str) -> None:
         self.url = url
         self.closed = False
+        self.context = self
         self._response = SimpleNamespace(
             status=status,
             status_text=reason,
@@ -228,7 +229,8 @@ class _Page:
         )
 
     def on(self, event: str, remember) -> None:
-        remember(self._response)
+        if event == "response":
+            remember(self._response)
 
     async def close(self) -> None:
         self.closed = True
@@ -252,7 +254,7 @@ async def test_an_address_that_was_not_opened_is_no_page(url, status, reason, er
         return page
 
     fetcher = PlaywrightFetcher()
-    fetcher._browser = SimpleNamespace(new_page=new_page)
+    fetcher._browser = SimpleNamespace(new_page=new_page, is_connected=lambda: True)
     with pytest.raises(error) if error else nullcontext():
         async with fetcher._page() as (_page, last):
             assert last["status"] == status

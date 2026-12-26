@@ -1,13 +1,13 @@
 # What The Hell is MCP?
 
-A free, beginner-first series of 24 posts on the **Model Context Protocol (MCP)**, the open standard that lets AI applications talk to tools and data, taught from zero against protocol revision **2026-07-28** and nothing else. It starts with the $N \times M$ integration argument, reads the wire format and both transports field by field before any SDK call, and then builds a server, a client, and a permission-gated host in Python. Six posts build four real projects: a PostgreSQL analyst, a Kubernetes first responder, a research browser, and a knowledge base served to six hosts. Four more cover security, authorization, deployment, and publishing. A reader who finishes it can design, build, test, secure, deploy, and publish an MCP server that real hosts connect to, write a client and a host from a blank file, and read the specification itself without a guide.
+A free, beginner-first series of 24 posts on the **Model Context Protocol (MCP)**, the open standard that lets AI applications talk to tools and data, taught from zero against protocol revision **2026-07-28** and nothing else. It starts with the $N \times M$ integration argument, reads the wire format and both transports field by field before any SDK call, and then builds a server, a client, and a permission-gated host in Python. Seven posts build four real projects: a PostgreSQL analyst, a Kubernetes first responder, a research browser, and a knowledge base served to six hosts. Four more cover security, authorisation, deployment, and publishing. A reader who finishes it can design, build, test, secure, deploy, and publish an MCP server that real hosts connect to, write a client and a host from a blank file, and read the specification itself without a guide.
 
 Every code sample is Python. The protocol itself is language-neutral, and the wire formats shown here are exactly what a TypeScript, Go, or Rust server would send; only the SDK calls would differ.
 
 ## What a reader builds
 
 - A system-information server, grown across Part II from one tool to tools with structured output, resources, a prompt, completions, an elicitation-gated tool, and long-running work.
-- A client that connects over stdio, Streamable HTTP, or in memory through one code path, and a host that merges many servers into one catalog behind a permission gate.
+- A client that connects over stdio, Streamable HTTP, or in memory through one code path, and a host that merges many servers into one catalogue behind a permission gate.
 - An in-memory test suite for each of them, with a real client on the other end and no subprocess, socket, or host.
 - Four projects: a read-only PostgreSQL analyst that then gains audited, human-approved writes; a Kubernetes first responder that diagnoses and then remediates with approval and blast-radius limits; a research browser that measures what it discards and calls a model of its own; and one knowledge-base server configured for six hosts and a plain Python client.
 - The production layer: an OAuth 2.1 resource server, a container behind a round-robin load balancer with tracing, and a `server.json` ready for the registry.
@@ -54,7 +54,7 @@ After this part a reader has built three projects whose refusals, approvals, and
 
 ### Part V - Production
 
-After this part a reader can name every attack class by where it crosses the trust boundary, validate a token for an audience that is the server itself, containerize a server behind a round-robin load balancer, and publish it to the registry.
+After this part a reader can name every attack class by where it crosses the trust boundary, validate a token for an audience that is the server itself, containerise a server behind a round-robin load balancer, and publish it to the registry.
 
 19. [19 - Security: the attacks the protocol does not stop](mcp-019)
 20. [20 - Authorization: OAuth 2.1 for MCP servers](mcp-020)
@@ -80,9 +80,9 @@ A reader about to ship a server to other people reads [Post 19](mcp-019) first. 
 
 The series assumes comfort reading Python (functions, classes, `async` and `await`) and a willingness to run commands in a terminal. It assumes no protocol, networking, OAuth, or AI-engineering background: JSON-RPC 2.0, OAuth 2.1, and the transport layer are each built up from scratch where they are needed, and every acronym is expanded on first use in every post. It depends on no other series. The tools are Python 3.12 or newer, [uv](https://docs.astral.sh/uv/), and a terminal; the projects of Part IV also talk to PostgreSQL, a local Kubernetes cluster, and a headless browser in their "Running it" sections, but their test suites need none of them.
 
-## How a post is organized
+## How a post is organised
 
-Each post opens with a short summary, the prerequisites, and what the reader will be able to do afterwards, then works through numbered sections from the question to the code, and closes with what can go wrong, the common pitfalls, further reading, and what to read next. The order inside a post is always picture, then intuition, then wire format, then code: the JSON that crosses the wire is shown before the SDK call that produces it, so a reader can debug with `curl` and a text editor rather than trusting a library. Every post has hand-made figures that read correctly in light and dark mode, in a colorblind-safe palette shared across the series: client side blue, server side terracotta, and a request always flowing from blue to terracotta. The series website shows each post's questions, with hints and worked explanations, beside the post.
+Each post opens with a short summary and a scene from everyday life, then works through numbered sections from the question to the code. A one-minute version, the prerequisites, and what the reader will be able to do afterwards stand at the top. Problems and tips stand at the step where they matter, and questions along the way let the reader predict a result or find a mistake. Each post closes with a case to decide, a recap of the common pitfalls, further reading, and what to read next. The order inside a post is always picture, then intuition, then wire format, then code: the JSON that crosses the wire is shown before the SDK call that produces it, so a reader can debug with `curl` and a text editor rather than trusting a library. Every post has hand-made figures that read correctly in light and dark mode, in a colour-blind-safe palette shared across the series: client side blue, server side terracotta, and a request always flowing from blue to terracotta. The series website shows each post's questions, with hints and worked explanations, beside the post.
 
 ## The protocol revision and the SDK
 
@@ -94,7 +94,7 @@ Each post opens with a short summary, the prerequisites, and what the reader wil
 ## What is measured
 
 - Every transcript in a post was produced against `mcp==2.3.0`, and every claim about the protocol cites the specification page that supports it.
-- Every project ships a test suite that runs in memory, with no subprocess, socket, database, cluster, or browser: the first server passes 22 tests, the client and host 68, the database analyst 89 (with 12 more that run only against a live PostgreSQL), the DevOps responder 78, the research browser 75 (with one more that needs the optional model-provider extra), the authorization server 22, the knowledge base 51, and the Apps server 11.
+- Every project ships a test suite that runs in memory, with no outside network, database, cluster, or browser: the first server passes 29 tests, the client and host 180, the database analyst 216 (with 13 more that run only against a live PostgreSQL), the DevOps responder 132, the research browser 208 (with one more that needs the optional model-provider extra), the authorisation server 27, the knowledge base 67, and the Apps server 13.
 - Where a post quotes a number, it names the script or the test suite that produces it. Wall-clock durations vary by machine and are given as examples, not as results.
 
 ## The code
@@ -108,7 +108,7 @@ There is no library to install. Every script a post names opens in that post's c
 | Database analyst | Project 1 | [13](mcp-013), [14](mcp-014) |
 | DevOps responder | Project 2 | [15](mcp-015), [16](mcp-016) |
 | Research browser | Project 3 | [17](mcp-017), [18](mcp-018) |
-| Authorization | the OAuth 2.1 resource server and a toy authorization server | [20](mcp-020) |
+| Authorisation | the OAuth 2.1 resource server and a toy authorisation server | [20](mcp-020) |
 | Deployment | container configuration for the first server, with no second copy of it | [21](mcp-021) |
 | Knowledge base | Project 4, one server for every host | [23](mcp-023) |
 | Apps | a tool that returns an MCP Apps interface | [24](mcp-024) |
@@ -117,4 +117,4 @@ Everything runs on a laptop. A stdio server writes nothing to standard output ex
 
 ## The poster
 
-[The poster](poster/one-page-of-mcp.svg) puts the whole protocol on one canvas, in eight panels: the three roles, the three primitives and who triggers each, the shape of a self-describing request, every method including what this revision removed, the MRTR loop, the split between protocol errors and tool execution errors, the two transports, and a security checklist.
+[The poster](poster/one-page-of-mcp.svg) puts the whole protocol on one canvas, in eight panels: the three roles, the three primitives and who triggers each, the shape of a self-describing request, the methods, including what this revision removed, the MRTR loop, the split between protocol errors and tool execution errors, the two transports, and a security checklist.

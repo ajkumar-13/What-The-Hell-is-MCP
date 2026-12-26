@@ -345,9 +345,9 @@ Up to step 12 nothing is public, so a failure costs nothing. Step 13 cannot be t
 
 > **Watch out.** The example workflow in the registry's own [guide](https://modelcontextprotocol.io/registry/github-actions) has no `validate` step. A bad field then shows up when the package is already public and its entry is not. Put the check before the upload.
 
-### One release, four version numbers
+### One release, five version numbers
 
-The tag, `pyproject.toml`, and two fields of `server.json` each carry a version, and they have to agree. Suppose that you push the tag `v0.2.1`, and `pyproject.toml` still says 0.2.0. `uv build` never looks at the tag. Step 6 compares the two:
+The tag, `pyproject.toml`, `app.py`, and two fields of `server.json` each carry a version, and they have to agree. Suppose that you push the tag `v0.2.1`, and `pyproject.toml` still says 0.2.0. `uv build` never looks at the tag. Step 6 compares the two:
 
 ```text
 refs/tags/v0.2.1 against pyproject.toml 0.2.0: test fails, the job stops here
@@ -363,7 +363,7 @@ top level only: version 0.2.1, packages[0].version 0.2.0, package uv build makes
     the two fields agree: False; the entry names the package that is built: True
 ```
 
-Neither is right. The first entry names a package that was never built, and the second announces 0.2.1 and installs 0.2.0. So change `pyproject.toml`, commit, and only then set the tag.
+Neither is right. The first entry names a package that was never built, and the second announces 0.2.1 and installs 0.2.0. So change `pyproject.toml` and the version in `app.py` (Section 9), renew `uv.lock`, commit, and only then set the tag.
 
 <details>
 <summary>Show steps 6 and 7 of the workflow</summary>
@@ -554,13 +554,13 @@ Revision 2026-07-28 rebuilt how clients and servers talk. `server.json` and `man
 There is one bridge. The schema calls the entry's `version` the "Equivalent of Implementation.version in MCP specification", which is what a running server says about itself in `serverInfo`. [`stamp_version.py`](codebox) asks ours:
 
 ```text
-serverInfo: name='system-info' version=''
+serverInfo: name='system-info' version='0.2.0'
 server.json: name='io.github.ajkumar-13/system-info' version='0.2.0'
 ```
 
-The names differ on purpose. The versions should not, and nothing compares them. The Python software development kit (SDK) reports an empty one unless you pass it to `MCPServer`, and [`app.py`](codebox) does not.
+The names differ on purpose. The versions should not, and the registry does not compare them. The Python software development kit (SDK) reports an empty one unless you pass it to `MCPServer`. [`app.py`](codebox) does, and one of the project's tests compares it with `pyproject.toml`.
 
-> **Tip.** For a server that you publish, pass `version` to `MCPServer`. Then a stranger who reports a bug can say which release was running.
+> **Tip.** Pass `version` in any server that you publish. Then a stranger who reports a bug can say which release was running.
 
 ## 10. Make it run: the three scripts
 
@@ -653,7 +653,7 @@ A last look at the traps, each of which you have now met:
 1. Taking a listing for a review, or a hidden entry for a recall.
 2. Trusting a passed schema check to mean that the registry will agree.
 3. Uploading the package first and remembering the marker afterwards.
-4. Moving one version number and forgetting the other three.
+4. Moving one version number and forgetting the others.
 5. Guarding the repository that publishes and forgetting its neighbours.
 6. Hashing the bundle before it is signed.
 

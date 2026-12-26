@@ -20,13 +20,20 @@ When both come back empty the method is reported as `empty` rather than dressed
 up as a successful extraction. A JavaScript shell fetched without a browser is
 not that case: the fallback keeps its title, so read the word count beside the
 method.
+
+The server runs this file as a script in processes of its own: see `serve` below
+and `worker.py`. So it imports nothing from the package.
 """
 
 from __future__ import annotations
 
+import faulthandler
+import json
 import logging
 import re
-from dataclasses import dataclass
+import signal
+import sys
+from dataclasses import asdict, dataclass
 
 import trafilatura
 from bs4 import BeautifulSoup
@@ -61,7 +68,13 @@ _DROP_ELEMENTS = (
 )
 
 _BLANK_RUN = re.compile(r"\n{3,}")
-_TRAILING_SPACE = re.compile(r"[ \t]+$", re.MULTILINE)
+
+# A page's title is text from a stranger too, and it goes into every result.
+MAX_TITLE_CHARS = 300
+
+# A worker process that is still busy with one page after this time ends itself.
+# The server ends it much earlier, if the server is still there.
+MAX_SECONDS = 60
 
 
 @dataclass
@@ -85,7 +98,9 @@ class Extraction:
 
 def _tidy(text: str) -> str:
     """Collapse the whitespace an HTML-to-text pass leaves behind."""
-    text = _TRAILING_SPACE.sub("", text)
+    # A regular expression for the spaces at the end of a line looks harmless. But
+    # on a long run of spaces inside a line, its time grows with the square.
+    text = "\n".join(line.rstrip(" \t") for line in text.split("\n"))
     text = _BLANK_RUN.sub("\n\n", text)
     return text.strip()
 
@@ -153,18 +168,9 @@ def extract(html: str, *, url: str = "", title: str = "") -> Extraction:
     clean_bytes = len(text.encode("utf-8"))
     reduction = 0.0 if raw_bytes == 0 else (1 - clean_bytes / raw_bytes) * 100
 
-    log.info(
-        "extracted %s: %d -> %d bytes (%.1f percent smaller, method=%s)",
-        url or "<no url>",
-        raw_bytes,
-        clean_bytes,
-        reduction,
-        method,
-    )
-
     return Extraction(
         url=url,
-        title=title,
+        title=title[:MAX_TITLE_CHARS],
         text=text,
         method=method,
         raw_bytes=raw_bytes,
@@ -172,3 +178,18 @@ def extract(html: str, *, url: str = "", title: str = "") -> Extraction:
         reduction_percent=round(reduction, 1),
         word_count=len(text.split()),
     )
+
+
+def serve(max_seconds: float = MAX_SECONDS) -> None:
+    """The worker process: a page on each line that comes in, an extraction back."""
+    # Ctrl-C in a terminal reaches this process too. The server will end it.
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    for line in sys.stdin.buffer:
+        faulthandler.dump_traceback_later(max_seconds, exit=True)
+        extraction = extract(**json.loads(line))
+        faulthandler.cancel_dump_traceback_later()
+        print(json.dumps(asdict(extraction)), flush=True)
+
+
+if __name__ == "__main__":
+    serve()

@@ -1,8 +1,8 @@
-# Series manifest, family standard 2.2.0 (STANDARD.md Section 5).
+# Series manifest, family standard 2.4.0 (STANDARD.md Section 5).
 # parts[].posts is the whole locked curriculum in reading order, drafted or not; a post without a
 # directory has an entry under planned. Ids are allocated from next_post_ordinal and never reused.
 # 24 locked posts in 6 parts; generated from plan.md Section 5 by tools/plan_to_manifest.py.
-standard: "2.2.0"
+standard: "2.4.0"
 key: mcp
 code: mcp
 title: What The Hell is MCP?

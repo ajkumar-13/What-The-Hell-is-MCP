@@ -57,10 +57,10 @@ def pure_catalogs() -> None:
     both = {"docs": [tool("search")], "files": [tool("search")]}
     print(f"dot:        {sorted(ToolCatalog.build(both).names())}")
     print(f"underscore: {sorted(ToolCatalog.build(both, separator='_').names())}")
+    print(f"with third: {ToolCatalog.build({**both, 'third': [tool('files.search')]}).names()}")
     for servers in (
         {"bad": [tool("group/search")]},
         {"my docs": [tool("search")], "files": [tool("search")]},
-        {**both, "third": [tool("files.search")]},
     ):
         try:
             ToolCatalog.build(servers)

@@ -646,7 +646,7 @@ And if the key expires after the first of two pages?
 }
 ```
 
-The label at the top is made from the sources: one name if they agree, and `mixed` if they do not. An earlier version put the requested name there, whatever had run. That was the first edition's mistake again, one level higher. Each source also has its own `summarizer`, `fell_back` and `note`.
+The label at the top is made from the sources: one name if they agree, and `mixed` if they do not. Each source also has its own `summarizer`, `fell_back` and `note`.
 
 > **Find the mistake.** A report about a tender says `"pages_failed": 0`, `"pages_fell_back": 0` and `"completed: attempted every source"`. One source has `"word_count": 11240` and `"truncated": true`. A colleague says: "The model has read all the pages, and no claim names a deadline. So there is no deadline." What have they overlooked?
 
@@ -667,7 +667,7 @@ The label at the top is made from the sources: one name if they agree, and `mixe
 
 ## 10. Make it run: the project and the scripts behind this post
 
-The project is the one of [post 17](mcp-017), in the [code panel](codebox). Its 179 tests need no network, no key, and no browser: 178 pass, and one is skipped, because it needs the provider's package. That package is an extra, so nobody gets it by accident:
+The project is the one of [post 17](mcp-017), in the [code panel](codebox). Its 209 tests need no network, no key, and no browser: 208 pass, and one is skipped, because it needs the provider's package. That package is an extra, so nobody gets it by accident:
 
 ```toml
 provider = [

@@ -8,8 +8,8 @@ an allowed statement, compare what went in with what would run: the validator wr
 statement again from the parsed tree.
 
 The second part shows what sqlglot 30.13.0 returns for four statements that it cannot
-model. Look at `function_names()` for the first one. The statement would call pg_sleep,
-which is on the blocklist, and the list of functions found is empty.
+model. Look at the names that the blocklist sees in the first one. The statement would
+call pg_sleep, and that name is not among them, because it is inside a string.
 
 The last statement calls a function that somebody might define tomorrow. No list can
 know its name, so the validator lets it through.
@@ -109,8 +109,16 @@ def main() -> None:
 
     print("\n== section 6: what runs is regenerated from the tree ==")
     verdict("SELECT   1 /* ; DROP TABLE users */ LIMIT 1  ")
-    # A quoted name keeps its case in PostgreSQL. sqlglot 30.13.0 changes it.
-    verdict('SELECT "MyFunc"(1) LIMIT 1')
+    # sqlglot 30.13.0 writes some statements back wrongly. The validator turns most of this
+    # off, parses its own text again, and refuses what is still different.
+    for sql in ("SELECT INTERVAL '1'' , refresh_totals() --' LIMIT 1",
+                "SELECT data -> key FROM events LIMIT 1"):
+        written = sqlglot.parse_one(sql, dialect="postgres").sql(dialect="postgres")
+        verdict(sql)
+        print(f"     sqlglot alone would write: {written}")
+    # PostgreSQL has no type `string`, but a database may define one. sqlglot reads it as
+    # TEXT both times, so the second parse finds nothing.
+    verdict("SELECT full_name::string FROM users LIMIT 1")
 
     print("\n== section 7: syntax sqlglot cannot model ==")
     collect = Collect()
@@ -128,7 +136,7 @@ def main() -> None:
             print(f"    sqlglot logged    : {message}")
         print(f"    type(tree)        = {type(tree).__name__}")
         print(f"    walk types        = {walk_types(tree)}")
-        print(f"    function_names()  = {sorted(security.function_names(tree))}")
+        print(f"    names to check    = {sorted(security.names_outside_strings(tree))}")
         # Both checks would raise an error if they found something. They find nothing.
         security.check_dangerous_functions(tree)
         security.reject_nested_mutations(tree)

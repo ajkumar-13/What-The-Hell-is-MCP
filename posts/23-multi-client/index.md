@@ -143,7 +143,7 @@ The specification describes the messages between client and server. It does not 
 | **Gemini CLI** | `.gemini/settings.json` | `~/.gemini/settings.json` | `mcpServers` |
 | **Zed** | `.zed/settings.json` exists, but not documented for servers | macOS and Linux `~/.config/zed/settings.json`; Windows `%APPDATA%\Zed\settings.json` | `context_servers` |
 
-`~` is your home directory, `%USERPROFILE%` on Windows. In Claude Desktop, **Settings > Developer > Edit Config** opens the file, and creates it if there is none. The older format of VS Code belongs to a part of the program that is to be removed in February 2027. Grok Build also has a terminal interface with a file of its own, `~/.grok/config.toml`, and that one reads `.cursor/mcp.json` too. Its page writes variables as `${NAME}`. In this post, Grok Build means the Agents Window.
+`~` is your home directory, `%USERPROFILE%` on Windows. In Claude Desktop, go by **Settings > Developer > Edit Config**, which leads to the file and creates it if there is none: newer versions for Windows [keep their data](https://claude.com/docs/cowork/changelog) below `%LOCALAPPDATA%\Claude-Data`. The older format of VS Code belongs to a part of the program that is to be removed in February 2027. Grok Build also has a terminal interface with a file of its own, `~/.grok/config.toml`, and that one reads `.cursor/mcp.json` too. Its page writes variables as `${NAME}`. In this post, Grok Build means the Agents Window.
 
 The files for one project are the useful ones for a team: commit the file, and everybody who clones the repository has the entry. But a local entry is a command that runs on your colleague's computer. So Claude Code asks for approval before it uses a server from `.mcp.json`, and Gemini CLI shows a local server as disconnected until you trust the folder. Read the command before you say yes.
 
@@ -446,7 +446,7 @@ every resource against the tool that covers it:
 
 "It will not connect." Five steps lead from this sentence to a cause. Each one rules something out before the next begins.
 
-1. **Run the tests.** `uv run --extra dev pytest` in the project. If all 62 pass, the server does what the tests ask of it.
+1. **Run the tests.** `uv run --extra dev pytest` in the project. If all 67 pass, the server does what the tests ask of it.
 2. **Run our client over stdio.** `uv run python clients/programmatic_client.py`. If it prints its transcript, the server starts and talks.
 3. **Run it over HTTP.** Start the server with `--http`, and in a second terminal run the client with `--http`. The transcript should be the same. If only this step fails, look at the transport: address, port, `Host`.
 4. **Only now, edit one host's file.** Then quit the host completely and start it again.
@@ -493,7 +493,7 @@ Then read what the host wrote down.
 
 ## 9. Make it run: the project, the clients, and the scripts behind this post
 
-The project is in the [code panel](codebox). It needs only `mcp[cli]==2.3.0`, and `pytest` for its 62 tests, 33 in [`test_index.py`](codebox) and 29 in [`test_server.py`](codebox). The five scripts behind the printed results are linked where the post uses them. Press Run on any of them: each takes a few seconds, needs no host and no internet, and stops what it started.
+The project is in the [code panel](codebox). It needs only `mcp[cli]==2.3.0`, and `pytest` for its 67 tests, 37 in [`test_index.py`](codebox) and 30 in [`test_server.py`](codebox). The five scripts behind the printed results are linked where the post uses them. Press Run on any of them: each takes a few seconds, needs no host and no internet, and stops what it started.
 
 We ran no host for this post. What it says about hosts comes from their documentation, and for Gemini CLI also from its source. The last step is therefore yours: connect the server to two of the six, ask both the question about the reconciler, and compare.
 

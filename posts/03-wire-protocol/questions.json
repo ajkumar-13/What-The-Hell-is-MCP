@@ -223,43 +223,43 @@
       "section": "7",
       "est_minutes": 4,
       "tags": [
-        "handles",
-        "list-variation"
+        "list-variation",
+        "authorisation"
       ],
       "status": "reviewed",
       "updated": "2026-12-23",
-      "prompt": "A database server has a `connect` tool. After a client has called it, later `tools/list` requests from that client also show a `query` tool. The server runs as three replicas behind a round-robin load balancer. Which statement is correct?",
+      "prompt": "The server of a town library shows `find_book` to everybody. It shows `renew_loan` only when the token on the `tools/list` request belongs to a member of staff. Three replicas stand behind a round-robin load balancer, and each of them reads the token on every request. A colleague objects: \"The specification says that the list must not vary.\" What is right?",
       "select": "single",
       "options": [
         {
           "key": "a",
-          "text": "It conforms, provided that `tools/list` answers with a `ttlMs` of `0`.",
+          "text": "The colleague is right. Every caller has to see the same list, and `renew_loan` may only refuse when it is called.",
           "correct": false,
-          "feedback": "A caching hint does not permit the variation. The rule forbids lists that vary per connection or as a side effect of other requests, whatever `ttlMs` says."
+          "feedback": "The rule is narrower than that. The list must not vary per connection or as a side effect of other requests. It may vary by the authorisation on the request."
         },
         {
           "key": "b",
-          "text": "It conforms, because each caller is free to see a different tool list.",
-          "correct": false,
-          "feedback": "A list may differ by the authorisation on the request, and not by what the caller did earlier. Here the difference comes from history."
+          "text": "It is allowed, because the difference comes from what the request itself carries, so every replica gives the same caller the same list.",
+          "correct": true,
+          "feedback": "Right. The list depends on the credentials on the request, and not on anything that happened before. No replica has to remember a caller."
         },
         {
           "key": "c",
-          "text": "It does not conform; `connect` should return a handle that `query` takes as an argument.",
-          "correct": true,
-          "feedback": "A list must not vary as a side effect of other requests. With a handle, the open connection has a name that travels as an ordinary argument, and `query` can always be in the list."
+          "text": "It is allowed only if the balancer sends each caller to the same replica every time.",
+          "correct": false,
+          "feedback": "Nothing here is remembered between requests. Each replica reads the token that arrives, so it does not matter which one answers."
         },
         {
           "key": "d",
-          "text": "It does not conform, but only because the balancer should pin each client to one replica.",
+          "text": "It is allowed only after a call to a `log_in` tool, which adds `renew_loan` to the list of that connection.",
           "correct": false,
-          "feedback": "Pinning would bring back the sticky routing that the removal of sessions was meant to end, and the list would still vary by history."
+          "feedback": "That is the forbidden case. The list would then change as a side effect of another request, and a replica that missed the call would show a different one."
         }
       ],
-      "explanation": "A list must not vary per connection, or as a side effect of other requests on that connection. It may vary by the authorisation on the request (Section 7). State that spans two calls goes into a handle, which the server makes up, returns in a result, and accepts back as an argument.",
+      "explanation": "A list must not vary per connection, or as a side effect of other requests on that connection. It may vary by the authorisation on the request (Section 7). The token travels with every request, so three replicas come to the same answer without sharing anything. Showing fewer tools does not protect them, though: `renew_loan` still has to check the token when it is called.",
       "hints": [
-        "Compare two filters: one by the caller's credentials, and one by what the caller did before.",
-        "Ask where the fact that a connection is open should live, so that another replica can find it."
+        "Where does the fact that decides about the list come from: from this request, or from an earlier one?",
+        "Ask what a replica would have to remember in order to give the right list."
       ]
     },
     {
@@ -282,7 +282,7 @@
       "answer": {
         "model": "`io.modelcontextprotocol/serverInfo`, an `Implementation` object with at least a name and a version.",
         "accept": [
-          "^(?![\\s\\S]*\\bserver[\\s_-]?info\\b[^.;\\n]*\\b(?:set|sent|written|added|put|carried)\\s+by\\s+(?:the\\s+|a\\s+)?client\\b)(?![\\s\\S]*\\b(?:the\\s+|a\\s+)?client\\s+(?:sets|sends|puts|adds|writes|includes)\\b[^.;\\n]*\\bserver[\\s_-]?info\\b)(?![\\s\\S]*\\bserver[\\s_-]?info\\b[^.;\\n]*\\bon\\s+(?:its\\s+|every\\s+|each\\s+|the\\s+|a\\s+)?(?:client\\s+)?requests?\\b)(?![\\s\\S]*\\b(?:maybe|perhaps|possibly|probably|unsure|not\\s+sure|i\\s+think|guess|might\\s+be|could\\s+be)\\b)(?![\\s\\S]*\\b(?:not|never|isn't|is\\s+not|rather\\s+than|instead\\s+of)\\s+(?:the\\s+)?`?(?:io\\.modelcontextprotocol/)?serverinfo\\b)(?![\\s\\S]*\\bclient[\\s_-]?info\\b[\\s`'\\\"]*(?:,|/|\\bor\\b|\\band\\b|&|\\+)[\\s`'\\\"]*(?!not\\b|never\\b)(?:the\\s+|also\\s+)?[\\s`'\\\"]*(?:io\\.modelcontextprotocol/)?server[\\s_-]?info\\b)(?![\\s\\S]*\\bserver[\\s_-]?info\\b[\\s`'\\\"]*(?:,|/|\\bor\\b|\\band\\b|&|\\+)[\\s`'\\\"]*(?!not\\b|never\\b)(?:the\\s+|also\\s+)?[\\s`'\\\"]*(?:io\\.modelcontextprotocol/)?client[\\s_-]?info\\b)[\\s\\S]*\\bserver[\\s_-]?info\\b"
+          "^(?![\\s\\S]*\\bserver[\\s_-]?info\\b[^.;\\n]*\\b(?:set|sent|written|added|put|carried)\\s+by\\s+(?:the\\s+|a\\s+)?client\\b)(?![\\s\\S]*\\b(?:the\\s+|a\\s+)?client\\s+(?:sets|sends|puts|adds|writes|includes)\\b[^.;\\n]*\\bserver[\\s_-]?info\\b)(?![\\s\\S]*\\bserver[\\s_-]?info\\b[^.;\\n]*\\bon\\s+(?:its\\s+|every\\s+|each\\s+|the\\s+|a\\s+)?(?:client\\s+)?requests?\\b)(?![\\s\\S]*\\b(?:maybe|perhaps|possibly|probably|unsure|not\\s+sure|i\\s+think|guess|might\\s+be|could\\s+be)\\b)(?![\\s\\S]*\\b(?:not|never|isn['\\u2018\\u2019]t|is\\s+not|rather\\s+than|instead\\s+of)\\s+(?:the\\s+)?`?(?:io\\.modelcontextprotocol/)?serverinfo\\b)(?![\\s\\S]*\\bclient[\\s_-]?info\\b[\\s`'\\u2018\\u2019\"\\u201c\\u201d]*(?:,|/|\\bor\\b|\\band\\b|&|\\+)[\\s`'\\u2018\\u2019\"\\u201c\\u201d]*(?!not\\b|never\\b)(?:the\\s+|also\\s+)?[\\s`'\\u2018\\u2019\"\\u201c\\u201d]*(?:io\\.modelcontextprotocol/)?server[\\s_-]?info\\b)(?![\\s\\S]*\\bserver[\\s_-]?info\\b[\\s`'\\u2018\\u2019\"\\u201c\\u201d]*(?:,|/|\\bor\\b|\\band\\b|&|\\+)[\\s`'\\u2018\\u2019\"\\u201c\\u201d]*(?!not\\b|never\\b)(?:the\\s+|also\\s+)?[\\s`'\\u2018\\u2019\"\\u201c\\u201d]*(?:io\\.modelcontextprotocol/)?client[\\s_-]?info\\b)[\\s\\S]*\\bserver[\\s_-]?info\\b"
         ]
       },
       "explanation": "The key is `io.modelcontextprotocol/serverInfo`. It is recommended and not required, and its twin on requests is `io.modelcontextprotocol/clientInfo` (Section 4). Both are self-reported and meant for logs, and not for security decisions. In Section 9 the server of post 05 puts it into the `_meta` of both results that the script reads.",
@@ -310,7 +310,7 @@
       "answer": {
         "model": "`server/discover`, which every server must implement and no client is required to call.",
         "accept": [
-          "^(?![\\s\\S]*(?<!no longer )(?<!not )(?<!never )(?<!n't )\\b(?:sends?|sending|calls?|calling|first)\\s+(?:an?\\s+|the\\s+)?`?initialize\\b)(?![\\s\\S]*\\binitialize\\b[\\s`'\\\"]*,?\\s*(?:and\\s+)?then\\b)(?![\\s\\S]*server\\s*/?\\s*discover\\b[^.\\n]*\\b(?:sent|initiated|called)\\s+by\\s+the\\s+server\\b)(?![\\s\\S]*\\bthe\\s+server\\s+(?:sends|calls|initiates|answers\\s+with|replies\\s+with|responds\\s+with)\\s+(?:a\\s+|an\\s+)?`?server\\s*/?\\s*discover)(?![\\s\\S]*\\b(?:maybe|perhaps|possibly|probably|unsure|not\\s+sure|i\\s+think|guess|might\\s+be|could\\s+be)\\b)(?![\\s\\S]*\\b(?:not|never|isn't|is\\s+not|rather\\s+than|instead\\s+of)\\s+(?:the\\s+)?`?server\\s*/?\\s*discover\\b)(?![\\s\\S]*(?<!instead of )(?<!rather than )(?<!no longer )\\b(?:initialize|tools/list|ping)\\b[\\s`'\\\"]*(?:,|\\bor\\b|\\band\\b|&|\\+)[\\s`'\\\"]*(?!not\\b|never\\b)(?:the\\s+|also\\s+)?[\\s`'\\\"]*server\\s*/?\\s*discover)(?![\\s\\S]*server\\s*/?\\s*discover[\\s`'\\\"]*(?:,|\\bor\\b|\\band\\b|&|\\+)[\\s`'\\\"]*(?!not\\b|never\\b)(?:the\\s+|also\\s+)?[\\s`'\\\"]*\\b(?:initialize|tools/list|ping)\\b)[\\s\\S]*\\bserver\\s*/?\\s*discover\\b"
+          "^(?![\\s\\S]*(?<!no longer )(?<!not )(?<!never )(?<!n['\\u2018\\u2019]t )\\b(?:sends?|sending|calls?|calling|first)\\s+(?:an?\\s+|the\\s+)?`?initialize\\b)(?![\\s\\S]*\\binitialize\\b[\\s`'\\u2018\\u2019\"\\u201c\\u201d]*,?\\s*(?:and\\s+)?then\\b)(?![\\s\\S]*server\\s*/?\\s*discover\\b[^.\\n]*\\b(?:sent|initiated|called)\\s+by\\s+the\\s+server\\b)(?![\\s\\S]*\\bthe\\s+server\\s+(?:sends|calls|initiates|answers\\s+with|replies\\s+with|responds\\s+with)\\s+(?:a\\s+|an\\s+)?`?server\\s*/?\\s*discover)(?![\\s\\S]*\\b(?:maybe|perhaps|possibly|probably|unsure|not\\s+sure|i\\s+think|guess|might\\s+be|could\\s+be)\\b)(?![\\s\\S]*\\b(?:not|never|isn['\\u2018\\u2019]t|is\\s+not|rather\\s+than|instead\\s+of)\\s+(?:the\\s+)?`?server\\s*/?\\s*discover\\b)(?![\\s\\S]*(?<!instead of )(?<!rather than )(?<!no longer )\\b(?:initialize|tools/list|ping)\\b[\\s`'\\u2018\\u2019\"\\u201c\\u201d]*(?:,|\\bor\\b|\\band\\b|&|\\+)[\\s`'\\u2018\\u2019\"\\u201c\\u201d]*(?!not\\b|never\\b)(?:the\\s+|also\\s+)?[\\s`'\\u2018\\u2019\"\\u201c\\u201d]*server\\s*/?\\s*discover)(?![\\s\\S]*server\\s*/?\\s*discover[\\s`'\\u2018\\u2019\"\\u201c\\u201d]*(?:,|\\bor\\b|\\band\\b|&|\\+)[\\s`'\\u2018\\u2019\"\\u201c\\u201d]*(?!not\\b|never\\b)(?:the\\s+|also\\s+)?[\\s`'\\u2018\\u2019\"\\u201c\\u201d]*\\b(?:initialize|tools/list|ping)\\b)[\\s\\S]*\\bserver\\s*/?\\s*discover\\b"
         ]
       },
       "explanation": "The method is `server/discover` (Section 3). Its `params` hold only `_meta`, and its result carries `supportedVersions`, `capabilities`, `ttlMs`, and `cacheScope`. It took the place of the `initialize` handshake, which this revision removed.",

@@ -15,13 +15,14 @@ blocks you want and the structured metadata is still published and validated.
 
 from __future__ import annotations
 
-import asyncio
 import base64
 import json
-from collections.abc import Awaitable
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass
-from typing import Annotated, TypeVar
+from typing import Annotated
 
+import anyio
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.mcpserver.prompts.base import Message, UserMessage
 from mcp_types import CallToolResult, ImageContent, TextContent, ToolAnnotations
@@ -29,8 +30,9 @@ from mcp_types import CallToolResult, ImageContent, TextContent, ToolAnnotations
 from .app import mcp
 from .browser import browser
 from .cache import CacheStats, cache
-from .extract import Extraction, extract
+from .extract import Extraction
 from .guard import require_web_address
+from .worker import workers
 
 # The default ceiling on how much text one `browse_url` call may return. Post 17
 # spends its whole length on why the page had to shrink; handing back a 15,000
@@ -38,16 +40,28 @@ from .guard import require_web_address
 DEFAULT_MAX_WORDS = 4_000
 MAX_MAX_WORDS = 20_000
 
+# Words alone are no limit: a text may have no spaces. An English word has about
+# six characters with its space, so ten for each leave room for longer words.
+CHARS_PER_WORD = 10
+
 # The ceiling for `search_in_page`, in characters: a cap on words lets a text
 # through that is written without spaces.
 MAX_MATCH_CHARS = 20_000
 
-# The longest that one page may take, from the first request to the last byte of
-# HTML. Playwright's own limit ends with the navigation, and a script that never
+# The longest that one page may take, from the wait for a place to the extracted
+# text. Playwright's own limit ends with the navigation, and a script that never
 # ends begins after it.
 PAGE_SECONDS = 45
 
-T = TypeVar("T")
+# How many pages may be open at once. Each one is a tab, and a tab needs memory.
+MAX_OPEN_PAGES = 4
+places = anyio.Semaphore(MAX_OPEN_PAGES)
+
+# What a page decides itself also needs a limit: its address after redirects, and
+# its picture. A picture of the window alone stays below the second one.
+MAX_URL_CHARS = 4_000
+MAX_PNG_BYTES = 5_000_000
+MAX_ERROR_CHARS = 1_000
 
 READ_ONLY = ToolAnnotations(
     read_only_hint=True,
@@ -127,12 +141,20 @@ class CacheCleared:
     entries_removed: int
 
 
-async def within_limit(work: Awaitable[T]) -> T:
-    """Wait for the browser, but not for ever."""
-    try:
-        return await asyncio.wait_for(work, PAGE_SECONDS)
-    except asyncio.TimeoutError as exc:
-        raise RuntimeError(f"not finished after {PAGE_SECONDS} seconds") from exc
+@asynccontextmanager
+async def page_limit() -> AsyncIterator[None]:
+    """Wait for a free place and for the work on one page, but not for ever."""
+    with anyio.move_on_after(PAGE_SECONDS) as limit:
+        async with places:
+            yield
+    if limit.cancelled_caught:
+        raise RuntimeError(f"not finished after {PAGE_SECONDS} seconds")
+
+
+def check_address(url: str) -> None:
+    """Refuse a final address that is a text of its own."""
+    if len(url) > MAX_URL_CHARS:
+        raise ValueError(f"the page has an address of {len(url)} characters")
 
 
 async def load_page(url: str, *, use_cache: bool = True) -> tuple[Extraction, bool]:
@@ -147,21 +169,20 @@ async def load_page(url: str, *, use_cache: bool = True) -> tuple[Extraction, bo
 
     try:
         require_web_address(url)
-        page = await within_limit(browser.require().fetch(url))
+        async with page_limit():
+            page = await browser.require().fetch(url)
+            check_address(page.url)
+            # A website that answers "404, not found" has loaded perfectly well.
+            # Its error page must not pass for the article.
+            if page.status is not None and page.status >= 400:
+                raise RuntimeError(f"{page.url} answered with HTTP status {page.status}")
+            extraction = await workers.run(page.html, url=page.url, title=page.title)
     except Exception as exc:
         # The SDK turns this into an error result the model can read and react
         # to, which beats a stack trace or a success-shaped result with an
         # error message hidden in a text field.
-        raise ToolError(f"could not load {url}: {exc}") from exc
+        raise ToolError(f"could not load {url}: {str(exc)[:MAX_ERROR_CHARS]}") from exc
 
-    # A website that answers "404, not found" has loaded perfectly well. Its
-    # error page must not pass for the article.
-    if page.status is not None and page.status >= 400:
-        raise ToolError(
-            f"could not load {url}: {page.url} answered with HTTP status {page.status}"
-        )
-
-    extraction = extract(page.html, url=page.url, title=page.title)
     cache.put(url, extraction)
     return extraction, False
 
@@ -184,14 +205,16 @@ async def browse_url(
     Args:
         url: The page to browse.
         use_cache: Reuse a recently extracted copy if one is cached.
-        max_words: Cap on returned words. Clamped to a sane range.
+        max_words: Cap on returned words, and at ten times as many characters.
+            Clamped to a sane range.
     """
     max_words = max(100, min(max_words, MAX_MAX_WORDS))
     extraction, from_cache = await load_page(url, use_cache=use_cache)
 
     words = extraction.text.split()
-    truncated = len(words) > max_words
-    text = " ".join(words[:max_words]) if truncated else extraction.text
+    text = " ".join(words[:max_words]) if len(words) > max_words else extraction.text
+    text = text[: max_words * CHARS_PER_WORD]
+    truncated = len(text) < len(extraction.text)
 
     return PageContent(
         url=extraction.url or url,
@@ -228,11 +251,18 @@ async def screenshot_page(
     """
     try:
         require_web_address(url)
-        shot = await within_limit(
-            browser.require().screenshot(url, full_page=full_page)
-        )
+        async with page_limit():
+            shot = await browser.require().screenshot(url, full_page=full_page)
+        check_address(shot.url)
+        if len(shot.png) > MAX_PNG_BYTES:
+            raise ValueError(
+                f"the picture has {len(shot.png)} bytes, and the limit is "
+                f"{MAX_PNG_BYTES}. Try again with full_page=false."
+            )
     except Exception as exc:
-        raise ToolError(f"could not screenshot {url}: {exc}") from exc
+        raise ToolError(
+            f"could not screenshot {url}: {str(exc)[:MAX_ERROR_CHARS]}"
+        ) from exc
 
     meta = ScreenshotMeta(
         url=shot.url,

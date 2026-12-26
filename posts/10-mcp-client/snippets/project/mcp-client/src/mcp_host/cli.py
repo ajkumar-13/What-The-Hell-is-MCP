@@ -4,13 +4,15 @@ Post 10 gives it `list`, `call` and `inspect`; post 11 adds `chat` and `demo`.
 
 Two rules run through the whole file.
 
-**ASCII only.** Not a style preference. On Windows, output that goes to a pipe
-or a file is often encoded as cp1252. A checkmark or an arrow then raises
-`UnicodeEncodeError` from inside `print`, so the traceback points at your output
-code rather than at the character you pasted in. `[ok]` and `->` work there too.
+**Our own text is ASCII, and foreign text is made harmless.** On Windows, output
+that goes to a pipe or a file is often encoded as cp1252. A checkmark or an arrow
+then raises `UnicodeEncodeError` from inside `print`, so the traceback points at
+your output code rather than at the character. `[ok]` and `->` work there too. But
+a tool may answer with any character. So `main` tells the output to escape what
+it cannot write, and `safe` escapes what would steer the terminal.
 
-**Never `input()` in a coroutine.** Every prompt goes through
-`asyncio.to_thread`. See interactive.py for why.
+**Never `input()` in a coroutine.** Every prompt goes through `ask`. See
+terminal.py for why.
 """
 
 from __future__ import annotations
@@ -20,23 +22,37 @@ import asyncio
 import json
 import os
 import pathlib
+import signal
 import sys
 from typing import Any, Sequence
 
+import httpx2
+
 from .catalog import ToolCatalog, open_pool
-from .connection import ServerSpec, load_config
-from .interactive import ConsoleResponder, as_elicitation_callback
+from .connection import ServerSpec, ServerUnavailable, flatten, load_config, reasons
+from .interactive import ConsoleResponder
 from .loop import ToolLoop
-from .permissions import PermissionGate, PermissionPolicy, console_prompter
+from .permissions import (
+    PermissionGate,
+    PermissionPolicy,
+    always_allow,
+    console_prompter,
+    request_for,
+)
 from .providers import (
     AnthropicProvider,
     ProviderUnavailable,
+    RequestFailed,
     ScriptedProvider,
     UnusableReply,
     get_provider,
 )
+from .terminal import ask, first_line, safe, safe_lines
 
 DEFAULT_CONFIG = "servers.json"
+# How long one answer of a server may take. `watch_cpu` measures for up to 30
+# seconds, so a shorter limit would cut off a server that works.
+READ_TIMEOUT_SECONDS = 60.0
 EXAMPLE_CONFIG = pathlib.Path(__file__).resolve().parents[2] / "servers.example.json"
 
 
@@ -117,17 +133,16 @@ def print_catalog(catalog: ToolCatalog) -> None:
             if getattr(ann, "destructive_hint", None):
                 marks.append("DESTRUCTIVE")
             suffix = f"  [{', '.join(marks)}]" if marks else "  [unannotated]"
-            first_line = entry.description.strip().splitlines()[0] if entry.description else ""
             print(f"  {entry.name}{suffix}")
-            if first_line:
-                print(f"      {first_line}")
+            summary = first_line(entry.description)
+            if summary:
+                print(f"      {summary}")
             if entry.name != entry.tool_name:
-                print(f"      (namespaced: another server also exports "
-                      f"{entry.tool_name!r})")
+                print(f"      (the server itself calls it {entry.tool_name!r})")
 
 
 def on_event(kind: str, data: dict[str, Any]) -> None:
-    """Print what the loop is doing. ASCII only."""
+    """Print what the loop is doing."""
     if kind == "round":
         print(f"  [round {data['index']}] model asked for {data['calls']} tool call(s)")
     elif kind == "gate":
@@ -136,7 +151,7 @@ def on_event(kind: str, data: dict[str, Any]) -> None:
     elif kind == "execute":
         print(f"    running: {', '.join(data['tools'])}")
     elif kind == "unknown":
-        print(f"    [unknown tool] {data['tool']}")
+        print(f"    [unknown tool] {safe(data['tool'])}")
 
 
 # --------------------------------------------------------------------------
@@ -144,13 +159,23 @@ def on_event(kind: str, data: dict[str, Any]) -> None:
 # --------------------------------------------------------------------------
 
 
+def _open(specs: Sequence[ServerSpec], separator: str = ".") -> Any:
+    """The pool as every command wants it: with a person, and a time limit."""
+    return open_pool(
+        specs,
+        responder=ConsoleResponder(),
+        separator=separator,
+        read_timeout_seconds=READ_TIMEOUT_SECONDS,
+    )
+
+
 async def cmd_list(specs: Sequence[ServerSpec]) -> int:
-    async with open_pool(specs, elicitation_callback=_responder()) as pool:
+    async with _open(specs) as pool:
         for name, conn in pool.connections.items():
             info = conn.server_info
             print(
-                f"[ok] {name}: {getattr(info, 'name', '?')} "
-                f"{getattr(info, 'version', '?')} "
+                f"[ok] {name}: {safe(getattr(info, 'name', '?'))} "
+                f"{safe(getattr(info, 'version', '?'))} "
                 f"(protocol {conn.protocol_version})"
             )
         print_catalog(pool.catalog)
@@ -162,20 +187,28 @@ async def cmd_inspect(specs: Sequence[ServerSpec], server: str) -> int:
     if not chosen:
         print(f"no server named {server!r} in the config")
         return 1
-    async with open_pool(chosen, elicitation_callback=_responder()) as pool:
+    async with _open(chosen) as pool:
         conn = pool.connections[server]
         print_catalog(pool.catalog)
-        resources = await conn.list_resources()
-        if resources:
-            print("\nresources")
-            for res in resources:
-                print(f"  {res.uri}  {res.name}")
-        prompts = await conn.list_prompts()
-        if prompts:
-            print("\nprompts")
-            for prompt in prompts:
-                print(f"  {prompt.name}")
-    return 0
+        code = 0
+        for kind, fetch in (
+            ("resources", conn.list_resources),
+            ("prompts", conn.list_prompts),
+        ):
+            if not conn.offers(kind):
+                continue
+            try:
+                items = await fetch()
+            except Exception as exc:  # one broken list, and the rest still counts
+                print(f"\n[failed] {kind}: {safe_lines(reasons(exc))}")
+                code = 1
+                continue
+            if items:
+                print(f"\n{kind}")
+            for item in items:
+                uri = f"{safe(item.uri)}  " if kind == "resources" else ""
+                print(f"  {uri}{safe(item.name)}")
+    return code
 
 
 async def cmd_call(
@@ -191,9 +224,7 @@ async def cmd_call(
         return 2
 
     gate = _gate(auto_yes)
-    async with open_pool(specs, elicitation_callback=_responder()) as pool:
-        from .permissions import request_for
-
+    async with _open(specs) as pool:
         try:
             entry = pool.catalog.resolve(tool)
         except KeyError:
@@ -206,13 +237,13 @@ async def cmd_call(
             print(f"[denied] {verdict.reason}")
             return 1
 
-        outcome = await pool.call(tool, arguments)
+        outcome = await pool.call_entry(entry, arguments)
         if not outcome.ok:
-            print(f"[failed] {outcome.for_model()}")
+            print(f"[failed] {safe_lines(outcome.for_model())}")
             return 1
         print(f"[ok] {tool}")
         for block in outcome.blocks:
-            print(f"  ({block.kind}) {block.text}")
+            print(f"  ({block.kind}) {safe_lines(block.text)}")
         if outcome.structured is not None:
             print(f"  structured: {json.dumps(outcome.structured, indent=2)}")
     return 0
@@ -230,9 +261,7 @@ async def cmd_chat(
         return 2
 
     gate = _gate(False)
-    async with open_pool(
-        specs, elicitation_callback=_responder(), separator=provider.separator
-    ) as pool:
+    async with _open(specs, provider.separator) as pool:
         loop = ToolLoop(
             pool, gate, provider, max_rounds=max_rounds, on_event=on_event
         )
@@ -240,7 +269,7 @@ async def cmd_chat(
         print("type 'quit' to exit.\n")
         while True:
             try:
-                text = (await asyncio.to_thread(input, "you> ")).strip()
+                text = (await ask("you> ")).strip()
             except (EOFError, KeyboardInterrupt):
                 print()
                 break
@@ -250,10 +279,11 @@ async def cmd_chat(
                 break
             try:
                 turn = await loop.run(text)
-            except UnusableReply as exc:
-                print(f"\n[error] {exc}\n")
+            except (RequestFailed, UnusableReply) as exc:
+                # The conversation is still there, so the user can try again.
+                print(f"\n[error] {safe_lines(str(exc))}\n")
                 continue
-            print(f"\nassistant> {turn.text}\n")
+            print(f"\nassistant> {safe_lines(turn.text)}\n")
     return 0
 
 
@@ -264,7 +294,7 @@ async def cmd_demo(specs: Sequence[ServerSpec]) -> int:
     the demo works against any server rather than only the one in the series.
     """
     gate = _gate(False)
-    async with open_pool(specs, elicitation_callback=_responder()) as pool:
+    async with _open(specs) as pool:
         argument_free = [
             entry.name
             for entry in pool.catalog
@@ -287,33 +317,49 @@ async def cmd_demo(specs: Sequence[ServerSpec]) -> int:
         print(f"\nassistant> {turn.text}")
         for result in turn.results:
             status = "failed" if result.is_error else "ok"
-            print(f"\n[{status}] {result.call.name}\n{result.text}")
+            print(f"\n[{status}] {result.call.name}\n{safe_lines(result.text)}")
     return 0
-
-
-def _responder() -> Any:
-    """The elicitation callback every command connects with.
-
-    Passing one is what declares the capability. Connect without it and a
-    server whose tool needs an answer fails the call with -32021 rather than
-    asking.
-    """
-    return as_elicitation_callback(ConsoleResponder())
 
 
 def _gate(auto_yes: bool) -> PermissionGate:
     if auto_yes:
         # Documented escape hatch for scripting, and the reason it is a flag
         # rather than the default: the gate is the point of the host.
-        from .permissions import always_allow
-
         return PermissionGate(always_allow(), PermissionPolicy())
     return PermissionGate(console_prompter(), PermissionPolicy())
 
 
+async def _until_interrupted(coro: Any) -> int:
+    """Run a command. The first Ctrl+C ends it, and later ones change nothing.
+
+    A server that does not react gets two seconds before it is stopped. A second
+    Ctrl+C in that time would break off the clean-up, and the host would hang.
+    """
+    task, loop = asyncio.current_task(), asyncio.get_running_loop()
+
+    def stop(signum: int, frame: Any) -> None:
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        loop.call_soon_threadsafe(task.cancel)
+
+    before = signal.signal(signal.SIGINT, stop)
+    try:
+        return await coro
+    finally:
+        signal.signal(signal.SIGINT, before)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
+    # A test or a notebook may have put something simpler in their place.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="backslashreplace")
+
     args = build_parser().parse_args(argv)
-    specs = resolve_config(args.config)
+    try:
+        specs = resolve_config(args.config)
+    except (OSError, ValueError) as exc:
+        print(f"[error] configuration: {exc}")
+        return 2
 
     if args.command == "list":
         coro = cmd_list(specs)
@@ -327,11 +373,34 @@ def main(argv: Sequence[str] | None = None) -> int:
         coro = cmd_demo(specs)
 
     try:
-        return asyncio.run(coro)
-    except KeyboardInterrupt:
+        return asyncio.run(_until_interrupted(coro))
+    except (KeyboardInterrupt, asyncio.CancelledError):
         print("\ninterrupted")
         return 130
+    except Exception as exc:
+        # A server that is not there gets one line. Everything else is a bug,
+        # and a bug keeps its traceback.
+        expected = (ServerUnavailable, httpx2.TransportError)
+        causes = [e for e in flatten(exc) if isinstance(e, expected)]
+        if not causes:
+            raise
+        for cause in causes:
+            print(f"[error] {type(cause).__name__}: {safe_lines(str(cause))}")
+        return 1
+
+
+def run() -> None:
+    """The program `mcp-host`: `main`, and then an end without waiting.
+
+    After Ctrl+C a thread may still sit in `input()`. Up to Python 3.12, a normal
+    exit then fails if the input is a pipe, as it is in Git Bash. By this point
+    `main` has closed every connection.
+    """
+    code = main()
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(code)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    run()

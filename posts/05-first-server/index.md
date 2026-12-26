@@ -54,8 +54,6 @@ Our server reports on the computer that it runs on. `get_system_info` takes a sn
 - **One tool has no arguments, and the other has two.** That is the smallest pair that shows how a Python signature becomes a schema.
 - **It makes you think about privacy.** Process names are real facts about your machine. What a server returns goes into the conversation, and with a cloud model also to the model's provider. Better to notice that on a harmless server.
 
-Later posts add to the same server: resources and a prompt ([post 07](mcp-007)), a tool that asks for confirmation ([post 08](mcp-008)), and one that reports its progress ([post 09](mcp-009)).
-
 ## 2. Setup: a project, not a script
 
 The finished project is in the [code panel](codebox), for reading. Here you build your own copy as you go. You need Python 3.10 or newer and [uv](https://docs.astral.sh/uv/), a package manager for Python. Check both:
@@ -77,7 +75,7 @@ Two details in these lines matter.
 
 **`--package` makes the code installable.** It puts the code under `src/system_info/` and names a **build backend**, the tool that turns the folder into an installable package. So `uv run` can install it into the project's environment, and `python -m system_info` finds it. Without a build backend, nothing tells Python to look in `src/`, and the server never starts.
 
-> **Good to know.** Since version 0.12, `uv init` makes a package even without the flag. Older versions did not, and many tutorials were written for them. With the flag written out, the command does the same in both.
+> **Good to know.** Since version 0.12, `uv init` makes a package even without the flag. With it, the command does the same in older versions.
 
 **`==2.3.0` is an exact pin.** This series targets protocol revision **2026-07-28**, which the 2.x line of the SDK speaks. Releases within that line have changed what a server publishes, so only the exact version gives you the outputs printed below. `uv add` writes the pin into `pyproject.toml` and every resolved version into `uv.lock`. Each later `uv run` uses those versions, including the one that a host starts.
 
@@ -159,12 +157,14 @@ logging.basicConfig(
 
 log = logging.getLogger("system-info")
 
-mcp = MCPServer("system-info", request_state_security=request_state_security())
+# The SDK does not look the version up: without the argument it sends an empty string.
+# A test compares it with pyproject.toml.
+mcp = MCPServer("system-info", version="0.2.0", request_state_security=request_state_security())
 ```
 
-In your own copy, leave out the import of `request_state_security` and end the file with `mcp = MCPServer("system-info")`. The extra argument is for post 21, where several copies of the server share a key. With nothing configured it is `None`, which is the same as leaving it out.
+In your own copy, leave out the import of `request_state_security` and end the file with `mcp = MCPServer("system-info", version="0.1.0")`, or whatever version your `pyproject.toml` names. The argument that you leave out is for post 21, where several copies of the server share a key. With nothing configured it is `None`, which is the same as leaving it out.
 
-**`MCPServer("system-info")` creates the server.** The string is the name that it reports about itself. It need not be unique, and [post 02](mcp-002) explained why a host should not rely on it.
+**`MCPServer(...)` creates the server.** The first string is the name that it reports about itself, next to its version. The name need not be unique, and [post 02](mcp-002) explained why a host should not rely on it.
 
 **`logging.basicConfig(stream=sys.stderr, ...)` is the line that will save you an evening.** A desktop host uses the **stdio transport**: it starts your program and talks to it through standard input and standard output ([post 04](mcp-004)). The specification describes this among its [transports](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports), and its [stdio page](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio) says that the server **MUST NOT** write anything to standard output that is not a valid MCP message. Standard error is free for log lines, and a host may capture, forward, or ignore them.
 
@@ -373,11 +373,11 @@ Now hold the function against the JSON, and every field has a source:
 
 The docstring travels with its line breaks and even its indentation. We ran Python 3.12. Python 3.13 removes the indentation when it compiles a docstring, so there the description reads `"...machine.\n\nReturns a single snapshot taken over a short sampling interval.\n"`.
 
-Two lines in the body are worth stealing. `cpu_percent(interval=0.5)` measures for half a second, while an interval of zero returns a meaningless `0.0` on the first call. And `pathlib.Path.home().anchor` gives `C:\` on Windows and `/` elsewhere, so the code need not ask which system it is on.
+One line in the body is worth stealing: `pathlib.Path.home().anchor` spares the code from asking which system it is on.
 
 > **Watch out.** Do not forget the parentheses in `@mcp.tool()`. Without them the import fails with `TypeError: The @tool decorator was used incorrectly. Did you forget to call it? Use @tool() instead of @tool`. In a terminal you read that and smile. A host may only tell you that the process died.
 
-`@mcp.resource` and `@mcp.prompt` check for the same slip, and each names its own repair. `outputSchema` and `annotations` get a whole post, [post 06](mcp-006), which also covers the trap that the docstring of `SystemSnapshot` warns about.
+`outputSchema` and `annotations` get a whole post, [post 06](mcp-006), which also covers the trap that the docstring of `SystemSnapshot` warns about.
 
 ## 5. A tool with arguments, and how a signature becomes a schema
 
@@ -461,7 +461,7 @@ def find_process(name: str, limit: int = 25) -> ProcessMatches:
     matches: list[ProcessInfo] = []
     for proc in psutil.process_iter(["pid", "name", "memory_info"]):
         try:
-            proc_name = proc.info["name"] or ""
+            proc_name = printable(proc.info["name"] or "")
             if needle and needle not in proc_name.lower():
                 continue
             mem_info = proc.info["memory_info"]
@@ -489,9 +489,9 @@ def find_process(name: str, limit: int = 25) -> ProcessMatches:
 
 It **clamps** the number, which means that it moves it to the nearest allowed value. We could have refused the call. But then the model would need a second round trip to ask for what we could have given it at once. The test `test_find_process_clamps_the_limit` asks for 9,999 and checks that at most 50 come back.
 
-> **Tip.** Keep the `try` block when you copy this. A process can end between being listed and being read, and on Windows many system processes refuse inspection. A tool that gives up at the first `AccessDenied` may work on your computer and fail on the next one.
+> **Tip.** Keep the `try` block when you copy this. A tool that gives up at the first `AccessDenied` may work on your computer and fail on the next one.
 
-Two more dataclasses, above the first tool, carry the result. `total_matches` and `returned` are separate, so that a reader can tell "there were three" from "there were three hundred, and here are 25":
+Two more dataclasses, above the first tool, carry the result. `total_matches` and `returned` are separate, so that a reader can tell "there were three" from "there were three hundred, and here are 25". The helper below them is for odd names: on Linux a name may hold bytes that are not text, and a single one would make the whole call fail.
 
 ```python
 @dataclass
@@ -511,6 +511,12 @@ class ProcessMatches:
     total_matches: int
     returned: int
     processes: list[ProcessInfo]
+
+
+def printable(name: str) -> str:
+    """Spell out line breaks, control characters, and bytes that are not text."""
+    # ascii("\n") is "'\\n'", and the slice takes the quotes off.
+    return "".join(c if c.isprintable() else ascii(c)[1:-1] for c in name)
 ```
 
 That is the whole server. Now somebody else has to start it.
@@ -526,11 +532,11 @@ A host that speaks stdio needs a command and its arguments:
 }
 ```
 
-The table in [post 01](mcp-001) lists which file this goes into and under which key, and [post 23](mcp-023) compares the hosts in full. We use Claude Desktop, where **Settings > Developer > Edit Config** opens the file, and creates it if there is none:
+The table in [post 01](mcp-001) lists which file this goes into and under which key, and [post 23](mcp-023) compares the hosts in full. We use Claude Desktop, where **Settings > Developer > Edit Config** leads to the file, and creates it if there is none. If you see no Developer page, go to **Settings > Desktop app**, select **Manage** next to **Extensions**, and look under **Local MCP servers**.
 
 | System | Claude Desktop's configuration file |
 |---|---|
-| Windows | `%APPDATA%\Claude\claude_desktop_config.json` |
+| Windows | `%APPDATA%\Claude\claude_desktop_config.json`. In November 2026, Claude began to [move its data](https://claude.com/docs/cowork/changelog) below `%LOCALAPPDATA%\Claude-Data`, so go by the button. |
 | macOS | `~/Library/Application Support/Claude/claude_desktop_config.json` |
 | Linux | `~/.config/Claude/claude_desktop_config.json` |
 
@@ -579,7 +585,7 @@ The key `system-info` is the host's name for this connection. It need not match 
 
 > **Watch out.** Double every backslash, because a single one starts an escape sequence in JSON. `\U` makes the file invalid. `\t` is worse: the file stays valid, and the path now contains a tab. Forward slashes work on Windows too, and they save you the trouble.
 
-Then **quit the host and start it again**. Closing the window may not be enough. On Windows, right-click its icon in the system tray and choose Quit. On macOS, press Cmd+Q. Claude Desktop shows connected servers behind the plus button of the chat box, under **Connectors**. Ask how busy your computer is, allow the call, and your function runs.
+Then **quit the host and start it again**. (Better still, quit it before you edit, because it can overwrite the file while it runs.) Closing the window may not be enough. On Windows, right-click its icon in the system tray and choose Quit. On macOS, press Cmd+Q. Claude Desktop shows connected servers behind the plus button of the chat box, under **Connectors**. Ask how busy your computer is, allow the call, and your function runs.
 
 ### Why not let the SDK write the file?
 
@@ -618,14 +624,14 @@ You do not need a host to know whether the server works. This is the moment to h
 And the server answers:
 
 ```json
-{"jsonrpc":"2.0","id":1,"result":{"content":[{"text":"{\n  \"cpu_percent\": 22.7,\n  \"memory_percent\": 80.2,\n  \"memory_used_gb\": 6,\n  \"memory_total_gb\": 7,\n  \"disk_percent\": 91.5,\n  \"disk_used_gb\": 358,\n  \"disk_total_gb\": 391\n}","type":"text"}],"isError":false,"resultType":"complete","structuredContent":{"cpu_percent":22.7,"memory_percent":80.2,"memory_used_gb":6,"memory_total_gb":7,"disk_percent":91.5,"disk_used_gb":358,"disk_total_gb":391},"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"system-info","version":""}}}}
+{"jsonrpc":"2.0","id":1,"result":{"content":[{"text":"{\n  \"cpu_percent\": 22.7,\n  \"memory_percent\": 80.2,\n  \"memory_used_gb\": 6,\n  \"memory_total_gb\": 7,\n  \"disk_percent\": 91.5,\n  \"disk_used_gb\": 358,\n  \"disk_total_gb\": 391\n}","type":"text"}],"isError":false,"resultType":"complete","structuredContent":{"cpu_percent":22.7,"memory_percent":80.2,"memory_used_gb":6,"memory_total_gb":7,"disk_percent":91.5,"disk_used_gb":358,"disk_total_gb":391},"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"system-info","version":"0.2.0"}}}}
 ```
 
 One line in, one line out. No greeting came first, and no session was opened. The numbers are one reading of the author's machine, and yours will differ. The shape will not.
 
 - **The request's `_meta` has three keys.** The specification requires `protocolVersion` and `clientCapabilities` on every request, and says that a client **SHOULD** also send `clientInfo`. [Post 03](mcp-003) explains all three.
 - **The answer holds the data twice.** `content` is text. `structuredContent` is the same data as an object, and it is there because the function declares a return type.
-- **The server signs its answer** in `serverInfo`, as the [Base protocol page](https://modelcontextprotocol.io/specification/2026-07-28/basic) says it **SHOULD**. The version is empty because `app.py` passes none. For a server that you publish, give `MCPServer` a `version`.
+- **The server signs its answer** in `serverInfo`, as the [Base protocol page](https://modelcontextprotocol.io/specification/2026-07-28/basic) says it **SHOULD**. The version is the one that `app.py` passes.
 
 ### What a refusal looks like
 
@@ -644,7 +650,7 @@ A request with those two keys and without `clientInfo` is accepted. A method tha
 And a misspelled tool name gets this:
 
 ```json
-{"jsonrpc":"2.0","id":5,"result":{"content":[{"text":"Unknown tool: get_sysinfo","type":"text"}],"isError":true,"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"system-info","version":""}}}}
+{"jsonrpc":"2.0","id":5,"result":{"content":[{"text":"Unknown tool: get_sysinfo","type":"text"}],"isError":true,"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"system-info","version":"0.2.0"}}}}
 ```
 
 The first two are **protocol errors**, with a member called `error`. The third is a *result* that says `isError: true`, like the missing argument in Section 5. A model can read such a result and try again.
@@ -661,7 +667,7 @@ Started with `--http`, the server listens at `http://127.0.0.1:8000/mcp`, and th
 <summary>Show what the client prints</summary>
 
 ```
-server        system-info, version ""
+server        system-info, version "0.2.0"
 serverInfo    in result._meta of server/discover and of tools/list
 versions      2026-07-28
 capabilities  completions, prompts, resources, tools
@@ -687,13 +693,13 @@ Over HTTP the two protocol errors also get a status. The missing `_meta` comes b
 <summary>Show the test run</summary>
 
 ```
-tests\test_request_state_key.py ...                                      [ 13%]
-tests\test_server.py ...................                                 [100%]
+tests\test_request_state_key.py ...                                      [ 10%]
+tests\test_server.py ..........................                          [100%]
 
-============================= 22 passed in 5.38s ==============================
+============================= 29 passed in 9.25s ==============================
 ```
 
-Nineteen of the 22 tests cover the server of posts 05 to 09, and three cover the shared key of post 21. The seconds depend on the machine.
+Of the 29 tests, 26 cover the server of posts 05 to 09, and three cover the shared key of post 21. The seconds depend on the machine.
 
 </details>
 
@@ -715,7 +721,7 @@ It should wait, as in Section 3. If it exits, read the traceback. `No module nam
 
 ### Are the command and the folder absolute paths?
 
-This failure may leave no message where you are looking: the server never shows up. Section 6 gave the reason. Check `command`, and check the folder after `--directory` as well.
+Section 6 gave the reason. Check `command`, and check the folder after `--directory` as well.
 
 ### Is the configuration file valid JSON, with no byte order mark?
 
@@ -735,14 +741,15 @@ utf-16 with BOM  first bytes FF FE 7B 00
 Some parsers are more tolerant. Given the raw bytes, Python's own `json` works out the encoding and accepts both files. Do not bet on your host being one of them. Look at the first bytes:
 
 ```powershell
+# The file that Edit Config led you to
+$path = "$env:APPDATA\Claude\claude_desktop_config.json"
 # Should begin 7B ({), not EF BB BF or FF FE
-Format-Hex "$env:APPDATA\Claude\claude_desktop_config.json" | Select-Object -First 2
+Format-Hex $path | Select-Object -First 2
 ```
 
 If there is a mark, these lines rewrite the file without it. They repair both kinds, because `Get-Content` understands both marks:
 
 ```powershell
-$path = "$env:APPDATA\Claude\claude_desktop_config.json"
 $content = Get-Content $path -Raw
 $utf8NoBom = New-Object System.Text.UTF8Encoding $false
 [System.IO.File]::WriteAllText($path, $content, $utf8NoBom)
@@ -804,7 +811,7 @@ what the client logged:
 
 Do not rely on that. Another client may give up at the first broken line, because the specification does not say how to recover.
 
-> **Watch out.** The SDK's protection has gaps. A `print()` without `flush=True` waits in Python's buffer and can reach the client when the server exits, as [post 04](mcp-004) shows. And the rule binds your server whichever library it uses. Send every message through `log.info(...)`, and you need not think about any of this.
+> **Watch out.** The SDK's protection has gaps. A `print()` without `flush=True` waits in Python's buffer and can reach the client when the server exits, as [post 04](mcp-004) shows. Send every message through `log.info(...)`, and you need not think about any of this.
 
 <details>
 <summary>Show the two bugs, and what the odd \r means</summary>

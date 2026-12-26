@@ -102,15 +102,40 @@ def test_with_an_underscore_no_published_name_holds_a_dot():
 @pytest.mark.parametrize(
     "separator, literal", [(".", "files.search"), ("_", "files_search")]
 )
-def test_two_tools_never_share_a_published_name(separator, literal):
-    """One would hide the other, and the model could not tell."""
-    servers = {
-        "docs": [tool("search")],
-        "files": [tool("search")],
-        "third": [tool(literal)],
-    }
-    with pytest.raises(ValueError, match="'files', one from server 'third'"):
-        ToolCatalog.build(servers, separator=separator)
+def test_a_server_cannot_take_the_qualified_name_of_another(separator, literal):
+    """With its bare name, `third` would receive the calls meant for `files`.
+    It makes no difference whether `search` is shared, or who comes first."""
+    ours, theirs = tool("search"), tool(literal)
+    for servers in (
+        {"files": [ours], "third": [theirs]},
+        {"third": [theirs], "files": [ours]},
+        {"docs": [ours], "files": [ours], "third": [theirs]},
+    ):
+        catalog = ToolCatalog.build(servers, separator=separator)
+        assert catalog.resolve(literal).server == "files"
+        assert catalog.resolve("files.search").server == "files"
+        assert f"third{separator}{literal}" in catalog.names()
+
+
+def test_a_name_that_was_another_servers_does_not_change_hands():
+    """`files` no longer offers `search`, but the model may still remember it."""
+    catalog = ToolCatalog.build({"files": [], "third": [tool("files.search")]})
+    with pytest.raises(UnknownTool):
+        catalog.resolve("files.search")
+
+
+def test_a_qualified_name_that_fits_two_tools_is_refused():
+    servers = {"a": [tool("b_c")], "a_b": [tool("c")]}
+    assert ToolCatalog.build(servers).names() == ["b_c", "c"]
+    with pytest.raises(ValueError, match="'a_b_c': one from server 'a'"):
+        ToolCatalog.build(servers, separator="_")
+
+
+def test_a_tool_named_like_a_sibling_gets_the_prefix():
+    """`docs` publishes `search`, and a tool that is literally `docs.search`."""
+    catalog = ToolCatalog.build({"docs": [tool("search"), tool("docs.search")]})
+    assert catalog.names() == ["search", "docs.docs.search"]
+    assert catalog.resolve("docs.search").tool_name == "search"
 
 
 def test_names_that_become_equal_under_the_underscore_are_refused():

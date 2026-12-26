@@ -2,7 +2,7 @@
 
 > **TL;DR.** We let a model write its own queries in Structured Query Language (SQL) and run them against a PostgreSQL database, through a server that speaks the Model Context Protocol (MCP). A validator reads every query first, and we build that validator on a real parser. Then we ask what it is worth on the day it is wrong, and what is still standing behind it.
 
-![Five stacked layers between a model's SQL and the data. The top three sit in the server, drawn with dashed outlines and labelled Filter: a parse and tree walk with sqlglot, a function blocklist of 78 names matched on the tree, and a required LIMIT capped at one thousand rows. The bottom two sit in PostgreSQL, drawn with heavy solid outlines and labelled Enforcement: the login role mcp_readonly granted SELECT on the tables, and a thirty-second statement timeout set on the role. Beside every layer is the limit of what it can stop.](diagrams/01-defense-in-depth.svg)
+![Five stacked layers between a model's SQL and the data. The top three sit in the server, drawn with dashed outlines and labelled Filter: a parse and tree walk with sqlglot, a function blocklist of 78 names, anywhere outside a string, and a required LIMIT capped at one thousand rows. The bottom two sit in PostgreSQL, drawn with heavy solid outlines and labelled Enforcement: the login role mcp_readonly granted SELECT on the tables, and a thirty-second statement timeout set on the role. Beside every layer is the limit of what it can stop.](diagrams/01-defense-in-depth.svg)
 
 *Five layers of defence. Three of them judge a piece of text, and two of them live in the database.*
 
@@ -12,7 +12,7 @@
 Reading the full post? Leave this closed, because it gives away the answers.
 
 - **The server decides what "read" means, and the database enforces it.** The validator is a filter. The database role is the control.
-- **A refusal costs no connection.** The checks run first, so 136 of the project's 149 tests need no database.
+- **A refusal costs no connection.** The checks run first, so 216 of the project's 229 tests need no database.
 - **Judge the parsed statement, not its text.** A search for `pg_sleep` refuses a harmless customer name, and a look at the first word lets a hidden `DELETE` through.
 - **A parser can give up without saying so.** `sqlglot` wrapped four statements in an opaque node, and the blocklist then found nothing in a statement that calls `pg_sleep`. So we refuse the opaque node itself.
 - **You need the grant and the read-only setting.** The grant protects your tables, and a session cannot hand itself a privilege. But a function can write without a table, and no list knows every function. Then only the setting refuses it.
@@ -77,7 +77,7 @@ postgres-analyst/
 │   ├── audit.py                post 14
 │   └── writes.py               post 14
 └── tests/
-    ├── test_security.py        80 tests, no database, no event loop
+    ├── test_security.py        156 tests, no database, no event loop
     └── test_server.py          in-memory protocol tests
 ```
 
@@ -87,7 +87,7 @@ postgres-analyst/
 mcp = MCPServer("postgres-analyst", lifespan=lifespan)
 ```
 
-Two calls earlier in the file matter more than they seem to. `load_dotenv()` runs at import, before anything reads `os.environ`. An earlier version never called it. The server then saw `DATABASE_URL` only when the host happened to pass it in, and looked broken beside a perfectly correct `.env` file.
+Two calls earlier in the file matter more than they seem to. `load_dotenv()` runs at import, before anything reads `os.environ`. Without it, the server would see `DATABASE_URL` only when the host happened to pass it in, and look broken beside a perfectly correct `.env` file.
 
 The second call sends every log record to standard error:
 
@@ -116,7 +116,7 @@ Opening a connection and logging in takes time, and a model may call a tool six 
 
 `command_timeout` is 35 seconds, counted on the client's side. It ends a call that would otherwise leave the host hanging. It does nothing for the database if the client goes away, so Section 8 sets a second timeout on the role, of 30 seconds.
 
-The order matters. PostgreSQL gives up first, and its own sentence reaches the caller: `canceling statement due to statement timeout`. If the limits were equal, the client's would usually run out first, because its clock starts first. And if the answer takes too long, `asyncpg` raises a `TimeoutError`, which the tool turns into a sentence that names the 35 seconds. Each loan from the pool has the same limit, for the wait at the start and for giving the connection back. An earlier version had none, and a server that fell silent kept the caller waiting for good.
+The order matters. PostgreSQL gives up first, and its own sentence reaches the caller: `canceling statement due to statement timeout`. And if the answer takes too long, `asyncpg` raises a `TimeoutError`, which the tool turns into a sentence that names the 35 seconds. Each loan from the pool has the same limit, for the wait at the start and for giving the connection back.
 
 **Nothing reads the environment at import.** `read_url` is a property and `writes_enabled()` is a function, so `load_dotenv()` has always run first, whatever order Python imports the modules in. A test can also flip a setting without reloading anything.
 
@@ -125,8 +125,6 @@ The order matters. PostgreSQL gives up first, and its own sentence reaches the c
 ```
 opening the client raised ConnectionRefusedError, raised through app.py:lifespan -> database.py:connect
 ```
-
-The script sets that second address after the import, and the server sees it without a reload.
 
 <details>
 <summary>Show the start without an address</summary>
@@ -283,13 +281,13 @@ Every refusal in the project goes through `tool_error()`, which keeps the struct
     )
 ```
 
-![A left-to-right pipeline for one query_database call. A strip of seven chips names the checks in order: one statement, root is a query, no nested write, no SELECT INTO, no row lock, no blocked name, and LIMIT, clamped. Failing any of them drops to a refusal carrying ok false, an empty executed_sql and isError true that never touches a pool. Past the checks, the statement is regenerated from the parse tree, a connection is acquired from the read-only pool, the rows are fetched, values are coerced so NUMERIC becomes a string, and a structured result is returned. A second failure branch shows PostgreSQL itself refusing with permission denied or a statement timeout.](diagrams/02-query-pipeline.svg)
+![A left-to-right pipeline for one query_database call. A strip of seven chips names the checks in order: one statement, root is a query, no nested write, no SELECT INTO, no row lock, no blocked name, and LIMIT, clamped. Failing any of them drops to a refusal carrying ok false, an empty executed_sql and isError true that never touches a pool. Past the checks, the statement is regenerated from the parse tree, parsed again and compared, a connection is acquired from the read-only pool, the rows are fetched, values are coerced so NUMERIC becomes a string, and a structured result is returned. A second failure branch shows PostgreSQL itself refusing with permission denied or a statement timeout.](diagrams/02-query-pipeline.svg)
 
 *The checks come before the pool. What runs is built from the parsed statement.*
 
 Three decisions in this pipeline deserve a reason.
 
-**The checks run before anything is acquired.** A refused statement never gets near a connection. That is also why most of the tests need no database.
+**The checks run before anything is acquired.** A refused statement never gets near a connection.
 
 **A refusal is a result, not a protocol error.** The [Tools page](https://modelcontextprotocol.io/specification/2026-07-28/server/tools) says that clients **should** pass tool execution errors to the model, so that it can correct itself, and that protocol errors are less likely to lead to a recovery. Here is the refusal as it came back:
 
@@ -310,7 +308,7 @@ structuredContent:
 content[0] is one text block carrying the same object: True
 ```
 
-The flag is for the host, and the `error` sentence is for the model. The schema's comment on `isError` asks for this: an error from the tool **should** be reported inside the result, with the flag set. The `version` is empty because the project never gives one to `MCPServer`.
+The flag is for the host, and the `error` sentence is for the model. The `version` is empty because the project never gives one to `MCPServer`.
 
 **The caller learns what really ran.** `executed_sql` is the statement as the server rebuilt it. Section 6 explains why the two can differ.
 
@@ -343,7 +341,7 @@ SELECT * FROM users WHERE full_name = 'pg_sleep' LIMIT 1
 
 Nothing is called here. `pg_sleep` is a piece of text, and a customer with an unlucky surname is not an attacker. The tree knows the difference. [`validator_cases.py`](codebox), which runs every statement of this section against `sqlglot` 30.13.0, shows that this one passes unchanged.
 
-Looking only at the first word would not help either. `SELECT ... INTO` begins with the right one and creates a table. And PostgreSQL really executes this statement, whose root is a `Select`:
+Looking only at the first word would not help either. PostgreSQL really executes this statement, whose root is a `Select`:
 
 ```sql
 WITH doomed AS (DELETE FROM users RETURNING *) SELECT * FROM doomed LIMIT 1
@@ -358,19 +356,19 @@ walk types = ['CTE', 'Delete', 'From', 'Identifier', 'Limit', 'Literal', 'Return
 
 ### The checks in order
 
-`validate_read_query` runs seven checks:
+`validate_read_query` first refuses a text of more than 5,000 characters, and it stops a parse after 20,000 steps, because every other call waits meanwhile. Then it runs seven checks:
 
 | Check | What it refuses |
 |---|---|
-| `parse_single_statement` | more than one statement, text that does not parse, an opaque node (Section 7) |
+| `parse_single_statement` | more than one statement, text that does not parse, an opaque node (Section 7), a backslash in an `E'...'` string, a number such as `1_000` |
 | root type | anything that is not `Select`, `Union`, `Intersect`, or `Except` |
 | `reject_nested_mutations` | any of thirteen mutation node types below the root |
 | `into` | `SELECT ... INTO`, a write in a `SELECT`'s clothes |
 | locking clause | `FOR UPDATE`, `FOR SHARE`, and the other row locks, anywhere in the tree |
-| `check_dangerous_functions` | 78 names, matched against called functions rather than text |
+| `check_dangerous_functions` | 78 names, anywhere outside a string, because `(30::float8).pg_sleep` is a call too |
 | `enforce_limit` | a missing `LIMIT`, a `LIMIT` that is not a plain number; more than 1,000 rows is reduced |
 
-A row lock is on the list because it can keep others from changing the row until the transaction ends. PostgreSQL would refuse it as well, since a locking clause needs the `UPDATE` privilege.
+A row lock is on the list because it can keep others from changing the row until the transaction ends.
 
 <details>
 <summary>Show five refusals</summary>
@@ -383,7 +381,7 @@ A row lock is on the list because it can keep others from changing the row until
   -> Every query must carry a LIMIT of at most 1000 rows. Add 'LIMIT n' to the
      statement.
 'SELECT pg_sleep(30) LIMIT 1'
-  -> Function 'pg_sleep' is not allowed. It is on the list of functions that can stall,
+  -> The name 'pg_sleep' is not allowed. It is on the list of functions that can stall,
      lock, write, read files, or run SQL that this check cannot see.
 'SELECT * INTO evil FROM users LIMIT 1'
   -> SELECT ... INTO creates a new table. Refused on the read path.
@@ -394,7 +392,7 @@ A row lock is on the list because it can keep others from changing the row until
 
 </details>
 
-**A missing `LIMIT` is refused.** The server does not quietly add one. A model can write `LIMIT 50` itself, and a query that returns something other than what was written is worse than an error that names the repair. A `LIMIT` that is too large is reduced, because the intention is clear, and a `notice` tells the caller. An aggregate without `GROUP BY` returns one row, so the rule asks for no limit there. For one with groups, it does:
+**A missing `LIMIT` is refused, not added.** A model can write `LIMIT 50` itself, and a query that returns something other than what was written is worse than an error that names the repair. A `LIMIT` that is too large is reduced, because the intention is clear, and a `notice` tells the caller. If every column is a plain aggregate of PostgreSQL, one row comes back, and the rule asks for no limit. With groups, it does:
 
 ```
 'SELECT * FROM users LIMIT 100000'
@@ -428,10 +426,11 @@ So this limit is a brake for careless queries. How much one call can carry away 
 
 ### What runs is rebuilt from the tree
 
-The validator does not pass the original text on. It writes a new statement from the tree, in the last line of `render()`:
+The validator does not pass the original text on. In `render()`, it writes a new statement from the tree:
 
 ```python
-    return statement.sql(dialect="postgres", comments=False)
+        sql = statement.sql(dialect=PlainPostgres, comments=False)
+        same = parse_single_statement(sql) == statement
 ```
 
 Without `comments=False`, `sqlglot` copies comments through, and a comment is a good place to hide text from somebody who only skims. That matters more in [post 14](mcp-014), where a person approves the statement. This comment does not survive:
@@ -441,14 +440,17 @@ Without `comments=False`, `sqlglot` copies comments through, and a comment is a 
   -> allowed, runs as 'SELECT 1 LIMIT 1'  limit=1 clamped=False
 ```
 
-This is a trade. Text that the checks never looked at can no longer ride along. In return, `sqlglot` can change what a statement means, and release 30.13.0 does:
+The writing can go wrong, too. A doubled quote stands for one quote, so to PostgreSQL everything from `1` to `--` is one harmless text here:
 
 ```
-'SELECT "MyFunc"(1) LIMIT 1'
-  -> allowed, runs as 'SELECT "MYFUNC"(1) LIMIT 1'  limit=1 clamped=False
+"SELECT INTERVAL '1'' , refresh_totals() --' LIMIT 1"
+  -> allowed, runs as "SELECT INTERVAL '1'' , refresh_totals() --' LIMIT 1"  limit=1 clamped=False
+     sqlglot alone would write: SELECT INTERVAL '1' , refresh_totals() --' LIMIT 1
 ```
 
-Between quotes, PostgreSQL tells upper case from lower case, so this calls a different function. We still think the trade is worth it, and `executed_sql` lets the caller see what ran.
+`sqlglot` 30.13.0 forgets the doubling. The text ends early, and a call is loose. Our version of the dialect, `PlainPostgres`, turns this and other rewriting off. **But check what will really run, not only what came in.** `render()` parses its own text again and refuses it unless the tree is the same and every string, quoted name, and operator is still there. That refuses some legal queries too, such as `data -> key`.
+
+There is a limit: `sqlglot` checks `sqlglot` here, and it is not PostgreSQL's own parser. What it misreads both times gets through: `full_name::string` runs as `full_name::TEXT`, even where `string` is a type of your own. So the read-only role protects the data, and not this check. `executed_sql` shows the caller what ran.
 
 ## 7. When the parser gives up without saying so
 
@@ -467,7 +469,7 @@ DO $$ BEGIN PERFORM pg_sleep(30); END $$
 <details>
 <summary>Check your prediction</summary>
 
-**B.** `sqlglot` logs a warning, wraps the raw text in one opaque node, and carries on. The check looks for function nodes, and there are none: the body of the block is a single string. A would be right for a search in the text, and we gave that up for good reasons. C is what a careful reader expects, and it happens only with text that `sqlglot` rejects outright.
+**B.** `sqlglot` logs a warning, wraps the raw text in one opaque node, and carries on. The check skips strings, and the body of the block is a single string. A would be right for a search in the text, and we gave that up for good reasons. C is what a careful reader expects, and it happens only with text that `sqlglot` rejects outright.
 
 </details>
 
@@ -478,7 +480,7 @@ The opaque node has the type `exp.Command`. The warning goes to the log, which h
     sqlglot logged    : 'DO $$ BEGIN PERFORM pg_sleep(30); END $$' contains unsupported syntax. Falling back to parsing as a 'Command'.
     type(tree)        = Command
     walk types        = ['Command', 'Literal']
-    function_names()  = []
+    names to check    = ['do']
     the blocklist and nested-mutation checks raise nothing
     a read root?      = False
     enforce_limit()   : refuses, Every query must carry a LIMIT of at most 1000 rows. Add 'LIMIT n' to the statement.
@@ -486,7 +488,7 @@ The opaque node has the type `exp.Command`. The warning goes to the log, which h
     sqlglot logged    : 'EXPLAIN ANALYZE DELETE FROM users' contains unsupported syntax. Falling back to parsing as a 'Command'.
     type(tree)        = Command
     walk types        = ['Command', 'Literal']
-    function_names()  = []
+    names to check    = ['explain']
     the blocklist and nested-mutation checks raise nothing
     a read root?      = False
     enforce_limit()   : refuses, Every query must carry a LIMIT of at most 1000 rows. Add 'LIMIT n' to the statement.
@@ -644,7 +646,9 @@ PostgreSQL also returns types that JSON does not have, and `jsonable()` translat
   bytes        -> '<16 bytes>'
 ```
 
-Dates and times follow ISO 8601, the international standard. An interval keeps Python's own spelling. Bytes become a count, which spares the model a wall of escaped characters.
+Dates and times follow ISO 8601, the international standard. An interval keeps Python's own spelling. Bytes become a count.
+
+A row is an object, and an object keeps one value for each name. So two columns called `id` give an error that asks for `AS`.
 
 <details>
 <summary>Show everything that the server publishes</summary>
@@ -677,20 +681,21 @@ Both read tools carry `readOnlyHint`, and the hint is honest. It enforces nothin
 Without a database, the project's tests end like this:
 
 ```
-........................................................................ [ 48%]
-................................................................ssssssss [ 96%]
-sssss                                                                    [100%]
-136 passed, 13 skipped in 6.48s
+........................................................................ [ 31%]
+........................................................................ [ 62%]
+........................................................................ [ 94%]
+sssssssssssss                                                            [100%]
+216 passed, 13 skipped in 4.33s
 ```
 
 The split by file shows the design. The times vary by machine:
 
 ```text
-tests/test_security.py   80 passed in 3.19s
-tests/test_server.py     56 passed, 13 skipped in 4.17s
+tests/test_security.py   156 passed in 3.05s
+tests/test_server.py     60 passed, 13 skipped in 2.93s
 ```
 
-The 80 tests in [`test_security.py`](codebox) need no database, no event loop, and no server. The thirteen skips need a live PostgreSQL. Most of the other 56 drive the server in memory, refusals included, because a refusal never reaches a pool.
+The 156 tests in [`test_security.py`](codebox) need no database, no event loop, and no server. The thirteen skips need a live PostgreSQL. Most of the other 60 drive the server in memory, refusals included, because a refusal never reaches a pool.
 
 The part to copy is the end of [`test_security.py`](codebox): five tests for things that the validator **allows**. This is the first, and the most important one:
 
@@ -718,17 +723,17 @@ Where the first one matters, another regular expression will not help. The answe
 The whole project is in the [code panel](codebox). It serves stdio, which is what a desktop host starts. Four scripts print what this post quotes. Each takes a few seconds and needs no database: `DATABASE_URL` is forced to be empty, so a `.env` on the machine changes nothing.
 
 - [`startup_modes.py`](codebox): a missing address, then a wrong one (Section 3).
-- [`refusal_on_the_wire.py`](codebox): the request, the refusal, the four opaque statements, and a timeout raised by a stand-in connection (Sections 3, 5 and 7). To see the request, it wraps a private method of the SDK's in-memory connection. That seam of `mcp==2.3.0` may move in a later release.
+- [`refusal_on_the_wire.py`](codebox): the request, the refusal, the four opaque statements, and a timeout raised by a stand-in connection (Sections 3, 5 and 7).
 - [`validator_cases.py`](codebox): the validator on every statement quoted (Sections 6 to 8).
 - [`published_surface.py`](codebox): tools, schemas, annotations, resources, and `jsonable()` (Section 9).
 
 The database comes from [`docker-compose.yml`](codebox): PostgreSQL 17 on 127.0.0.1:5432, which seeds the tables and then creates both roles. Copy `.env.example` to `.env`. `DATABASE_URL` then names `mcp_readonly`, writes stay off, and the thirteen skipped tests run.
 
-> **Watch out.** Two things surprise people here. With a `.env` in place, a stopped container makes the thirteen tests fail instead of skipping: start it, or move the `.env` aside. And a change in `sql/` has no effect at first, because the image runs those files only when its data volume is new. `docker compose down -v && docker compose up -d` creates a new one, and deletes the data in the old one.
+> **Watch out.** Two things surprise people here. With a `.env` in place, a stopped container makes the thirteen tests fail instead of skipping: start it, or move the `.env` aside. And a change in `sql/` has no effect at first, because the image runs those files only when its data volume is new. Removing the volume and starting again creates a new one, and deletes the data in the old one.
 
 A fifth script, [`against_postgres.py`](codebox), needs the container. It tries both resources and both read tools. Then it sends a `DELETE` straight to the read pool, twice. The second time it first switches `default_transaction_read_only` off, so that the grant alone has to refuse. It changes nothing.
 
-No PostgreSQL was available when this page was checked, so we do not quote that output. What this page says about PostgreSQL's own refusals comes from its documentation and source code, and from what the project's database tests assert.
+We do not quote its output here. What this page says about PostgreSQL's own refusals is what the project's database tests assert, and you can run them yourself.
 
 ## Case file: the table that nobody meant to show
 

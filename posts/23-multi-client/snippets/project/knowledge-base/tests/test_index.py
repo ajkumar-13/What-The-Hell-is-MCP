@@ -255,6 +255,31 @@ def test_equal_headings_get_different_anchors(tmp_path):
     assert index.section("guide", "setup").text == "first alpha"
 
 
+def test_a_comment_in_a_code_block_is_not_a_heading(tmp_path):
+    body = "```bash\n# DANGER: stop the writer first\n## step two\npg_ctl promote\n```\n\nafterwards"
+    index = write_document(tmp_path, f"```\n# not the title\n```\n\n# Guide\n\n## Failover\n\n{body}\n\n# Notes\n\nlast\n")
+    assert index.documents["guide"].title == "Guide"
+    assert index.section("guide", "failover").text == body + "\n\n# Notes\n\nlast"
+    assert "DANGER" in index.search("danger writer")[0].excerpt
+
+
+def test_a_fence_ends_only_with_its_own_marks(tmp_path):
+    body = "~~~~\n```\n## a\n~~~\n## b\n~~~~"
+    index = write_document(tmp_path, f"# Guide\n\n## One\n\n{body}\n\n## Two\n\nend\n")
+    assert [s.anchor for s in index.sections] == ["one", "two"]
+
+
+def test_a_byte_order_mark_does_not_hide_the_title(tmp_path):
+    (tmp_path / "guide.md").write_text("# Night shift\n\ntext\n", encoding="utf-8-sig")
+    assert load_corpus(tmp_path)[0].title == "Night shift"
+
+
+def test_a_file_that_is_not_utf8_is_named(tmp_path):
+    (tmp_path / "old.md").write_bytes("# Café".encode("latin-1"))
+    with pytest.raises(ValueError, match="old.md is not UTF-8"):
+        load_corpus(tmp_path)
+
+
 @pytest.mark.parametrize(
     "headings",
     [

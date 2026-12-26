@@ -24,7 +24,7 @@
       "options": [
         {
           "key": "a",
-          "text": "The function blocklist, because it is matched on the parse tree rather than on the text.",
+          "text": "The function blocklist, because it looks at every name outside a string.",
           "correct": false,
           "feedback": "The blocklist is one of the checks in `security.py`. It names what was known to be dangerous when it was written, so it is a filter and can be wrong."
         },
@@ -224,7 +224,7 @@
           "key": "a",
           "text": "`SELECT * FROM products WHERE name = 'dblink' LIMIT 20`",
           "correct": true,
-          "feedback": "`dblink` is on the blocklist, but here it is a piece of text and no call. The walk finds no blocked function."
+          "feedback": "`dblink` is on the blocklist, but here it is a piece of text and no call. The check skips strings."
         },
         {
           "key": "b",
@@ -293,7 +293,7 @@
           "key": "b",
           "text": "`check_dangerous_functions`, because the statement calls `pg_sleep`.",
           "correct": false,
-          "feedback": "The call is hidden in a string below an opaque node. `function_names()` returns nothing, so the blocklist finds nothing."
+          "feedback": "The call is hidden in a string below an opaque node. The check skips strings, so the blocklist finds nothing."
         },
         {
           "key": "c",
@@ -375,25 +375,25 @@
       ],
       "status": "reviewed",
       "updated": "2026-12-24",
-      "prompt": "Without a `DATABASE_URL`, the project's whole test run ends with `136 passed, 13 skipped`. `tests/test_security.py` on its own ends with `80 passed`. How many tests does `tests/test_server.py` contain in all, and how many of them run without a database?",
+      "prompt": "Without a `DATABASE_URL`, the project's whole test run ends with `216 passed, 13 skipped`. `tests/test_security.py` on its own ends with `156 passed`. How many tests does `tests/test_server.py` contain in all, and how many of them run without a database?",
       "answer": {
         "parts": [
           {
             "label": "tests collected in test_server.py",
-            "value": 69,
+            "value": 73,
             "tolerance": 0,
             "unit": "tests"
           },
           {
             "label": "test_server.py tests that run without a database",
-            "value": 56,
+            "value": 60,
             "tolerance": 0,
             "unit": "tests"
           }
         ]
       },
-      "precision_note": "From the runs quoted in section 10: the whole suite is 136 + 13 = 149 tests, test_security.py is 80 with no skips, so test_server.py is 149 - 80 = 69, of which 136 - 80 = 56 pass and 13 skip; the per-file run prints 56 passed, 13 skipped.",
-      "explanation": "Every skipped test is in `test_server.py`, because `test_security.py` needs no database at all. Take the 80 of the security file from the 136 that passed, and 56 server tests remain. With the 13 that were skipped, that makes 69.",
+      "precision_note": "From the runs quoted in section 10: the whole suite is 216 + 13 = 229 tests, test_security.py is 156 with no skips, so test_server.py is 229 - 156 = 73, of which 216 - 156 = 60 pass and 13 skip; the per-file run prints 60 passed, 13 skipped.",
+      "explanation": "Every skipped test is in `test_server.py`, because `test_security.py` needs no database at all. Take the 156 of the security file from the 216 that passed, and 60 server tests remain. With the 13 that were skipped, that makes 73.",
       "hints": [
         "Decide first which file the skipped tests belong to.",
         "Take the security file's number from the tests that passed, then add the skipped ones."
@@ -433,7 +433,7 @@
         ]
       },
       "precision_note": "Printed by snippets/validator_cases.py on its first line: sqlglot 30.13.0; 78 blocked functions; 13 mutation node types.",
-      "explanation": "The table in Section 6 gives both. The blocklist has 78 names, which are compared with the functions that a statement calls. The check for nested changes refuses any of thirteen node types below the root, and `exp.Command` is one of them.",
+      "explanation": "The table in Section 6 gives both. The blocklist has 78 names, and none of them may stand in a statement outside its strings. The check for nested changes refuses any of thirteen node types below the root, and `exp.Command` is one of them.",
       "hints": [
         "Both numbers are in the table of checks in Section 6."
       ]
@@ -458,7 +458,7 @@
       "answer": {
         "model": "An opaque `exp.Command` node (a `Command`), with the raw text held in a `Literal` below it.",
         "accept": [
-          "^(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|might|not sure|unsure|i think|i guess|i believe)\\b)(?![\\s\\S]*\\b(?:not|never|no|isn't|is not|rather than|instead of)\\b\\W+(?:an?\\s+|the\\s+)?(?:opaque\\s+)?(?:exp\\.)?commands?\\b)(?![\\s\\S]*\\b(?:or|either)\\b[^.;]{0,25}\\b(?:parseerror|parse error|error|literal|anonymous|select|none)\\b)(?![\\s\\S]*\\b(?:parseerror|parse error|literal|anonymous|select|none)\\b[^.;]{0,25}\\bor\\b)(?=[\\s\\S]*\\b(?:exp\\.)?commands?\\b)[\\s\\S]{3,}$"
+          "^(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|might|not sure|unsure|i think|i guess|i believe)\\b)(?![\\s\\S]*\\b(?:not|never|no|isn['\\u2018\\u2019]t|is not|rather than|instead of)\\b\\W+(?:an?\\s+|the\\s+)?(?:opaque\\s+)?(?:exp\\.)?commands?\\b)(?![\\s\\S]*\\b(?:or|either)\\b[^.;]{0,25}\\b(?:parseerror|parse error|error|literal|anonymous|select|none)\\b)(?![\\s\\S]*\\b(?:parseerror|parse error|literal|anonymous|select|none)\\b[^.;]{0,25}\\bor\\b)(?=[\\s\\S]*\\b(?:exp\\.)?commands?\\b)[\\s\\S]{3,}$"
         ]
       },
       "explanation": "`sqlglot` logs `Falling back to parsing as a 'Command'` and returns `exp.Command`, as in Section 7. That is why the project refuses this type by name and also lists it in `_MUTATIONS`.",
@@ -486,7 +486,7 @@
       "answer": {
         "model": "Annotations are hints that clients must treat as untrusted unless the server is trusted, and nothing enforces them; the tool is read-only because it acquires connections from a pool whose PostgreSQL role was granted only `SELECT` on the tables, with read-only transactions by default.",
         "accept": [
-          "^(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|might|not sure|unsure|i think|i guess|i believe)\\b)(?![\\s\\S]*\\b(?:annotations?|readonlyhint|hints?)\\b(?:(?!\\b(?:not|never|nothing|no|cannot|doesn|isn|can|won)\\b)[^.;]){0,30}\\b(?:enforces(?!\\s+nothing)|is enforced|are enforced|enforced by|guarantees|makes (?:it|the tool) read-only|prevents|blocks|stops)\\b)(?![\\s\\S]*\\bbecause of (?:the |its )?(?:annotations?|hints?|readonlyhint)\\b)(?![\\s\\S]*\\b(?:roles?|grants?|pool|privileges?)\\b[^.;]{0,20}\\b(?:only|just|merely) an? (?:backup|fallback|extra)\\b)(?![\\s\\S]*\\b(?:roles?|grants?|pool|privileges?)\\b[^.;]{0,15}\\b(?:is not|isn't|are not|aren't|does not|doesn't|do not|don't|never)\\b[^.;]{0,20}\\b(?:matter|what|the control|enforce|stop|help)\\w*)(?![\\s\\S]*\\b(?:validator|parser|sqlglot)\\b(?:(?!\\b(?:while|but|whereas|and|role|grants?|pool|not|never|only|just|merely|doesn|isn)\\b)[^.;,]){0,40}\\b(?:makes|enforces|guarantees|is what makes|is the control)\\b)(?![\\s\\S]*\\b(?:not|never|no|isn't|is not|doesn't|does not)\\b\\W+(?:(?!(?:but|annotations?|hints?|readonlyhint)\\b)\\w+\\W+){0,2}?(?:role|grants?|pool|privileges?|permissions?)\\b)(?=[\\s\\S]*\\b(?:hints?|untrusted|not trusted|advisory|unenforced|enforced|enforce|enforces|enforcement|self-reported|declarative|informational|claims?|ignored?|trust)\\b)(?=[\\s\\S]*\\b(?:roles?|grants?|granted|privileges?|permissions?|select[- ]only|only select|select and nothing else|read[- ]only (?:transactions?|pool|connections?)|pool)\\b)(?=(?:\\W*\\b\\w+\\b){6})[\\s\\S]{20,}$"
+          "^(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|might|not sure|unsure|i think|i guess|i believe)\\b)(?![\\s\\S]*\\b(?:annotations?|readonlyhint|hints?)\\b(?:(?!\\b(?:not|never|nothing|nobody|no|none|cannot|doesn|isn|can|won)\\b)[^.;]){0,30}\\b(?:enforces(?!\\s+nothing)|is enforced|are enforced|enforced by|guarantees|makes (?:it|the tool) read-only|prevents|blocks|stops)\\b)(?![\\s\\S]*\\bbecause of (?:the |its )?(?:annotations?|hints?|readonlyhint)\\b)(?![\\s\\S]*\\bthe client (?:blocks|stops|prevents)\\b)(?![\\s\\S]*\\b(?:roles?|grants?|pool|privileges?)\\b[^.;]{0,20}\\b(?:only|just|merely) an? (?:backup|fallback|extra)\\b)(?![\\s\\S]*\\b(?:roles?|grants?|pool|privileges?)\\b[^.;]{0,15}\\b(?:is not|isn['\\u2018\\u2019]t|are not|aren['\\u2018\\u2019]t|does not|doesn['\\u2018\\u2019]t|do not|don['\\u2018\\u2019]t|never)\\b[^.;]{0,20}\\b(?:matter|what|the control|enforce|stop|help)\\w*)(?![\\s\\S]*\\b(?:validator|parser|sqlglot)\\b(?:(?!\\b(?:while|but|whereas|and|role|grants?|pool|not|never|only|just|merely|doesn|isn)\\b)[^.;,]){0,40}\\b(?:makes|enforces|guarantees|is what makes|is the control)\\b)(?![\\s\\S]*\\b(?:not|never|no|isn['\\u2018\\u2019]t|is not|doesn['\\u2018\\u2019]t|does not)\\b\\W+(?:(?!(?:but|annotations?|hints?|readonlyhint)\\b)\\w+\\W+){0,2}?(?:role|grants?|pool|privileges?|permissions?)\\b)(?=[\\s\\S]*\\b(?:hints?|untrusted|not trusted|advisory|unenforced|enforced|enforce|enforces|enforcement|self-reported|declarative|informational|claims?|ignored?|trust|(?:nothing|nobody|no one|not) (?:checks?|checked|verif\\w*))\\b)(?=[\\s\\S]*\\b(?:roles?|grants?|granted|privileges?|permissions?|select[- ]only|only select|select and nothing else|read[- ]only (?:transactions?|pool|connections?)|pool)\\b)(?=(?:\\W*\\b\\w+\\b){6})[\\s\\S]{20,}$"
         ]
       },
       "explanation": "Clients must treat annotations as untrusted unless they come from a trusted server, and nothing enforces them. What makes the two read tools read-only is the pool that they borrow connections from. It logs in as a role that was granted only `SELECT` on the tables and whose transactions are read-only by default (Section 8).",

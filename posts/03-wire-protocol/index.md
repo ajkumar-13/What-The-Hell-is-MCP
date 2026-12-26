@@ -597,7 +597,7 @@ The price comes in three parts.
 
 **Bytes.** Both required keys go on every request, and usually `clientInfo` too. The `_meta` of the client in Section 9 is 183 bytes of compact JSON each time. It is the same over stdio, where one process could easily remember, because SEP-2575 wanted both transports to behave alike.
 
-**A design that no longer works.** Suppose that calling a `connect` tool makes a `query` tool appear in later lists. That is no longer allowed. A list **must not** vary per connection, or as a side effect of other requests on it. It **may** vary by the authorisation on the request, for example to show only the tools that a caller's permissions allow. So filter by credential, and not by history.
+**A design that no longer works.** The tool list of [post 02](mcp-002), which grew after a call to `connect_database`, is no longer allowed. A list **must not** vary per connection, or as a side effect of other requests on it. It **may** vary by the authorisation on the request, for example to show only the tools that a caller's permissions allow. So filter by credential, and not by history.
 
 **State that you really need.** Some work spans two calls: open something, add to it, finish it. The board has to stand somewhere.
 
@@ -662,7 +662,7 @@ A card can be illegible, or it can be fine and ask for a move that is not possib
 
 </details>
 
-**MCP defines no error code for a tool that ran and failed, because at the level of the protocol nothing failed.** (An early edition of this series said otherwise, and was wrong.)
+**MCP defines no error code for a tool that ran and failed, because at the level of the protocol nothing failed.**
 
 ![Two columns. On the left, a protocol error, caused by an unknown method, a missing metadata key or arguments that are not an object. It is carried in a JSON-RPC error object with a numeric code and no result, and the client handles it. On the right, a tool execution error, caused by a missing row, a timeout or a departure date in the past. It is carried in a successful result with isError true, and is meant for the model.](diagrams/03-error-taxonomy.svg)
 
@@ -779,7 +779,7 @@ That is the whole careful card. Around it, the file needs four small functions:
 Together, these five are a complete client for two methods. Press Run, and the script starts the server of [post 05](mcp-005) on this machine, sends `server/discover` and then `tools/list`, and stops the server again. That takes a few seconds:
 
 ```text
-server        system-info, version ""
+server        system-info, version "0.2.0"
 serverInfo    in result._meta of server/discover and of tools/list
 versions      2026-07-28
 capabilities  completions, prompts, resources, tools
@@ -800,7 +800,7 @@ You can now read all of it:
 - **`_meta`** is the price from Section 7.
 - **`terminate_process`** requires only `pid`, although it does not run without a person's approval. The caller does not supply that approval, and [post 08](mcp-008) explains why.
 
-> **Good to know.** The version in the first line is empty, although the project's own file says `0.2.0`. The server was created as `MCPServer("system-info")`, without a version, and the number in the project file never reaches the wire. If `serverInfo` should help you in a log, pass a version explicitly.
+> **Good to know.** The version in the first line is there because the server passes `version="0.2.0"` to `MCPServer`. The SDK does not look into the project's own file. Without the argument the version would be empty, and `serverInfo` would help you less in a log.
 
 [`what_can_go_wrong.py`](codebox) is the other half. It takes the same requests and breaks each in one way. You have seen all its answers but the last, a `tools/list` with nothing missing. That one brings back `HTTP 200` and the four tools, so each failure came from its one change.
 
@@ -841,7 +841,7 @@ All autumn, one copy of the server served one desk without a fault. For the open
 <details>
 <summary>Check your answer</summary>
 
-**C.** At 8:50 you promised an hour of freshness. Until 9:50 the model may still call `select_valley`, now an unknown tool, or `list_lifts` without a valley, which comes back with `isError: true`. Next time, shorten the `ttlMs` more than one old `ttlMs`, here an hour, before the change. And keep the old tool until the old lists have run out.
+**C.** At 8:50 you promised an hour of freshness. Until 9:50 the model may still call `select_valley`, now an unknown tool, or `list_lifts` without a valley, which comes back with `isError: true`. Next time, lower the `ttlMs` more than an hour before the change, because the old promise lasts that long. And keep the old tool until the old lists have run out.
 
 </details>
 

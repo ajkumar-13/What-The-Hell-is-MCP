@@ -26,14 +26,14 @@ Each project lives in the post that starts it and is a self-contained `uv` proje
 
 | Project | Directory | Tests | Main module |
 |---|---|---|---|
-| First server | `posts/05-first-server/snippets/project/first-server` | 22 | `system_info` |
-| Client and host | `posts/10-mcp-client/snippets/project/mcp-client` | 68 | `mcp_host` |
-| Database analyst | `posts/13-database-analyst/snippets/project/postgres-analyst` | 89, 12 skipped | `pg_analyst` |
-| DevOps responder | `posts/15-devops-responder/snippets/project/devops-responder` | 78 | `k8s_responder` |
-| Research browser | `posts/17-research-browser/snippets/project/research-browser` | 75, 1 skipped | `research_browser` |
-| Authorization | `posts/20-authorization/snippets/project/auth` | 22 | `auth_demo`, `toy_as` |
-| Knowledge base | `posts/23-multi-client/snippets/project/knowledge-base` | 51 | `knowledge_base` |
-| Apps | `posts/24-mcp-apps-and-frontier/snippets/project/mcp-app` | 11 | `mcp_app_demo` |
+| First server | `posts/05-first-server/snippets/project/first-server` | 29 | `system_info` |
+| Client and host | `posts/10-mcp-client/snippets/project/mcp-client` | 180 | `mcp_host` |
+| Database analyst | `posts/13-database-analyst/snippets/project/postgres-analyst` | 216, 13 skipped | `pg_analyst` |
+| DevOps responder | `posts/15-devops-responder/snippets/project/devops-responder` | 132 | `k8s_responder` |
+| Research browser | `posts/17-research-browser/snippets/project/research-browser` | 208, 1 skipped | `research_browser` |
+| Authorisation | `posts/20-authorization/snippets/project/auth` | 27 | `auth_demo`, `toy_as` |
+| Knowledge base | `posts/23-multi-client/snippets/project/knowledge-base` | 67 | `knowledge_base` |
+| Apps | `posts/24-mcp-apps-and-frontier/snippets/project/mcp-app` | 13 | `mcp_app_demo` |
 
 In any of those directories:
 
@@ -47,7 +47,7 @@ uv run python -m <main module> --http       # Streamable HTTP on 127.0.0.1:8000
 The client project depends on the first server's by relative path, so syncing one syncs both. Its command line:
 
 ```bash
-uv run python -m mcp_host list                    # the catalog of servers.example.json
+uv run python -m mcp_host list                    # the catalogue of servers.example.json
 uv run python -m mcp_host inspect system-info     # one server's tools, resources and prompts
 uv run python -m mcp_host demo                    # the whole host loop, scripted model, no key
 uv run python -m mcp_host call terminate_process --args '{"pid": 999999}'
@@ -63,7 +63,7 @@ The database analyst's `docker-compose.yml` starts PostgreSQL 17 on 127.0.0.1:54
 cd posts/13-database-analyst/snippets/project/postgres-analyst
 docker compose up -d
 cp .env.example .env
-uv run --extra dev pytest                         # the twelve needs_database tests now run
+uv run --extra dev pytest                         # the thirteen needs_database tests now run
 cd -
 uv run python posts/13-database-analyst/snippets/jobs/against_postgres.py
 uv run python posts/14-database-writes/snippets/jobs/live_lab.py
@@ -71,7 +71,7 @@ uv run python posts/14-database-writes/snippets/jobs/live_lab.py
 
 ### Posts 15 and 16: a cluster
 
-`uv run python -m k8s_responder --context <kubeconfig context>`, with `--max-replicas` and `--protect` to tighten the guards.
+`uv run python -m k8s_responder --context <kubeconfig context>`, with `--max-replicas` and `--protect` to tighten the guards. A value that it cannot read stops the start.
 
 ### Posts 17 and 18: a browser and a provider
 
@@ -117,11 +117,11 @@ uv run python ../series-standard/tools/build_questions_html.py .         # quest
 
 ## The website's code panel (for the axonn.in team)
 
-This section lists what the server needs so that the Run button works on the 118 scripts the posts show, which are the `.py` files at the top level of each `snippets/` folder. All 118 were run on 2026-12-22 on the author's Windows laptop with the locked environment, from a copy of the committed files, each from its own folder, with connections to other machines refused and no API key set. All exited normally and printed a result. Nothing was run on Linux.
+This section lists what the server needs so that the Run button works on the 120 scripts the posts show, which are the `.py` files at the top level of each `snippets/` folder. The 118 that existed on 2026-12-22 were run on that day on the author's Windows laptop with the locked environment, from a copy of the committed files, each from its own folder, with connections to other machines refused and no API key set. All exited normally and printed a result. On 2026-12-24 all 120 were run again, from the series root and with the validator, and all exited normally. Nothing was run on Linux.
 
 ### Files
 
-**The whole `posts/` folder is needed, not only the open post's `snippets/`.** Most scripts import a project, and often one from another post: posts 05 to 12 use the first server in post 05, posts 13 and 14 use the database analyst in post 13, posts 15 and 16 use the DevOps responder in post 15, posts 17 and 18 use the research browser in post 17, and post 21 uses the authorization project in post 20. Post 05's `http_discover.py` runs post 03's `raw_discover.py`. The scripts find these by their own position in the repository, and the projects need no installation of their own.
+**The whole `posts/` folder is needed, not only the open post's `snippets/`.** Most scripts import a project, and often one from another post: posts 05 to 12 use the first server in post 05, posts 13 and 14 use the database analyst in post 13, posts 15 and 16 use the DevOps responder in post 15, posts 17 and 18 use the research browser in post 17, and post 21 uses the authorisation project in post 20. Post 05's `http_discover.py` runs post 03's `raw_discover.py`. The scripts find these by their own position in the repository, and the projects need no installation of their own.
 
 No script writes into the repository, so it can be mounted read-only.
 
@@ -135,8 +135,8 @@ uv sync --frozen          # creates .venv/ in the series root; then use .venv/bi
 
 | Package | Version tested | Needed by |
 |---|---|---|
-| `mcp[cli]` | 2.3.0 | 105 scripts, from post 04 on |
-| `psutil` | 7.2.2 | 34 scripts, in posts 05 to 12, 21 and 22 |
+| `mcp[cli]` | 2.3.0 | most scripts, from post 04 on |
+| `psutil` | 7.2.2 | scripts in posts 05 to 12, 21 and 22 |
 | `httpx` | 0.28.1 | 11 scripts |
 | `asyncpg` and `sqlglot` | 0.32.0 and 30.13.0 | posts 13 and 14 |
 | `kubernetes` | 36.0.3 | posts 15 and 16 |
@@ -144,7 +144,7 @@ uv sync --frozen          # creates .venv/ in the series root; then use .venv/bi
 | `playwright` | 1.61.0 | post 17 `browse_tools.py` |
 | `pyjwt` | 2.13.0 | post 20, and post 21 `health_route.py` |
 | `tzdata` | 2026.3 | post 24 |
-| `pytest` and `pytest-asyncio` | 9.1.1 and 1.4.0 | 18 scripts in posts 15 to 18, which load a project's `tests/conftest.py` |
+| `pytest` and `pytest-asyncio` | 9.1.1 and 1.4.0 | 22 scripts in posts 15 to 18 and 20, which load a project's `tests/conftest.py` |
 
 ### Programs
 

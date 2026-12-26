@@ -172,7 +172,7 @@ You know this failure from post 08. The slip is sealed, and by default each proc
 So all replicas get the same key. Ours read it at startup from the file named in `SYSTEM_INFO_REQUEST_STATE_KEY_FILE` ([`request_state.py`](codebox)), and one line in [`app.py`](codebox) passes it on:
 
 ```python
-mcp = MCPServer("system-info", request_state_security=request_state_security())
+mcp = MCPServer("system-info", version="0.2.0", request_state_security=request_state_security())
 ```
 
 With one file for both, the same retry succeeds on B:

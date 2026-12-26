@@ -72,7 +72,7 @@ def accessors() -> None:
 def fallback() -> None:
     print("\n== only DATABASE_URL set ==")
     saved = dict(os.environ)
-    os.environ["DATABASE_URL"] = "postgresql://mcp_readonly:readonly_password@localhost:5432/analytics"
+    os.environ["DATABASE_URL"] = "postgresql://mcp_readonly:readonly_password@127.0.0.1:5432/analytics"
     os.environ.pop("DATABASE_WRITE_URL", None)
     write_url = os.getenv("DATABASE_WRITE_URL", os.getenv("DATABASE_URL"))
     print(f"the first edition's write URL: {write_url}")

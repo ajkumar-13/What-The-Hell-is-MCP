@@ -19,9 +19,10 @@ on every round of the exchange. Put a live replica count or a timestamp in the
 message and the second round renders a different question, the digest stops
 matching, the answer looks stale, and the call loops until it hits
 `input_required_max_rounds`. So restart and scale build their question from the
-arguments alone. A rollback also names the revision it will restore, with its
-images, which has to be looked up. Those change only when somebody deploys, rolls
-back or cleans up, and then the human should be asked again. What the cluster
+arguments and the name of the cluster, which stays the same while the server
+runs. A rollback also names the revision it will restore, with its images, which
+has to be looked up. Those change only when somebody deploys, rolls back or
+cleans up, and then the human should be asked again. What the cluster
 looked like before and after is read in the tool body and returned in the result.
 
 **Blast-radius limits are checked in the resolver, before the human is asked.**
@@ -55,7 +56,15 @@ from mcp_types import ToolAnnotations
 from pydantic import BaseModel, Field
 
 from .app import log, mcp
-from .cluster import ClusterError, PolicyError, call, current, limits, timestamp
+from .cluster import (
+    ClusterError,
+    PolicyError,
+    call,
+    current,
+    guard_name,
+    limits,
+    timestamp,
+)
 
 REVISION_ANNOTATION = "deployment.kubernetes.io/revision"
 CHANGE_CAUSE_ANNOTATION = "kubernetes.io/change-cause"
@@ -122,11 +131,12 @@ class Approval(BaseModel):
 class ChangePreview:
     """What a remediation will do, in the words the human is asked to approve.
 
-    Built from the tool's arguments and, for a rollback, from the revision it will
-    restore. Nothing in here follows the state of the pods, which is what keeps
-    the rendered question the same across rounds of the approval exchange.
+    Built from the cluster's name, the tool's arguments and, for a rollback, the
+    revision it will restore. Nothing in here follows the state of the pods, which
+    keeps the rendered question the same across rounds of the approval exchange.
     """
 
+    cluster: str
     operation: str
     target: str
     namespace: str
@@ -144,6 +154,7 @@ class ChangePreview:
             [
                 "Approve this change to the cluster?",
                 "",
+                f"  cluster:      {self.cluster}",
                 f"  operation:    {self.operation}",
                 f"  target:       {self.target}",
                 f"  namespace:    {self.namespace}",
@@ -158,38 +169,6 @@ class ChangePreview:
 # --------------------------------------------------------------------------
 # Blast-radius guards
 # --------------------------------------------------------------------------
-
-
-# The rules of the API server (IsDNS1123Label and IsDNS1123Subdomain in
-# apimachinery's pkg/util/validation). A namespace is a label, and pods and
-# deployments are subdomains: labels joined by single dots.
-_LABEL = "[a-z0-9]([-a-z0-9]*[a-z0-9])?"
-_LABEL_NAME = re.compile(_LABEL)
-_SUBDOMAIN_NAME = re.compile(rf"{_LABEL}(\.{_LABEL})*")
-
-
-def guard_name(kind: str, name: str) -> None:
-    """Refuse a name that no Kubernetes object of this kind can have.
-
-    The names come from the model and stand in the question and in the URL. A line
-    break could add a line of its own to the question, and ".." could point the
-    URL at another object. No valid name contains either.
-    """
-    if kind == "namespace":
-        pattern, longest, allowed = _LABEL_NAME, 63, "lowercase letters, digits and '-'"
-    else:
-        pattern, longest, allowed = (
-            _SUBDOMAIN_NAME,
-            253,
-            "lowercase letters, digits, '-' and single dots",
-        )
-    if len(name) <= longest and pattern.fullmatch(name):
-        return
-    shown = name if len(name) <= 80 else name[:80] + "..."
-    raise PolicyError(
-        f"Refused. {shown!r} is not a valid {kind} name. Kubernetes allows at most "
-        f"{longest} characters: {allowed}, with a letter or digit at both ends."
-    )
 
 
 def guard_namespace(namespace: str) -> None:
@@ -344,8 +323,9 @@ NOT_RESTORED_BY_ROLLBACK = [
 # --------------------------------------------------------------------------
 
 
-def preview_restart(pod_name: str, namespace: str) -> ChangePreview:
+def preview_restart(pod_name: str, namespace: str, cluster: str) -> ChangePreview:
     return ChangePreview(
+        cluster=cluster,
         operation="restart pod",
         target=f"pod/{pod_name}",
         namespace=namespace,
@@ -367,8 +347,11 @@ def preview_restart(pod_name: str, namespace: str) -> ChangePreview:
     )
 
 
-def preview_scale(deployment_name: str, replicas: int, namespace: str) -> ChangePreview:
+def preview_scale(
+    deployment_name: str, replicas: int, namespace: str, cluster: str
+) -> ChangePreview:
     return ChangePreview(
+        cluster=cluster,
         operation="scale deployment",
         target=f"deployment/{deployment_name}",
         namespace=namespace,
@@ -407,9 +390,10 @@ class RollbackTarget:
 
 
 def preview_rollback(
-    deployment_name: str, namespace: str, target: RollbackTarget
+    deployment_name: str, namespace: str, target: RollbackTarget, cluster: str
 ) -> ChangePreview:
     return ChangePreview(
+        cluster=cluster,
         operation="roll back deployment",
         target=f"deployment/{deployment_name}",
         namespace=namespace,
@@ -441,23 +425,24 @@ def preview_rollback(
 # --------------------------------------------------------------------------
 
 
-def confirm_restart(pod_name: str, namespace: str) -> Elicit[Approval]:
+async def confirm_restart(pod_name: str, namespace: str) -> Elicit[Approval]:
     guard_name("namespace", namespace)
     guard_name("pod", pod_name)
     guard_namespace(namespace)
-    return Elicit(preview_restart(pod_name, namespace).as_question(), Approval)
+    preview = preview_restart(pod_name, namespace, (await current()).describe)
+    return Elicit(preview.as_question(), Approval)
 
 
-def confirm_scale(
+async def confirm_scale(
     deployment_name: str, replicas: int, namespace: str
 ) -> Elicit[Approval]:
     guard_name("namespace", namespace)
     guard_name("deployment", deployment_name)
     guard_namespace(namespace)
     guard_replicas(replicas)
-    return Elicit(
-        preview_scale(deployment_name, replicas, namespace).as_question(), Approval
-    )
+    cluster = (await current()).describe
+    preview = preview_scale(deployment_name, replicas, namespace, cluster)
+    return Elicit(preview.as_question(), Approval)
 
 
 async def find_rollback_target(
@@ -514,14 +499,14 @@ async def find_rollback_target(
     return target_from(found)
 
 
-def confirm_rollback(
+async def confirm_rollback(
     deployment_name: str,
     namespace: str,
     target: Annotated[RollbackTarget, Resolve(find_rollback_target)],
 ) -> Elicit[Approval]:
-    return Elicit(
-        preview_rollback(deployment_name, namespace, target).as_question(), Approval
-    )
+    cluster = (await current()).describe
+    preview = preview_rollback(deployment_name, namespace, target, cluster)
+    return Elicit(preview.as_question(), Approval)
 
 
 def _refusal(approval: ElicitationResult[Approval], what: str) -> str | None:
@@ -749,7 +734,8 @@ async def restart_pod(
         pod_name: Exact pod name, for example "checkout-7d8f9-abc12".
         namespace: Kubernetes namespace. Defaults to "default".
     """
-    preview = preview_restart(pod_name, namespace)
+    conn = await current()
+    preview = preview_restart(pod_name, namespace, conn.describe)
 
     refused = _refusal(approval, f"deleting pod {pod_name}")
     if refused is not None:
@@ -764,7 +750,6 @@ async def restart_pod(
             warnings=[],
         )
 
-    conn = await current()
     try:
         pod = await call(
             conn.core_v1.read_namespaced_pod, name=pod_name, namespace=namespace
@@ -896,7 +881,8 @@ async def scale_deployment(
             maximum, which defaults to 20.
         namespace: Kubernetes namespace. Defaults to "default".
     """
-    preview = preview_scale(deployment_name, replicas, namespace)
+    conn = await current()
+    preview = preview_scale(deployment_name, replicas, namespace, conn.describe)
 
     refused = _refusal(
         approval, f"scaling {deployment_name} to {replicas} replica(s)"
@@ -915,7 +901,6 @@ async def scale_deployment(
             warnings=[],
         )
 
-    conn = await current()
     deployment = await fetch_deployment(deployment_name, namespace)
     previous = (
         deployment.spec.replicas
@@ -1086,7 +1071,8 @@ async def rollback_deployment(
             revision immediately before the current one. Use
             `get_rollout_history` to see what is available.
     """
-    preview = preview_rollback(deployment_name, namespace, target)
+    conn = await current()
+    preview = preview_rollback(deployment_name, namespace, target, conn.describe)
 
     refused = _refusal(
         approval, f"rolling {deployment_name} back to revision {target.revision}"
@@ -1098,7 +1084,6 @@ async def rollback_deployment(
 
     # Look again. The target was found before the question on a connection that
     # asks in the middle of the call, and a moment ago on one that retries.
-    conn = await current()
     deployment = await fetch_deployment(deployment_name, namespace)
     current_revision = revision_of(deployment)
     previous_images = images_of(

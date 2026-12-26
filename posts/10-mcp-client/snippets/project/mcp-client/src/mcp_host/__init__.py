@@ -16,12 +16,19 @@ The split by module:
     permissions.py   the gate                             (post 11)
     providers.py     the LLMProvider protocol             (post 11)
     loop.py          the tool-execution loop              (post 11)
+    terminal.py      printing text that a server wrote    (both)
 """
 
 from __future__ import annotations
 
 from .catalog import CatalogEntry, ServerPool, ToolCatalog, UnknownTool, open_pool
-from .connection import ServerConnection, ServerSpec, load_config, open_connection
+from .connection import (
+    ServerConnection,
+    ServerSpec,
+    ServerUnavailable,
+    load_config,
+    open_connection,
+)
 from .interactive import (
     ConsoleResponder,
     ScriptedResponder,
@@ -46,6 +53,7 @@ from .providers import (
     LLMProvider,
     LLMReply,
     ProviderUnavailable,
+    RequestFailed,
     ScriptedProvider,
     ToolCall,
     ToolResult,
@@ -65,11 +73,13 @@ __all__ = [
     "PermissionPolicy",
     "PermissionRequest",
     "ProviderUnavailable",
+    "RequestFailed",
     "ScriptedProvider",
     "ScriptedResponder",
     "ServerConnection",
     "ServerPool",
     "ServerSpec",
+    "ServerUnavailable",
     "ToolCall",
     "ToolCatalog",
     "ToolLoop",

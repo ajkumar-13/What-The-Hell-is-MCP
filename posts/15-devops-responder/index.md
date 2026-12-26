@@ -163,8 +163,12 @@ async def call(fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Any:
     here it is running on the event loop, and the transport is frozen for as
     long as the API server takes to answer.
     """
+    if "namespace" in kwargs:
+        guard_name("namespace", kwargs["namespace"])
+    if "name" in kwargs:
+        guard_name("object", kwargs["name"])
     try:
-        return await asyncio.to_thread(fn, *args, **kwargs)
+        return await asyncio.to_thread(fn, *args, _request_timeout=_TIMEOUT, **kwargs)
     except ApiException as exc:
         raise ClusterError(
             f"Kubernetes API error {exc.status} {exc.reason}".strip(),
@@ -174,13 +178,15 @@ async def call(fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Any:
     except urllib3.exceptions.HTTPError as exc:
         if isinstance(getattr(exc, "reason", None), _NEVER_SENT):
             raise ClusterError(f"Could not reach the Kubernetes API: {exc}") from exc
+        if fn.__name__.strip("_").startswith(("read", "list")):
+            raise ClusterError(f"No answer from the Kubernetes API to a read: {exc}") from exc
         raise ClusterError(
-            f"The connection to the Kubernetes API broke: {exc}. If this call was a "
-            "change, it may have been made. Look before you repeat it."
+            f"No answer from the Kubernetes API: {exc}. This was a change, and it may "
+            "have been made. Look before you repeat it."
         ) from exc
 ```
 
-Every tool in the package goes through it, so errors are translated in one place. The last branch matters for post 16: when a connection breaks after a change was sent, nobody knows whether the change was made. Of an API error it keeps only the status and the reason, so the API's own explanation of a 403 or a 400 is lost. And it sets no time limit: an API server that never answers keeps one thread waiting. (Older code uses `loop.run_in_executor`, which does not pass on keyword arguments.)
+Every tool in the package goes through it, so names are checked and errors translated in one place. A namespace called `..` would otherwise list the pods of the whole cluster. The client itself waits for ever, so `_TIMEOUT` ends an attempt after 15 silent seconds, and a read gets four attempts. The last branch matters for post 16: if no answer comes, nobody knows whether a change was made. Of an API error, `call` keeps only the status and the reason, so the API's own explanation of a 403 or a 400 is lost.
 
 > **Predict first.** Python's global interpreter lock (GIL) lets only one thread at a time run Python code. A client sends two `list_pods` calls at the same moment. Each goes through `call` to a thread of its own, and the API takes half a second to answer each. When are both answered?
 >
@@ -297,7 +303,7 @@ mutating API verbs in each module's source:
   remediate.py  delete_namespaced, patch_namespaced
 ```
 
-It looks crude, and it is useful. It fails for any tool or helper in these two files that uses one of the four names.
+The search fails for any tool or helper in these two files that uses one of the four names.
 
 There is no `--read-only` switch. The writing tools exist because [`__init__.py`](codebox) imports `remediate`. Without that line they are not there at all, which is stronger than a switch that some code has to obey.
 
@@ -582,7 +588,7 @@ And if no check matches? If the pod is in phase `Running` or `Succeeded` and eac
 
 ## 9. Make it run: the project and the scripts behind this post
 
-The project serves stdio, which is what a desktop host starts, and `--context` chooses the cluster from your kubeconfig. Its 110 tests cover this post and post 16, take a few seconds, and need no Kubernetes.
+The project serves stdio, which is what a desktop host starts, and `--context` chooses the cluster from your kubeconfig. Its 132 tests cover this post and post 16, take a few seconds, and need no Kubernetes.
 
 `tests/conftest.py` holds the fake cluster, which `cluster.use()` puts in place of the real one. Two decisions above all make it worth having:
 

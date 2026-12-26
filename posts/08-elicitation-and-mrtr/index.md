@@ -188,7 +188,7 @@ The rules that matter most come back below, at the step where each one bites.
 
 ## 4. The complete message loop
 
-Now let's watch it happen. [`mrtr_wire.py`](codebox) starts the server of [post 05](mcp-005) and talks to it over plain Hypertext Transfer Protocol (HTTP), with every message written by hand. We ask it to end process `999999`, which does not exist, so nothing gets hurt.
+Now let's watch it happen. [`mrtr_wire.py`](codebox) starts the server of [post 05](mcp-005) and talks to it over plain Hypertext Transfer Protocol (HTTP), with every message written by hand. We ask it to end process `999999`, which almost certainly does not exist, so nothing gets hurt.
 
 ### Message 1: the model calls the tool
 
@@ -289,7 +289,7 @@ The status is HTTP `200`. The script shortens `requestState` for printing. The r
     "_meta": {
       "io.modelcontextprotocol/serverInfo": {
         "name": "system-info",
-        "version": ""
+        "version": "0.2.0"
       }
     }
   }
@@ -377,7 +377,7 @@ The server checks the state, takes out the answer, and only now runs the body of
     "_meta": {
       "io.modelcontextprotocol/serverInfo": {
         "name": "system-info",
-        "version": ""
+        "version": "0.2.0"
       }
     }
   }
@@ -429,7 +429,7 @@ Both refusals carry the code `-32602` (`Invalid params`) and look identical on p
   mcp.server.request_state: requestState rejected on tools/call: seal
 ```
 
-> **Tip.** When you see `Invalid or expired requestState`, go straight to the server's log. No amount of staring at the client's side will help, because the reason is never sent there.
+> **Tip.** When you see `Invalid or expired requestState`, go straight to the server's log. The reason is never sent to the client.
 
 ### One key for all workers
 
@@ -511,7 +511,7 @@ Next, a **resolver**: the function that fills in the parameter. It does not ask 
 ```python
 def _confirm_terminate(pid: int) -> Elicit[TerminateConfirmation]:
     try:
-        name = psutil.Process(pid).name()
+        name = printable(psutil.Process(pid).name())
     except (psutil.NoSuchProcess, psutil.AccessDenied):
         name = "unknown"
 
@@ -521,7 +521,7 @@ def _confirm_terminate(pid: int) -> Elicit[TerminateConfirmation]:
     )
 ```
 
-The resolver wants a `pid`, and the SDK passes the tool's own argument of that name. Last, the tool, without its annotations, docstring and comments:
+`printable` is the helper from post 05 for odd names. The resolver wants a `pid`, and the SDK passes the tool's own argument of that name. Last, the tool, without its annotations, docstring and comments:
 
 ```python
 def terminate_process(
@@ -541,7 +541,7 @@ def terminate_process(
         return f"Not terminated. The user answered no for process {pid}."
 ```
 
-After these lines the tool ends the process. It reads as if the answer had been there all along. The SDK does the returning and the retrying around it.
+After these lines the tool ends the process, unless that is the server itself or a program that started it. The SDK does the returning and the retrying.
 
 [`published_schema.py`](codebox) compares the function with what the model is told about it:
 
@@ -742,7 +742,7 @@ Five more habits make a question worth asking:
 
 ## 11. Make it run: the project and the scripts behind this post
 
-The tool belongs to the server that you built in [post 05](mcp-005), whose 22 tests include seven for this tool. Seven scripts in the [code panel](codebox) print what this post quotes. Press Run on any of them: each takes a few seconds, stops whatever it started, and ends no real process.
+The tool belongs to the server that you built in [post 05](mcp-005), whose 29 tests include ten for this tool. Seven scripts in the [code panel](codebox) print what this post quotes. Press Run on any of them: each takes a few seconds, stops whatever it started, and ends no real process.
 
 - [`naive_tools.py`](codebox): the flag that the model fills in (Section 1).
 - [`mrtr_wire.py`](codebox): the four messages, and three requests that are refused (Sections 4 and 5).

@@ -11,8 +11,8 @@ Three jobs live here.
    answers. `call()` below is the only sanctioned way to reach the API, and it
    hands the blocking work to a worker thread with `asyncio.to_thread`.
 3. **Blast-radius policy.** Maximum replica count and the set of namespaces the
-   writing tools refuse to touch. Reads are never restricted: you want to be
-   able to look at kube-system. Writes are.
+   writing tools refuse to touch. Reads are not restricted by it: you want to be
+   able to look at kube-system.
 
 A note on `asyncio.to_thread` versus the older
 `asyncio.get_event_loop().run_in_executor(None, ...)`: inside a coroutine
@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable
@@ -69,6 +70,43 @@ class PolicyError(ClusterError):
 
 
 # --------------------------------------------------------------------------
+# Names
+# --------------------------------------------------------------------------
+
+
+# The rules of the API server (IsDNS1123Label and IsDNS1123Subdomain in
+# apimachinery's pkg/util/validation). A namespace is a label, and pods and
+# deployments are subdomains: labels joined by single dots.
+_LABEL = "[a-z0-9]([-a-z0-9]*[a-z0-9])?"
+_LABEL_NAME = re.compile(_LABEL)
+_SUBDOMAIN_NAME = re.compile(rf"{_LABEL}(\.{_LABEL})*")
+
+
+def guard_name(kind: str, name: str) -> None:
+    """Refuse a name that no Kubernetes object of this kind can have.
+
+    The names come from the model and stand in the URL and, for a change, in the
+    question. A line break could add a line of its own to the question, and ".."
+    could point the URL at another object. No valid name contains either.
+    """
+    if kind == "namespace":
+        pattern, longest, allowed = _LABEL_NAME, 63, "lowercase letters, digits and '-'"
+    else:
+        pattern, longest, allowed = (
+            _SUBDOMAIN_NAME,
+            253,
+            "lowercase letters, digits, '-' and single dots",
+        )
+    if len(name) <= longest and pattern.fullmatch(name):
+        return
+    shown = name if len(name) <= 80 else name[:80] + "..."
+    raise PolicyError(
+        f"Refused. {shown!r} is not a valid {kind} name. Kubernetes allows at most "
+        f"{longest} characters: {allowed}, with a letter or digit at both ends."
+    )
+
+
+# --------------------------------------------------------------------------
 # Limits
 # --------------------------------------------------------------------------
 
@@ -85,7 +123,9 @@ class Limits:
 
     Every one of these is a deliberate refusal to let a model do something at a
     scale nobody asked for. They are read from the environment at import time so
-    an operator can tighten them without touching code.
+    an operator can tighten them without touching code. A value that cannot be
+    read stops the server: falling back to the default would lift a limit that
+    the operator believes is in force.
     """
 
     max_replicas: int = 20
@@ -99,29 +139,49 @@ class Limits:
     high_restart_count: int = 3
 
 
-def _int_env(name: str, fallback: int) -> int:
-    raw = os.environ.get(name, "").strip()
-    if not raw:
-        return fallback
+def read_count(setting: str, raw: str, lowest: int = 0) -> int:
+    """A limit as a whole number, or a ValueError that names the setting."""
     try:
-        return int(raw)
+        value = int(raw)
     except ValueError:
-        log.warning("ignoring %s=%r, not an integer", name, raw)
-        return fallback
+        value = lowest - 1
+    if value < lowest:
+        raise ValueError(f"{setting} must be a whole number from {lowest}, not {raw!r}")
+    return value
+
+
+def read_namespaces(setting: str, raw: str) -> frozenset[str]:
+    """A comma-separated list of namespaces, or a ValueError that names the setting."""
+    names = frozenset(n.strip() for n in raw.split(",") if n.strip())
+    if not names:
+        raise ValueError(f"{setting} names no namespace")
+    for name in names:
+        try:
+            guard_name("namespace", name)
+        except PolicyError as exc:
+            raise ValueError(f"{setting}: {exc}") from exc
+    return names
 
 
 def _limits_from_env() -> Limits:
-    protected = os.environ.get("K8S_RESPONDER_PROTECTED_NAMESPACES")
-    if protected is None:
-        names = frozenset(_DEFAULT_PROTECTED)
-    else:
-        names = frozenset(n.strip() for n in protected.split(",") if n.strip())
-
+    env = os.environ
     return Limits(
-        max_replicas=_int_env("K8S_RESPONDER_MAX_REPLICAS", 20),
-        protected_namespaces=names,
-        max_tail_lines=_int_env("K8S_RESPONDER_MAX_TAIL_LINES", 500),
-        max_log_bytes=_int_env("K8S_RESPONDER_MAX_LOG_BYTES", 40_000),
+        max_replicas=read_count(
+            "K8S_RESPONDER_MAX_REPLICAS", env.get("K8S_RESPONDER_MAX_REPLICAS", "20")
+        ),
+        protected_namespaces=read_namespaces(
+            "K8S_RESPONDER_PROTECTED_NAMESPACES",
+            env.get("K8S_RESPONDER_PROTECTED_NAMESPACES", ",".join(_DEFAULT_PROTECTED)),
+        ),
+        max_tail_lines=read_count(
+            "K8S_RESPONDER_MAX_TAIL_LINES", env.get("K8S_RESPONDER_MAX_TAIL_LINES", "500"), 1
+        ),
+        # `get_logs` never cuts a log below 1,000 bytes, so the limit starts there.
+        max_log_bytes=read_count(
+            "K8S_RESPONDER_MAX_LOG_BYTES",
+            env.get("K8S_RESPONDER_MAX_LOG_BYTES", "40000"),
+            1_000,
+        ),
     )
 
 
@@ -150,7 +210,8 @@ class Connection:
 
     Holding the API objects in a value rather than reaching for a module-level
     singleton is what makes the test suite possible: `use()` swaps in a fake
-    pair and nothing else in the package knows the difference.
+    pair and nothing else in the package knows the difference. `describe` stands in
+    every approval question, so that a person sees which cluster will change.
     """
 
     core_v1: Any
@@ -162,6 +223,10 @@ class Connection:
 # urllib3 sends a request again if the connection breaks before the answer comes,
 # and by default it does that with DELETE too. Only a read may be repeated here.
 _RETRIES = urllib3.Retry(3, allowed_methods=frozenset({"GET"}))
+
+# Seconds to wait for a connection, and then for the next bytes of an answer. The
+# client itself has no limit. These count for one attempt, and a read gets four.
+_TIMEOUT = (5, 15)
 
 # With one of these, no request has left this machine.
 _NEVER_SENT = (
@@ -179,6 +244,11 @@ def connect(context: str | None = None) -> Connection:
     In-cluster configuration is tried first, because when this server runs as a
     pod that is the only correct answer. Falling through to a developer's
     kubeconfig inside a cluster would be both surprising and wrong.
+
+    A kubeconfig can name a login helper, a program that fetches the credentials.
+    The client waits for it without a time limit, and `_TIMEOUT` does not cover it.
+    So a helper that hangs, or waits for somebody to log in, holds up every tool.
+    Log in with `kubectl` first.
     """
     try:
         config.load_incluster_config()
@@ -186,30 +256,26 @@ def connect(context: str | None = None) -> Connection:
         active = ""
     except config.ConfigException:
         try:
-            contexts, active_context = config.list_kube_config_contexts()
+            # Only without a chosen context does the file need a current one.
+            active = context or config.list_kube_config_contexts()[1]["name"]
+            config.load_kube_config(context=active)
         except config.ConfigException as exc:
+            if context:
+                raise ClusterError(
+                    f"The kubeconfig context {context!r} cannot be used. "
+                    f"Underlying error: {exc}"
+                ) from exc
             raise ClusterError(
                 "No Kubernetes credentials. This server needs either an "
                 "in-cluster service account or a kubeconfig file. "
                 f"Underlying error: {exc}"
             ) from exc
-
-        names = [c["name"] for c in (contexts or [])]
-        if context:
-            if context not in names:
-                raise ClusterError(
-                    f"Context {context!r} is not in the kubeconfig. "
-                    f"Available contexts: {', '.join(names) or 'none'}."
-                )
-            config.load_kube_config(context=context)
-            active = context
-        else:
-            config.load_kube_config()
-            active = (active_context or {}).get("name", "")
-        where = f"kubeconfig context {active or 'default'}"
+        where = f"kubeconfig context {active!r}"
 
     configuration = client.Configuration.get_default_copy()
     configuration.retries = _RETRIES
+    # The name of a context is only a label in one file. The address says more.
+    where += f" ({configuration.host})"
     api = client.ApiClient(configuration)
     conn = Connection(
         core_v1=client.CoreV1Api(api),
@@ -257,8 +323,12 @@ async def call(fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Any:
     here it is running on the event loop, and the transport is frozen for as
     long as the API server takes to answer.
     """
+    if "namespace" in kwargs:
+        guard_name("namespace", kwargs["namespace"])
+    if "name" in kwargs:
+        guard_name("object", kwargs["name"])
     try:
-        return await asyncio.to_thread(fn, *args, **kwargs)
+        return await asyncio.to_thread(fn, *args, _request_timeout=_TIMEOUT, **kwargs)
     except ApiException as exc:
         raise ClusterError(
             f"Kubernetes API error {exc.status} {exc.reason}".strip(),
@@ -268,9 +338,11 @@ async def call(fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Any:
     except urllib3.exceptions.HTTPError as exc:
         if isinstance(getattr(exc, "reason", None), _NEVER_SENT):
             raise ClusterError(f"Could not reach the Kubernetes API: {exc}") from exc
+        if fn.__name__.strip("_").startswith(("read", "list")):
+            raise ClusterError(f"No answer from the Kubernetes API to a read: {exc}") from exc
         raise ClusterError(
-            f"The connection to the Kubernetes API broke: {exc}. If this call was a "
-            "change, it may have been made. Look before you repeat it."
+            f"No answer from the Kubernetes API: {exc}. This was a change, and it may "
+            "have been made. Look before you repeat it."
         ) from exc
 
 

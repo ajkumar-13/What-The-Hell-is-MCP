@@ -20,9 +20,16 @@ import pathlib
 import pytest
 from mcp import Client
 
-from conftest import ARTICLE_URL, MISSING_URL, PORTAL_URL, SPA_URL, FixtureFetcher
+from conftest import (
+    ARTICLE_URL,
+    MISSING_URL,
+    PORTAL_URL,
+    SPA_URL,
+    FixtureFetcher,
+    blank_png,
+)
 from research_browser import mcp, research, tools
-from research_browser.browser import PageResult, browser
+from research_browser.browser import PageResult, ScreenshotResult, browser
 from research_browser.cache import cache
 from research_browser.research import (
     Budget,
@@ -147,6 +154,17 @@ async def test_browse_url_caps_what_it_returns_and_says_so() -> None:
     assert data["word_count"] > 100
 
 
+@pytest.mark.parametrize("word", ["会場は一九一一年に建てられました。", "Title"])
+async def test_the_limit_of_browse_url_holds_without_spaces(word: str) -> None:
+    browser.use(OnePage(f"<html><body><article><p>{word * 5_000}</p></article></body></html>"))
+    async with Client(mcp) as c:
+        result = await c.call_tool("browse_url", {"url": ARTICLE_URL, "max_words": 100})
+
+    data = result.structured_content
+    assert len(data["text"]) == 100 * tools.CHARS_PER_WORD
+    assert data["truncated"] is True
+
+
 async def test_the_second_browse_of_a_url_is_served_from_the_cache() -> None:
     async with Client(mcp) as c:
         first = await c.call_tool("browse_url", {"url": ARTICLE_URL})
@@ -241,6 +259,63 @@ async def test_a_page_that_never_finishes_is_given_up(
 
     assert result.is_error is True
     assert "not finished after" in result.content[0].text
+
+
+@pytest.mark.parametrize("tool", ["browse_url", "screenshot_page"])
+async def test_a_final_address_has_a_limit(tool: str) -> None:
+    long = "https://example.com/?" + "x" * 100_000
+
+    class Redirected(FixtureFetcher):
+        async def fetch(self, url: str, **_: object) -> PageResult:
+            return PageResult(long, "Title", "<p>text</p>", 200)
+
+        async def screenshot(self, url: str, **_: object) -> ScreenshotResult:
+            return ScreenshotResult(long, blank_png(10, 10), 200)
+
+    browser.use(Redirected())
+    async with Client(mcp) as c:
+        result = await c.call_tool(tool, {"url": ARTICLE_URL})
+
+    assert result.is_error is True
+    assert "an address of 100021 characters" in result.content[0].text
+
+
+@pytest.mark.parametrize("tool", ["browse_url", "screenshot_page"])
+async def test_an_error_message_has_a_limit(tool: str) -> None:
+    class Talkative(FixtureFetcher):
+        async def fetch(self, url: str, **_: object) -> PageResult:
+            raise RuntimeError("x" * 100_000)
+
+        screenshot = fetch
+
+    browser.use(Talkative())
+    async with Client(mcp) as c:
+        result = await c.call_tool(tool, {"url": ARTICLE_URL})
+
+    assert result.is_error is True
+    assert len(result.content[0].text) < 1_200
+
+
+async def test_only_a_few_pages_are_open_at_once() -> None:
+    class Counting(FixtureFetcher):
+        now = most = 0
+
+        async def fetch(self, url: str, **_: object) -> PageResult:
+            self.now += 1
+            self.most = max(self.most, self.now)
+            await asyncio.sleep(0.02)
+            self.now -= 1
+            return PageResult(url, "Title", "<p>text</p>", 200)
+
+    counting = Counting()
+    browser.use(counting)
+    async with Client(mcp) as c:
+        results = await asyncio.gather(
+            *(c.call_tool("browse_url", {"url": f"{ARTICLE_URL}?{n}"}) for n in range(12))
+        )
+
+    assert not any(result.is_error for result in results)
+    assert counting.most == tools.MAX_OPEN_PAGES
 
 
 async def test_a_javascript_page_is_worth_a_browser() -> None:
@@ -379,6 +454,19 @@ async def test_screenshot_also_publishes_structured_metadata() -> None:
     assert data["png_bytes"] > 0
     # The pixels are not duplicated into the structured result.
     assert "data" not in data
+
+
+async def test_a_picture_that_is_too_large_is_an_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(tools, "MAX_PNG_BYTES", 250)
+    async with Client(mcp) as c:
+        window = await c.call_tool("screenshot_page", {"url": ARTICLE_URL})
+        page = await c.call_tool("screenshot_page", {"url": ARTICLE_URL, "full_page": True})
+
+    assert window.is_error is not True
+    assert page.is_error is True
+    assert "full_page=false" in page.content[0].text
 
 
 async def test_a_screenshot_that_fails_is_an_error() -> None:

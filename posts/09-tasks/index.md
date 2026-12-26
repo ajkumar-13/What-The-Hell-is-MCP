@@ -93,12 +93,10 @@ Here is a tool that nobody can make fast, because taking time is its purpose. `w
 
 ```python
     for i in range(seconds):
-        # interval=None returns usage since the previous call, which is what we
-        # want for a series. asyncio.sleep, not time.sleep: blocking the event
-        # loop would stall the transport reader alongside it.
-        percent = psutil.cpu_percent(interval=None)
-        await asyncio.sleep(1)
-        percent = psutil.cpu_percent(interval=None)
+        # With interval=1, psutil waits a second between two readings of its
+        # own. Without it, it compares with the last call, whoever made that.
+        # In a thread, because the wait would stall every other request here.
+        percent = await asyncio.to_thread(psutil.cpu_percent, interval=1)
         samples.append(CpuSample(second=i + 1, percent=round(percent, 1)))
 
         if ctx is not None:

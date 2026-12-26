@@ -145,10 +145,10 @@ def top_processes() -> str:
 
     lines = ["| PID | Name | Memory (MB) |", "| --- | --- | --- |"]
     for pid, name, rss in rows[:10]:
-        # Escape pipes so a process with a pipe in its name cannot break out of
-        # the table and forge extra rows. Untrusted text going into a formatted
-        # document is exactly where injection starts.
-        safe_name = name.replace("|", "\\|")
+        # A line break or a pipe in a name would forge rows or columns, so both
+        # are escaped, and the backslash too, or it would undo the escape.
+        # Untrusted text in a formatted document is where injection starts.
+        safe_name = printable(name).replace("\\", "\\\\").replace("|", "\\|")
         lines.append(f"| {pid} | {safe_name} | {rss / (1024 * 1024):.1f} |")
 
     return "\n".join(lines)
@@ -156,7 +156,7 @@ def top_processes() -> str:
 
 As with a tool, the SDK takes `name` from the function and `description` from its docstring.
 
-The line with `safe_name` looks like tidiness, and it is protection. Whoever can start a process on this machine can choose its name. A name with a pipe in it would add columns to a table that a model is about to read as fact. A resource can carry hostile text just as well as a tool can.
+The line with `safe_name` looks like tidiness, and it is protection. Whoever can start a process on this machine can choose its name. A line break in it would add a row to a table that a model is about to read as fact. So `printable`, the helper from [post 05](mcp-005), spells line breaks out.
 
 ### When there is nothing at that address
 
@@ -432,7 +432,7 @@ The capital `H` matches because our handler lowers the prefix first. The second 
 <summary>Show one full result, and the test</summary>
 
 ```
-one full result: {"_meta": {"io.modelcontextprotocol/serverInfo": {"name": "system-info", "version": ""}}, "completion": {"values": ["root"]}, "resultType": "complete"}
+one full result: {"_meta": {"io.modelcontextprotocol/serverInfo": {"name": "system-info", "version": "0.2.0"}}, "completion": {"values": ["root"]}, "resultType": "complete"}
 ```
 
 ```python
@@ -814,7 +814,7 @@ Two rules hold for all three primitives:
 
 ## 11. Make it run: the project and the scripts behind this post
 
-The server is the project of [post 05](mcp-005) in the [code panel](codebox), and six of its 22 tests cover the resources, the prompt, and the completions. Six scripts print what this post quotes. Press Run on any of them: each takes a few seconds, runs client and server in one process, and needs neither a host nor a network.
+The server is the project of [post 05](mcp-005) in the [code panel](codebox), and seven of its 29 tests cover the resources, the prompt, and the completions. Six scripts print what this post quotes. Press Run on any of them: each takes a few seconds, runs client and server in one process, and needs neither a host nor a network.
 
 - [`resource_surface.py`](codebox): the capabilities, the three lists, a cursor, and two reads (Sections 2, 7 and 8).
 - [`registration_errors.py`](codebox): three addresses that work, and six that are refused (Section 3).

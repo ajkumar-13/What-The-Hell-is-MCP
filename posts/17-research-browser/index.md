@@ -16,7 +16,7 @@ Reading the full post? Leave this closed, because it gives away the answers.
 - **The tests need no browser.** Behind a small protocol, saved files take its place.
 - **Checking the first address is not enough.** Redirects, scripts and frames lead further. So all traffic of our browser goes through a small guard.
 - **Text that no visitor sees can reach the model.** A sentence hidden by a style sheet came through.
-- **Limits have holes.** A cap on words let 204,099 bytes of Japanese through, because Japanese has no spaces to count.
+- **Limits have holes.** A cap on words let 204,099 bytes of Japanese through, because Japanese has no spaces to count. So count characters too.
 - **A screenshot is a content block of type `image`.** As a dictionary in a list, it arrives as text.
 
 **Have ten minutes?** Read [Section 2](#2-why-a-plain-fetch-is-not-enough) for the empty page, [Section 3](#3-driving-a-headless-browser) for where the browser may go, and [Section 4](#4-extracting-the-article) for the text that nobody saw.
@@ -42,7 +42,7 @@ Reading the full post? Leave this closed, because it gives away the answers.
 
 Somebody kneels at a cold river with a flat pan. They scoop up water, sand and gravel, and begin to swirl. For the next ten minutes, all their work is to throw things away. At the end, a few bright grains lie at the bottom. Scooping was the easy part. The skill is to let the river go and not the gold.
 
-A server that reads the web has the same job. You ask your assistant to research something. The web has the pages, and the model's context window is limited. The obvious server fetches a page and returns whatever came back.
+A server that reads the web has the same job. The web has the pages, and the model's context window is limited. The obvious server fetches a page and returns whatever came back.
 
 One page in our tests is a short news story: a headline and three paragraphs, 134 words in 860 bytes. The document around it has 243,128 bytes. If the model gets the document, it reads about 283 bytes for every byte of the story.
 
@@ -56,7 +56,7 @@ So our server has more to do:
 
 **How do you throw away almost everything, and notice when you have thrown away the gold?** The complete project is in the [code panel](codebox), and [post 18](mcp-018) adds its second half: a model of the server's own, and research over several pages.
 
-> **Good to know.** All numbers in this post come from three pages that were written for the project's tests. They show what the extractor does with these three. They are no survey of the web.
+> **Good to know.** All numbers in this post come from three pages that were written for the project's tests. They are no survey of the web.
 
 ## 2. Why a plain fetch is not enough
 
@@ -130,7 +130,7 @@ class PageFetcher(Protocol):
     async def close(self) -> None: ...
 ```
 
-A name and three methods. `PlaywrightFetcher` is the real one, and the tests install `FixtureFetcher`. [`tools.py`](codebox) cannot tell them apart, so the tests run the real tools without a network, and without a website that might change overnight. The idea works for any expensive dependency.
+A name and three methods. `PlaywrightFetcher` is the real one, and the tests install `FixtureFetcher`. [`tools.py`](codebox) cannot tell them apart, so the tests run the real tools without a network, and without a website that might change overnight.
 
 ### The import that waits
 
@@ -167,14 +167,16 @@ The browser belongs to the server's **lifespan**, the code that runs around the 
     await browser.start()
     log.info("research browser ready (fetcher=%s)", browser.require().name)
     try:
+        await workers.start()
         yield browser
     finally:
+        await workers.stop()
         await browser.stop()
         cache.clear()
         log.info("research browser stopped")
 ```
 
-Chromium starts once for each process, because starting it for every call would be slow. The `finally` matters: a Chromium that outlives its server is a process that nobody looks after. If a fetcher is already installed, `browser.start()` does nothing, so the tests run this same lifespan. And `stop()` closes only a fetcher that the session started itself:
+Chromium starts once for each process, because starting it for every call would be slow. If it crashes, the next call starts it again. The `workers` get their turn below. The `finally` matters: a Chromium that outlives its server is a process that nobody looks after. If a fetcher is already installed, `browser.start()` does nothing, so the tests run this same lifespan. And `stop()` closes only a fetcher that the session started itself:
 
 ```
    logged: INFO research-browser: research browser ready (fetcher=fixture)
@@ -183,27 +185,34 @@ Chromium starts once for each process, because starting it for every call would 
    playwright imported at any point: False
 ```
 
-Each call opens a page of its own and closes it in a `finally`, because a page that stays open is a tab that never goes away. Such a page also gets a fresh browser context: in our trial, a cookie from one call was gone in the next.
+Each call opens a page of its own and closes it in a `finally`, because a page that stays open is a tab that never goes away. At most four calls do so at once. Such a page also gets a fresh browser context: in our trial, a cookie from one call was gone in the next. Chromium refuses the windows that a page opens with `window.open`. But a script that imitates a Ctrl-click still gets a tab. Then the server closes the page with all its tabs, and the call is normally an error. For a moment there can be dozens of tabs, and each needs memory.
 
 ### When is a page finished?
 
 Playwright can wait for `"networkidle"`, until the network has been quiet for half a second. Its documentation discourages that, and a page that keeps sending measurements may never be quiet. So `fetch` waits for `"domcontentloaded"`, and then 0.5 seconds for the scripts. `screenshot` waits for `"load"` and the same half second. That half second is a guess. In our trial, a paragraph that arrived after two seconds was missing from the result, and nothing said so.
 
-> **Watch out.** Playwright's own time limit covers only the navigation. In our trial, a page with a script that never ends loaded at once, and then its content could not be read, not even after 50 seconds. So [`tools.py`](codebox) puts a limit of 45 seconds around the whole call. Now such a page is an error, and the next call works.
+> **Watch out.** Playwright's own time limit covers only the navigation. In our trial, a page with a script that never ends loaded at once, and then its content could not be read, not even after 50 seconds. A page can keep the *extractor* busy too: 40,000 spaces in a row once stopped our whole server for 19 seconds, because Python code that is busy cannot be interrupted. So [`worker.py`](codebox) extracts in a process of its own, and [`tools.py`](codebox) puts a limit of 45 seconds around the whole call. Then such a page is an error, its process is ended, and the next call works.
 
 ### When a page does not load
 
-`load_page()` in [`tools.py`](codebox) wraps every fetch:
+`load_page()` in [`tools.py`](codebox) wraps all the work on a page:
 
 ```python
     try:
         require_web_address(url)
-        page = await within_limit(browser.require().fetch(url))
+        async with page_limit():
+            page = await browser.require().fetch(url)
+            check_address(page.url)
+            # A website that answers "404, not found" has loaded perfectly well.
+            # Its error page must not pass for the article.
+            if page.status is not None and page.status >= 400:
+                raise RuntimeError(f"{page.url} answered with HTTP status {page.status}")
+            extraction = await workers.run(page.html, url=page.url, title=page.title)
     except Exception as exc:
         # The SDK turns this into an error result the model can read and react
         # to, which beats a stack trace or a success-shaped result with an
         # error message hidden in a text field.
-        raise ToolError(f"could not load {url}: {exc}") from exc
+        raise ToolError(f"could not load {url}: {str(exc)[:MAX_ERROR_CHARS]}") from exc
 ```
 
 `ToolError` belongs to MCP's software development kit (SDK), and its message reaches the model ([post 06](mcp-006)). For a dead link, with the tests' stand-in for a browser, the client receives:
@@ -215,7 +224,7 @@ Playwright can wait for `"networkidle"`, until the network has been quiet for ha
 
 Read `isError` as well as `resultType`. `"complete"` says only that the call has finished ([post 12](mcp-012)).
 
-> **Watch out.** A website that answers "404, page not found" has loaded perfectly well. So `load_page()` also turns every status from 400 upwards into an error. That does not catch everything. Some sites send "Page not found" or "Verify that you are human" with status 200, which means success. If a result is short, read its text before you believe it.
+> **Watch out.** `load_page()` turns every status from 400 upwards into an error. That does not catch everything. Some sites send "Page not found" or "Verify that you are human" with status 200, which means success. If a result is short, read its text before you believe it.
 
 ### Where may the browser go?
 
@@ -317,7 +326,7 @@ The first edition had a bug here that looked like a success. It passed `strip=["
         return markdownify(str(soup), heading_style="ATX")
 ```
 
-`_DROP_ELEMENTS` lists `script`, `style`, `noscript`, `template`, `svg`, `iframe`, `form`, `nav`, `header`, `footer`, and `aside`. The repaired fallback returns the six words of the title.
+`_DROP_ELEMENTS` lists `script`, `style`, `noscript`, `template`, `svg`, `iframe`, `form`, `nav`, `header`, `footer`, and `aside`.
 
 > **Tip.** Test an extractor for what must *not* come back. `test_the_fallback_never_returns_javascript_as_prose` in [`test_extract.py`](codebox) looks for the strings that used to leak, such as `addEventListener` and `buildId`. A test for a minimum number of words would have praised the old version.
 
@@ -404,13 +413,13 @@ This is what the client receives for the plain article, with `text` shortened:
 }
 ```
 
-It is the result's `structuredContent` (`structured_content` in Python), and the same object travels a second time as text. All eleven fields are in the published output schema, so a host can show `raw_bytes` without searching through prose. But the receipt says only how much was kept, and not whether it was the right part.
+It is the result's `structuredContent` (`structured_content` in Python), and the same object travels a second time as text. All eleven fields are in the published output schema. But the receipt says only how much was kept, and not whether it was the right part.
 
 ## 6. Caching what was already paid for
 
 A second look at the same page would cost a second navigation and a second extraction. So [`cache.py`](codebox) keeps each extraction in memory, with two limits.
 
-**A lifetime of ten minutes** (its time to live, TTL). That covers a piece of research, and nobody is served yesterday's news.
+**A lifetime of ten minutes** (its time to live, TTL). That covers a piece of research.
 
 **At most a hundred entries.** A lifetime alone does not limit how much memory the cache takes. When it is full, the entry that was stored first goes. Going by the last use would need bookkeeping on every read. One detail is worth copying:
 
@@ -444,7 +453,7 @@ Only the removal of a live entry counts as an eviction. The cache gets its clock
    still cached: ['fresh', 'newest']; evictions=0
 ```
 
-Browse one address twice, and then with `use_cache` set to false, and `from_cache` is `False`, `True`, `False`: two navigations for three calls. The counters of hits and misses survive `clear()`, because they describe the whole life of the process.
+Browse one address twice, and then with `use_cache` set to false, and `from_cache` is `False`, `True`, `False`: two navigations for three calls.
 
 > **Find the mistake.** A colleague browses an internal page by accident and says: "No harm done. The lifetime is ten minutes, so after ten minutes the text is gone from the server's memory." Read `_evict_oldest` again. When is it called?
 
@@ -543,7 +552,7 @@ The pixels are in the image block only, because a second copy in `structuredCont
 
 > **Watch out.** Read the size from the picture itself, as this server does. An earlier version reported the size of the window: for a full page of 5,154 pixels, the metadata said 720. The tests did not notice, because the stand-in said 4,800. A stand-in behaves as its author imagined.
 
-A screenshot also shows everything on the page, names and faces included, and it goes to the host and its model.
+A picture of a whole long page can be huge, so above 5,000,000 bytes the tool returns an error. A screenshot also shows everything on the page, names and faces included, and it goes to the host and its model.
 
 ## 8. Bounding the result, and the resource-link alternative
 
@@ -554,8 +563,9 @@ After extraction, a long manual can still have fifteen thousand words. So `brows
     extraction, from_cache = await load_page(url, use_cache=use_cache)
 
     words = extraction.text.split()
-    truncated = len(words) > max_words
-    text = " ".join(words[:max_words]) if truncated else extraction.text
+    text = " ".join(words[:max_words]) if len(words) > max_words else extraction.text
+    text = text[: max_words * CHARS_PER_WORD]
+    truncated = len(text) < len(extraction.text)
 ```
 
 The default is 4,000 words, and the most is 20,000. The first line also corrects what the model asks for. [`browse_tools.py`](codebox) tries both extremes on the article of 707 words:
@@ -567,7 +577,7 @@ The default is 4,000 words, and the most is 20,000. The first line also corrects
 
 Neither request is an error, so read `truncated` and `returned_words` to see what really came back. A shortened text also loses its line breaks.
 
-A second tool, `search_in_page`, returns the paragraphs that contain a certain phrase. Its description tells the model that this is cheaper than reading the page.
+A second tool, `search_in_page`, returns the paragraphs that contain a certain phrase.
 
 > **Predict first.** An earlier version split the extracted text at empty lines, and returned each part that contained the phrase. In our article, one paragraph of 71 words contains the word "extractor". How many words came back?
 >
@@ -584,9 +594,7 @@ A second tool, `search_in_page`, returns the paragraphs that contain a certain p
 
 Its test passed, because it checked that each match contains the word, and the whole article does. Now the tool splits at every line, or at empty lines when the text comes from `markdownify`, and the test also looks at the size.
 
-> **Watch out.** The limit of `browse_url` counts what stands between spaces. Japanese is usually written without them: on a page that we invented, a cap of 100 words let through 204,099 bytes. So `search_in_page` stops at 20,000 characters, and says `truncated`. `browse_url` still has the gap.
-
-For a long page there is also `summarize_page`, which returns a summary. [Post 18](mcp-018) builds it.
+> **Watch out.** A limit on words counts what stands between spaces. Japanese is usually written without them: on a page that we invented, a cap of 100 words let through 204,099 bytes. So `browse_url` also allows only ten characters for each word, and `search_in_page` stops at 20,000. The page writes its title as well, so that is cut at 300 characters.
 
 ### A pointer instead of the text
 
@@ -596,7 +604,7 @@ A tool may also return a **resource link**: a block with a Uniform Resource Iden
 {"name": "what-a-page-costs", "uri": "browser://page/what-a-page-costs", "mimeType": "text/plain", "type": "resource_link"}
 ```
 
-An optional `size` in bytes lets a host estimate the cost before it reads. Our project does not use links, for two reasons. The Tools page notes that links returned by tools "are not guaranteed to appear in the results of a `resources/list` request", so the client has to read something that no list has shown it. And research needs the text now. A link suits something large that may be read later: a report, a log, a dataset.
+Our project does not use links, for two reasons. The Tools page notes that links returned by tools "are not guaranteed to appear in the results of a `resources/list` request", so the client has to read something that no list has shown it. And research needs the text now. A link suits something large that may be read later: a report, a log, a dataset.
 
 ## 9. When not to build this
 
@@ -612,7 +620,7 @@ An optional `size` in bytes lets a host estimate the cost before it reads. Our p
 
 ## 10. Make it run: the project and the scripts behind this post
 
-The project serves stdio, or Streamable HTTP on `127.0.0.1:8000` with `--http`. It publishes five tools from this post and two from [post 18](mcp-018), one resource, and one prompt. Its 179 tests cover both posts, and they need no network, no key, and no browser.
+The project serves stdio, or Streamable HTTP on `127.0.0.1:8000` with `--http`. It publishes five tools from this post and two from [post 18](mcp-018), one resource, and one prompt. Its 209 tests cover both posts, and they need no network, no key, and no browser.
 
 <details>
 <summary>Show the published tools and the test run</summary>
@@ -629,14 +637,16 @@ The project serves stdio, or Streamable HTTP on `127.0.0.1:8000` with `--http`. 
 ```
 
 ```
-tests\test_cache.py ..........                                           [  5%]
-tests\test_extract.py .............                                      [ 12%]
+tests\test_browser.py ..........                                         [  4%]
+tests\test_cache.py ..........                                           [  9%]
+tests\test_extract.py ...............                                    [ 16%]
 tests\test_guard.py ...................................................  [ 41%]
-tests\test_server.py ................................................... [ 70%]
-....................                                                     [ 81%]
-tests\test_summarize.py ...............................s.                [100%]
+tests\test_server.py ................................................... [ 65%]
+............................                                             [ 78%]
+tests\test_summarize.py ................................s.               [ 95%]
+tests\test_worker.py ..........                                          [100%]
 
-======================= 178 passed, 1 skipped in 6.14s ========================
+======================= 208 passed, 1 skipped in 28.00s =======================
 ```
 
 The skipped test needs an optional package of post 18.

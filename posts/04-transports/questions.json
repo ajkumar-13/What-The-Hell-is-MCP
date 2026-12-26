@@ -201,13 +201,13 @@
       "tags": ["mcp-name", "headers"],
       "status": "reviewed",
       "updated": "2026-12-23",
-      "prompt": "A client sends `resources/read` for the resource `file:///projects/myapp/config.json` over Streamable HTTP. Which exact value must its `Mcp-Name` header have?",
+      "prompt": "A client sends a `resources/read` over Streamable HTTP. From which field of `params` does it copy the value of the `Mcp-Name` header?",
       "answer": {
-        "model": "file:///projects/myapp/config.json, the value of params.uri, sent as is because it is plain ASCII.",
-        "accept": ["^(?![\\s\\S]*\\b(maybe|perhaps|probably|possibly)\\b)(?![\\s\\S]*=\\?base64\\?)(?![\\s\\S]*\\bnot\\s+(the\\s+)?file:)(?!(?![\\s\\S]*(\\b(no|without)\\s+(any\\s+)?(base64|encoding|sentinel)|\\bnot\\s+(be\\s+)?(base64[\\s-]*)?encoded|\\bneeds?\\s+no\\b|\\b(does\\s+not|doesn't|do\\s+not|don't)\\s+need\\s+(to\\s+be\\s+)?(any\\s+)?(base64|encoding|encoded|the\\s+sentinel)|\\bunencoded\\b|\\bno\\s+need\\s+to\\s+encode))[\\s\\S]*\\b(base64|encod\\w*|sentinel|wrap\\w*)\\b)[\\s\\S]*file:///projects/myapp/config\\.json"]
+        "model": "From `params.uri`, the address of the resource. Only `tools/call` and `prompts/get` copy `params.name`.",
+        "accept": ["^(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|not sure|i think|i guess)\\b)(?![\\s\\S]*\\b(?:not|never)\\s+(?:from\\s+)?(?:the\\s+)?[`'\"\\u2018\\u2019\\u201c\\u201d]?(?:params\\.)?ur[il]\\b)(?![\\s\\S]*\\bur[il]\\b[`'\"\\u2018\\u2019\\u201c\\u201d]?\\s*(?:,|/|\\bor\\b|\\band\\b)\\s*(?:from\\s+)?(?:the\\s+)?[`'\"\\u2018\\u2019\\u201c\\u201d]?(?:params\\.)?(?:name|title|description|method)\\b)(?![\\s\\S]*\\b(?:name|title|description|method)\\b[`'\"\\u2018\\u2019\\u201c\\u201d]?\\s*(?:/|\\bor\\b)\\s*(?:from\\s+)?(?:the\\s+)?[`'\"\\u2018\\u2019\\u201c\\u201d]?(?:params\\.)?ur[il]\\b)[\\s\\S]*(?:\\b|_)ur[il]\\b"]
       },
-      "explanation": "For `resources/read`, `Mcp-Name` is copied from `params.uri`. For `tools/call` and `prompts/get` it is `params.name`. This address is plain ASCII, has no spaces at the ends, and does not look like the Base64 markers, so it is sent as it is (Section 5).",
-      "hints": ["`resources/read` has no `name`. Which parameter says which resource is meant?", "Check whether the value needs the Base64 form."]
+      "explanation": "For `resources/read`, `Mcp-Name` is copied from `params.uri`. For `tools/call` and `prompts/get` it is `params.name`. A plain ASCII address such as `file:///projects/myapp/config.json` is sent as it is (Section 5).",
+      "hints": ["`resources/read` has no `name`. Which parameter says which resource is meant?", "For `tools/call` it is the tool's name. What takes the place of a name for a resource?"]
     },
     {
       "id": "mcp-004-q11",
@@ -223,7 +223,7 @@
       "prompt": "A server answers `server/discover` with a `DiscoverResult`. It also answers an old `initialize` request for revision 2025-11-25, and opens a session for it. Which of the specification's terms for eras describes this server?",
       "answer": {
         "model": "Dual-era.",
-        "accept": ["^(?!.*\\b(maybe|perhaps|probably|possibly)\\b)(?!.*\\b(not|never|isn't)\\s+(a\\s+|an\\s+)?dual)(?!.*\\b(modern|legacy)\\s*(,|/|\\bor\\b)\\s*(a\\s+)?dual)(?!.*\\bdual[\\s-]*era\\s*(/|\\bor\\b)\\s*(modern|legacy)).*\\bdual[\\s-]*era\\b"]
+        "accept": ["^(?!.*\\b(maybe|perhaps|probably|possibly)\\b)(?!.*\\b(not|never|isn['\\u2018\\u2019]t)\\s+(a\\s+|an\\s+)?dual)(?!.*\\b(modern|legacy)\\s*(,|/|\\bor\\b)\\s*(a\\s+)?dual)(?!.*\\bdual[\\s-]*era\\s*(/|\\bor\\b)\\s*(modern|legacy)).*\\bdual[\\s-]*era\\b"]
       },
       "explanation": "A modern implementation sends its metadata with every request (2026-07-28 and later). A legacy one opens a session with `initialize` (2025-11-25 and earlier). A dual-era one supports both, and so does the server of this post on `mcp==2.3.0` (Section 7).",
       "hints": ["The server passes the modern probe, and it accepts the old handshake as well."]

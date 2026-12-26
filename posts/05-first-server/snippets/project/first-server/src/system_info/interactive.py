@@ -16,7 +16,6 @@ the parameter as if it had been there all along.
 
 from __future__ import annotations
 
-import os
 import signal
 from typing import Annotated
 
@@ -33,6 +32,7 @@ from mcp.server.mcpserver import (
 )
 
 from .app import mcp, log
+from .tools import printable
 
 
 class TerminateConfirmation(BaseModel):
@@ -58,7 +58,7 @@ def _confirm_terminate(pid: int) -> Elicit[TerminateConfirmation]:
     never converge (the SDK client gives up after ten rounds).
     """
     try:
-        name = psutil.Process(pid).name()
+        name = printable(psutil.Process(pid).name())
     except (psutil.NoSuchProcess, psutil.AccessDenied):
         name = "unknown"
 
@@ -109,14 +109,17 @@ def terminate_process(
 
     try:
         proc = psutil.Process(pid)
-        name = proc.name()
+        name = printable(proc.name())
     except psutil.NoSuchProcess:
         return f"No process with pid {pid} is running."
     except psutil.AccessDenied:
         return f"Access denied reading process {pid}."
 
-    if pid == os.getpid():
-        return "Refusing to terminate the MCP server's own process."
+    # Ending the program that started the server can end the server too. In a
+    # virtual environment on Windows, python.exe is such a program.
+    server = psutil.Process()
+    if pid in {server.pid, *(parent.pid for parent in server.parents())}:
+        return "Refusing to terminate this server or a program that started it."
 
     try:
         proc.send_signal(signal.SIGTERM)
@@ -126,5 +129,6 @@ def terminate_process(
         return f"Process {pid} exited before it could be terminated."
 
     note = approval.data.reason.strip()
-    log.info("terminated pid=%s name=%s reason=%s", pid, name, note or "(none)")
+    # %r keeps the note on one line, so that it cannot forge a second log entry.
+    log.info("terminated pid=%s name=%s reason=%r", pid, name, note)
     return f"Sent SIGTERM to process {pid} ({name})." + (f" Reason: {note}" if note else "")

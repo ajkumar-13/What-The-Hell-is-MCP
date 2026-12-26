@@ -125,7 +125,7 @@ def _outcome(
 def _confirmation_question(plan: WritePlan) -> str:
     """Render the confirmation prompt. Pure function of the plan."""
     # A bar before every line: a line break in a value cannot fake the end.
-    statement = "\n".join(f"| {one_line(line)}" for line in plan.sql.splitlines())
+    statement = "\n".join(f"| {one_line(line)}" for line in plan.sql.split("\n"))
     return (
         f"Commit this {plan.operation} against {one_line(plan.table)}?\n\n"
         f"{statement}\n\n"
@@ -216,8 +216,8 @@ async def _record_failure(plan: WritePlan, note: str, error: Exception) -> int:
     This runs after the transaction is already over, which is exactly
     why it cannot reuse that connection: any audit row written inside the
     transaction went away with it. A fresh connection from the **write** pool
-    is the only thing that works. The earlier version used the read-only pool
-    here, so this insert failed too and the failures were never recorded.
+    is the only thing that works. With the read-only pool, this insert would
+    fail too, and no failure would ever be recorded.
 
     It swallows its own errors on purpose. Losing the audit row is bad; losing
     the caller's original error message behind a second exception is worse.
@@ -334,8 +334,10 @@ async def write_database(
     committing = False
     try:
         async with db.write_transaction() as conn:
-            command_tag = await conn.execute(plan.sql)
-            touched = affected_rows(command_tag)
+            # PostgreSQL prepares only one command. A bare execute() would run several.
+            statement = await conn.prepare(plan.sql)
+            await statement.fetch()
+            touched = affected_rows(statement.get_statusmsg())
             audit_id = await record_operation(
                 operation=plan.operation,
                 target_table=plan.table,

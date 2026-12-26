@@ -62,7 +62,7 @@ Post 21's `compose.yaml` mounts it as a compose secret.
 uv run pytest
 ```
 
-`22 passed`, in a few seconds.
+`29 passed`, in a few seconds.
 
 The tests connect a client directly to the server object with no subprocess and
 no socket, so the whole suite finishes in a few seconds while still exercising

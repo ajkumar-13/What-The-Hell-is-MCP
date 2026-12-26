@@ -67,6 +67,12 @@ class ProcessMatches:
     processes: list[ProcessInfo]
 
 
+def printable(name: str) -> str:
+    """Spell out line breaks, control characters, and bytes that are not text."""
+    # ascii("\n") is "'\\n'", and the slice takes the quotes off.
+    return "".join(c if c.isprintable() else ascii(c)[1:-1] for c in name)
+
+
 @mcp.tool(
     title="Get system snapshot",
     annotations=READ_ONLY,
@@ -115,7 +121,7 @@ def find_process(name: str, limit: int = 25) -> ProcessMatches:
     matches: list[ProcessInfo] = []
     for proc in psutil.process_iter(["pid", "name", "memory_info"]):
         try:
-            proc_name = proc.info["name"] or ""
+            proc_name = printable(proc.info["name"] or "")
             if needle and needle not in proc_name.lower():
                 continue
             mem_info = proc.info["memory_info"]

@@ -40,7 +40,7 @@ import asyncio
 from dataclasses import dataclass, field
 from typing import Any, Callable, Sequence
 
-from .catalog import ServerPool, UnknownTool
+from .catalog import CatalogEntry, ServerPool, UnknownTool
 from .permissions import PermissionGate, request_for
 from .providers import LLMProvider, ToolCall, ToolResult
 from .results import ToolOutcome
@@ -125,15 +125,16 @@ class ToolLoop:
 
     async def _run_calls(self, calls: Sequence[ToolCall]) -> list[ToolResult]:
         """Gate every call, then run the approved ones together."""
-        approved: list[ToolCall] = []
-        outcomes: dict[str, ToolOutcome] = {}
+        # By position, because a careless provider may use an id twice.
+        approved: list[tuple[int, CatalogEntry]] = []
+        outcomes: dict[int, ToolOutcome] = {}
 
-        for call in calls:
+        for i, call in enumerate(calls):
             try:
                 entry = self.pool.catalog.resolve(call.name)
             except UnknownTool:
                 # Nothing to gate: the tool does not exist. Tell the model.
-                outcomes[call.id] = ToolOutcome.failed(
+                outcomes[i] = ToolOutcome.failed(
                     call.name,
                     "no such tool. Check the tool list and try again.",
                 )
@@ -148,26 +149,27 @@ class ToolLoop:
                 reason=verdict.reason,
             )
             if verdict.allowed:
-                approved.append(call)
+                approved.append((i, entry))
             else:
-                outcomes[call.id] = ToolOutcome.failed(
+                outcomes[i] = ToolOutcome.failed(
                     call.name, f"permission denied by the user ({verdict.reason})"
                 )
 
         if approved:
-            self._emit("execute", tools=[c.name for c in approved])
+            self._emit("execute", tools=[calls[i].name for i, _ in approved])
+            # Call the approved entry. By now, its name may mean another tool.
             gathered = await asyncio.gather(
-                *(self.pool.call(c.name, c.arguments) for c in approved)
+                *(self.pool.call_entry(e, calls[i].arguments) for i, e in approved)
             )
-            for call, outcome in zip(approved, gathered):
-                outcomes[call.id] = outcome
+            for (i, _), outcome in zip(approved, gathered):
+                outcomes[i] = outcome
 
         # Rebuilt in the order the model asked, so ids line up on the way back.
         return [
             ToolResult(
                 call=call,
-                text=outcomes[call.id].for_model(),
-                is_error=not outcomes[call.id].ok,
+                text=outcomes[i].for_model(),
+                is_error=not outcomes[i].ok,
             )
-            for call in calls
+            for i, call in enumerate(calls)
         ]

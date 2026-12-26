@@ -24,6 +24,7 @@ import datetime as dt
 import decimal
 import ipaddress
 import logging
+import math
 import uuid
 from dataclasses import dataclass, field
 from typing import Annotated, Any
@@ -64,6 +65,8 @@ _JSON_PRIMITIVES = (str, int, float, bool, type(None))
 
 def jsonable(value: Any) -> Any:
     """Coerce one column value into something JSON can carry."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)  # JSON has no NaN and no infinity
     if isinstance(value, _JSON_PRIMITIVES):
         return value
     if isinstance(value, decimal.Decimal):
@@ -183,6 +186,19 @@ async def query_database(sql: str) -> Annotated[CallToolResult, QueryResult]:
         )
 
     columns = list(records[0].keys()) if records else []
+    # A row is sent as an object, and an object keeps only one value for a name.
+    repeated = sorted({name for name in columns if columns.count(name) > 1})
+    if repeated:
+        return tool_error(
+            QueryResult(
+                ok=False,
+                executed_sql=plan.sql,
+                row_count=0,
+                error=f"More than one column is called {repeated[0]!r}, so a value would "
+                "be lost. Give each column a name of its own with AS.",
+            )
+        )
+
     return QueryResult(
         ok=True,
         executed_sql=plan.sql,

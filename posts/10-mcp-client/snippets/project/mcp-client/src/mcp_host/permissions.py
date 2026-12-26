@@ -35,10 +35,11 @@ by a terminal, a window, or a test.
 
 from __future__ import annotations
 
-import asyncio
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Protocol, Sequence
+
+from .terminal import ask, first_line, safe
 
 
 class Decision(str, Enum):
@@ -172,31 +173,30 @@ def scripted_prompter(
 def console_prompter() -> Prompter:
     """Asks at the terminal.
 
-    `asyncio.to_thread` again: this runs inside the tool loop, and a bare
-    `input()` here would freeze every other in-flight call while the user
-    reads the prompt. ASCII only, for the same cp1252 reason as elsewhere.
+    The description is the server's text and the arguments are the model's, so
+    neither may bring control characters into the question.
     """
 
     async def prompter(request: PermissionRequest) -> Decision:
-        print(f"\n  [permission] {request.server} wants to run {request.tool}")
-        if request.description:
-            # First line only. A tool docstring can be twenty lines of Args:,
-            # and a question that nobody reads protects nobody.
-            print(f"    {request.description.strip().splitlines()[0]}")
-        print(f"    arguments: {request.arguments}")
+        server, tool = safe(request.server), safe(request.tool)
+        print(f"\n  [permission] {server} wants to run {tool}")
+        # First line only. A tool docstring can be twenty lines of Args:, and a
+        # question that nobody reads protects nobody.
+        summary = first_line(request.description)
+        if summary:
+            print(f"    {summary}")
+        print(f"    arguments: {safe(request.arguments)}")
         if request.destructive:
             print("    WARNING: the server marks this tool as destructive.")
         try:
-            answer = await asyncio.to_thread(
-                input, "    allow? [y]es / [a]lways / [n]o / [N]ever: "
-            )
+            answer = await ask("    allow? [y]es / [a]lways / [n]o / [N]ever: ")
         except EOFError:
             # No one there to ask. Deny: an unattended host must not approve
             # by default, and silence is not consent.
             print("    (no input available; denying)")
             return Decision.DENY
         choice = answer.strip()
-        if choice == "N":
+        if choice == "N" or choice.lower() == "never":
             return Decision.DENY_ALWAYS
         lowered = choice.lower()
         if lowered in {"a", "always"}:

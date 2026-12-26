@@ -16,6 +16,7 @@ from mcp.server.mcpserver import MCPServer
 
 from .browser import BrowserSession, browser
 from .cache import cache
+from .worker import workers
 
 # Under the stdio transport, stdout IS the protocol channel. Anything printed
 # there is parsed as a JSON-RPC frame, and a stray print() will break the
@@ -46,8 +47,10 @@ async def lifespan(server: MCPServer) -> AsyncIterator[BrowserSession]:
     await browser.start()
     log.info("research browser ready (fetcher=%s)", browser.require().name)
     try:
+        await workers.start()
         yield browser
     finally:
+        await workers.stop()
         await browser.stop()
         cache.clear()
         log.info("research browser stopped")

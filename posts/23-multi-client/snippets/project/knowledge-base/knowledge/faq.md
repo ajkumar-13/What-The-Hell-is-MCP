@@ -36,7 +36,7 @@ key per logical operation and sends it as a header; the ledger stores the key
 with the result and returns the stored result on any repeat.
 
 Without a key, a network timeout on a transfer is indistinguishable from a
-failure, and the safe client behavior of retrying creates a double payment. The
+failure, and the safe client behaviour of retrying creates a double payment. The
 snippets document has the exact decorator we use.
 
 ## Who approves a production release?

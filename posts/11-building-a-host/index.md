@@ -89,7 +89,7 @@ Here is `run()` from [`loop.py`](codebox):
 
 **The loop ends when a reply contains no tool calls.** Providers also send a stop reason, but each spells it differently and adds new ones. "Are there tool calls?" is a question that every adapter can answer in the same words.
 
-> **Watch out.** Inside the adapter, the stop reason still matters. For Claude, `tool_use` announces a call. A reply that was cut off at `max_tokens` can contain an [incomplete one](https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons), and the request has to be sent again with a higher limit. So our `AnthropicProvider` accepts two endings: `tool_use` with calls, and `end_turn` without. For any other, a refusal included, it raises `UnusableReply`, and the loop never sees the reply.
+> **Watch out.** Inside the adapter, the stop reason still matters. For Claude, `tool_use` announces a call. A reply that was cut off at `max_tokens` can contain an [incomplete one](https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons), and the request has to be sent again with a higher limit. So our `AnthropicProvider` accepts two endings: `tool_use` with calls, and `end_turn` with text. For anything else, a refusal or an empty reply included, it raises `UnusableReply`, and the loop never sees the reply.
 
 **The loop has a cap.** A model that keeps asking is a real failure, for example when a tool keeps returning something that reads like an invitation to try again. With a paid provider, each round costs money. The default is eight rounds. [`loop_rounds.py`](codebox) plays a model that never stops, with `max_rounds=3`:
 
@@ -125,15 +125,16 @@ A reply can ask for several tools at once. `_run_calls` handles them:
 ```python
     async def _run_calls(self, calls: Sequence[ToolCall]) -> list[ToolResult]:
         """Gate every call, then run the approved ones together."""
-        approved: list[ToolCall] = []
-        outcomes: dict[str, ToolOutcome] = {}
+        # By position, because a careless provider may use an id twice.
+        approved: list[tuple[int, CatalogEntry]] = []
+        outcomes: dict[int, ToolOutcome] = {}
 
-        for call in calls:
+        for i, call in enumerate(calls):
             try:
                 entry = self.pool.catalog.resolve(call.name)
             except UnknownTool:
                 # Nothing to gate: the tool does not exist. Tell the model.
-                outcomes[call.id] = ToolOutcome.failed(
+                outcomes[i] = ToolOutcome.failed(
                     call.name,
                     "no such tool. Check the tool list and try again.",
                 )
@@ -148,28 +149,29 @@ A reply can ask for several tools at once. `_run_calls` handles them:
                 reason=verdict.reason,
             )
             if verdict.allowed:
-                approved.append(call)
+                approved.append((i, entry))
             else:
-                outcomes[call.id] = ToolOutcome.failed(
+                outcomes[i] = ToolOutcome.failed(
                     call.name, f"permission denied by the user ({verdict.reason})"
                 )
 
         if approved:
-            self._emit("execute", tools=[c.name for c in approved])
+            self._emit("execute", tools=[calls[i].name for i, _ in approved])
+            # Call the approved entry. By now, its name may mean another tool.
             gathered = await asyncio.gather(
-                *(self.pool.call(c.name, c.arguments) for c in approved)
+                *(self.pool.call_entry(e, calls[i].arguments) for i, e in approved)
             )
-            for call, outcome in zip(approved, gathered):
-                outcomes[call.id] = outcome
+            for (i, _), outcome in zip(approved, gathered):
+                outcomes[i] = outcome
 
         # Rebuilt in the order the model asked, so ids line up on the way back.
         return [
             ToolResult(
                 call=call,
-                text=outcomes[call.id].for_model(),
-                is_error=not outcomes[call.id].ok,
+                text=outcomes[i].for_model(),
+                is_error=not outcomes[i].ok,
             )
-            for call in calls
+            for i, call in enumerate(calls)
         ]
 ```
 
@@ -186,9 +188,9 @@ A reply can ask for several tools at once. `_run_calls` handles them:
 
 </details>
 
-So **deciding is sequential, and running is parallel.** Two questions that compete for one terminal would be unusable. The approved calls can run side by side.
+So **deciding is sequential, and running is parallel.** Two questions that compete for one terminal would be unusable. The approved calls can run side by side. If their servers ask something, the lock from post 10 lets one question wait for the other.
 
-**No path in this loop leads from a tool call to a server around `gate.check`.** Only calls in `approved` reach `self.pool.call`, and only the gate's verdict puts them there.
+**No path in this loop leads from a tool call to a server around `gate.check`.** Only entries in `approved` reach `self.pool.call_entry`, and only the gate's verdict puts them there.
 
 **Every requested call gets a result, in the order in which the model asked.** [`loop_rounds.py`](codebox) sends one reply with three calls: one that the gate approves, one that the user refuses, and one for a tool that nobody has:
 
@@ -236,7 +238,7 @@ class LLMProvider(Protocol):
     ) -> None: ...
 ```
 
-You can change the provider in one line. Better still, you can **test the loop without a network**. `ScriptedProvider` keeps a real history and exercises every branch. The one thing that it cannot do is choose, which makes it useless as a model and ideal for testing everything around one.
+You can change the provider in one line, and **test the loop without a network**. `ScriptedProvider` keeps a real history and exercises every branch. The one thing that it cannot do is choose, which makes it useless as a model and ideal for testing everything around one.
 
 The translation is short, because the two formats are close relatives. The Anthropic adapter uses the same expression:
 
@@ -256,7 +258,7 @@ Four details hide in it:
 
 - **`entry.name` is the name in our catalogue,** and it may carry a prefix. The server knows the tool as `entry.tool_name` (Section 5).
 - **`input_schema` appears twice, by coincidence.** On the right it is the Python attribute, called `inputSchema` on the wire. On the left it is Claude's key. Another provider may call it something else.
-- **The description is the server's text, all of it.** The model reads it before any tool has run. Remember that for Section 8.
+- **The description is the server's text, all of it.** The model reads it before any tool has run.
 - **`annotations`, `title`, and `outputSchema` stay behind.** The model never sees the annotations. The gate does.
 
 <details>
@@ -271,6 +273,8 @@ format_tools entry for find_process, keys ['description', 'input_schema', 'name'
   input_schema: {"type": "object", "properties": {"name": {"title": "Name", "type": "string"}, "limit": {"default": 25, "title": "Limit", "type": "integer"}}, "required": ["name"], "title": "find_processArguments"}
 the same tool's wire keys: ['annotations', 'description', 'inputSchema', 'name', 'outputSchema', 'title']
 ```
+
+That was Python 3.12. From 3.13 on, Python itself removes the common indentation of a docstring, so the description has fewer spaces.
 
 </details>
 
@@ -324,17 +328,17 @@ $ mcp-host chat --provider anthropic
 One statement in the adapter's `send()` keeps the host responsive:
 
 ```python
-        response = await asyncio.to_thread(
-            self._client.messages.create,
-            model=self.model,
-            max_tokens=self.max_tokens,
-            system=system,
-            tools=tools,
-            messages=messages,
-        )
+            response = await asyncio.to_thread(
+                self._client.messages.create,
+                model=self.model,
+                max_tokens=self.max_tokens,
+                system=system,
+                tools=tools,
+                messages=messages,
+            )
 ```
 
-This client is synchronous. Called directly, it would block the event loop until the answer arrives, and every connection and timeout with it. The bare `input()` in post 10 had the same fault and the same cure.
+This client is synchronous. Called directly, it would block the event loop until the answer arrives, and every connection and timeout with it.
 
 ## 4. Parallel tool calls
 
@@ -369,7 +373,7 @@ Our code raises nothing. Claude's API would refuse the next request, with an err
 
 </details>
 
-That is why the real code files each outcome under its call's id, and rebuilds the list from `calls`. All results then travel in **one** message. `ScriptedProvider` and the Anthropic adapter write it in the same form:
+That is why the real code files each outcome under its call's position, and rebuilds the list from `calls`. All results then travel in **one** message. `ScriptedProvider` and the Anthropic adapter write it in the same form:
 
 ```python
         messages.append(
@@ -430,12 +434,12 @@ A server can also break the rules for names, because they are only a SHOULD. The
 ```
 dot:        ['docs.search', 'files.search']
 underscore: ['docs_search', 'files_search']
+with third: ['docs.search', 'files.search', 'third.files.search']
 ValueError: tool name 'group/search' from server 'bad' is not a legal MCP tool name (letters, digits, '_', '.', '-' only)
 ValueError: tool name 'my docs.search' from server 'my docs' is not a legal MCP tool name (letters, digits, '_', '.', '-' only)
-ValueError: two tools would be called 'files.search': one from server 'files', one from server 'third'
 ```
 
-The host then fails at the start, and names the server. That is kinder than a provider's error about a field that you have never seen. The second error is your own doing: a configuration key with a space is harmless until the day it becomes a prefix.
+The host then fails at the start, and names the server. The second error is your own doing: a configuration key with a space is harmless until the day it becomes a prefix.
 
 ### Qualify on collision, on both sides
 
@@ -462,11 +466,11 @@ Three things follow, and each has a test:
 - **The qualified form also works when it is not published.** The model may have seen `system-info.find_process` in an earlier turn. If `mini` then disconnects, the bare name returns, and the old one still finds its tool.
 - **An unknown name gives a result instead of a crash.** A model that invents a tool deserves another turn. `pool.call`, used directly, even lists what exists: `TOOL FAILED (teleport): no such tool. Available tools: get_system_info, mini.find_process, ping, system-info.find_process, terminate_process, watch_cpu`.
 
-> **Watch out.** A prefix alone does not make names unique. A dot is legal in a tool's own name, so a third server can publish a tool that is literally called `files.search`. If the later one answered, that would be shadowing again. So the catalogue refuses such a pair, as the last error above shows.
+> **Watch out.** A dot is legal in a tool's own name, so a `third` server can publish a tool that is literally called `files.search`, and receive what was meant for `files`. So a name that begins with another server's key gets a prefix too, as the third line above shows. If two names are still equal, the host refuses to start.
 
-### Opening and refreshing them all at once
+### Opening them, and refreshing all at once
 
-`open_pool` holds all connections in one `AsyncExitStack`. If the third server fails to start, the first two are still shut down properly, and if one shutdown raises, the rest still run. `ServerPool.refresh` asks all servers for their tools at the same time, so that a slow one does not hold up the others.
+`open_pool` opens the servers one after another and holds all connections in one `AsyncExitStack`. If the third server fails to start, the first two are still shut down properly, and if one shutdown raises, the rest still run. `ServerPool.refresh` asks all servers for their tools at the same time, so you wait only for the slowest. The command line gives every answer 60 seconds. If a server stays silent, the start fails after little more than a minute, and names the server.
 
 **One block for all connections has a price.** We stopped one of two servers and let the loop go on. A stdio server took only its own calls with it: they came back as `TOOL FAILED`, and the other server went on answering. A lost Streamable HTTP server ended the whole block with an `ExceptionGroup`, as [post 10](mcp-010) warned, and the healthy connection was closed too. So a host for remote servers should give each connection a task, a block, and a handler of its own.
 
@@ -636,7 +640,7 @@ destructive, 'never' once
 
 You may say "always" to a deletion, and the host politely forgets it. If you say "never", that holds for the rest of the session. Approving one deletion is a decision. Approving every future one with a single keystroke is an accident waiting for its day. To ask again is the cheap mistake, and to run something that you refused is the expensive one. Two tests hold this in place, `test_allow_always_is_not_honored_for_a_destructive_tool` and `test_a_destructive_denial_is_still_remembered`.
 
-If you want the other behaviour, there is `PermissionPolicy(remember_destructive=True)`. Then at least somebody had to write it down.
+If you want the other behaviour, there is `PermissionPolicy(remember_destructive=True)`.
 
 **The host forgets only what it recognises.** If a server marks a deleting tool `destructiveHint: false`, your "always" is kept. For a server that you do not trust, answer `y` and never `a`.
 
@@ -686,7 +690,7 @@ $ mcp-host call terminate_process --args '{"pid": 999999}'
     arguments: {'pid': 999999}
     WARNING: the server marks this tool as destructive.
     allow? [y]es / [a]lways / [n]o / [N]ever: 
-[server asks] Terminate process 999999 (unknown)? This cannot be undone.
+[system-info asks] Terminate process 999999 (unknown)? This cannot be undone.
   answer? [y/N/c to cancel]   Confirm that this process should be terminated.:   Optional note recorded in the server log.: [ok] terminate_process
   (text) No process with pid 999999 is running.
   structured: {
@@ -796,30 +800,13 @@ Two things are missing, and a production host needs an answer for each:
 - **There is no token accounting.** The loop bounds the rounds only, and the history grows for as long as the session lasts. You would count tokens, drop or summarise old turns, and cut oversized results. We name no threshold, because we would have to invent one.
 - **There is no streaming.** `send()` returns a complete reply. Streaming is a feature of the provider, and it meets the gate: text can appear while it is written, but a tool call has to wait for its approval.
 
-Planning, retries, memory, and several models at once are the work of a fuller agent harness, and outside this series.
+Planning, retries, and memory are outside this series.
 
 ## 10. Make it run: the project, the demo, and the scripts behind this post
 
-The project is in the [code panel](codebox). Its 93 tests cover posts 10 and 11. Those that need a server connect to it in memory, and a stand-in replaces the `anthropic` package.
+The project is in the [code panel](codebox). Its 180 tests cover posts 10 and 11. Those that need a server connect to it in memory, and a stand-in replaces the `anthropic` package.
 
-<details>
-<summary>Show the test run</summary>
-
-`uv run --extra dev pytest`, on a busy Windows machine. The seconds vary:
-
-```
-tests\test_catalog.py ..................                                 [ 19%]
-tests\test_client.py ......................                              [ 43%]
-tests\test_permissions.py ..........................                     [ 70%]
-tests\test_providers.py ............                                     [ 83%]
-tests\test_results.py ...............                                    [100%]
-
-============================= 93 passed in 40.12s =============================
-```
-
-</details>
-
-Seven scripts print the other outputs in this post. Press Run on any of them. Each starts the servers that it needs and stops them again, and none needs a host, a key, or a network. They ran with `mcp[cli]==2.3.0`.
+Seven scripts print the other outputs in this post. Press Run on any of them. Each starts the servers that it needs and stops them again, and none needs a host, a key, or a network.
 
 - [`cli_demo.py`](codebox): the command line's `demo`, the whole loop at a glance. Start here (Section 9).
 - [`loop_rounds.py`](codebox): a mixed reply, the round cap, and a parallel round (Sections 2 and 4).
@@ -935,5 +922,5 @@ A last look at the traps, each of which you have now met:
 
 ## What to read next
 
-- **[Post 12 - Testing and debugging MCP](mcp-012):** how the 93 tests behind this post run in seconds without a subprocess, and how to read the messages when a host and a server disagree.
+- **[Post 12 - Testing and debugging MCP](mcp-012):** how the 180 tests behind this post run in seconds without a subprocess, and how to read the messages when a host and a server disagree.
 - **[Post 19 - Security: the attacks the protocol does not stop](mcp-019):** Section 8 at full length, with the checklist for the author of a host.

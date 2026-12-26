@@ -26,4 +26,6 @@ logging.basicConfig(
 
 log = logging.getLogger("system-info")
 
-mcp = MCPServer("system-info", request_state_security=request_state_security())
+# The SDK does not look the version up: without the argument it sends an empty string.
+# A test compares it with pyproject.toml.
+mcp = MCPServer("system-info", version="0.2.0", request_state_security=request_state_security())

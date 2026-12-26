@@ -76,7 +76,16 @@ class StandIn:
             raise asyncio.TimeoutError  # what asyncpg raises when command_timeout runs out
 
     async def execute(self, sql: str, *args) -> str:
-        return "CREATE" if sql.lstrip().startswith("CREATE") else "UPDATE 1"
+        return "CREATE"
+
+    async def prepare(self, sql: str):
+        return self  # the write path runs the change as a prepared statement
+
+    async def fetch(self) -> list:
+        return []
+
+    def get_statusmsg(self) -> str:
+        return "UPDATE 1"
 
     async def fetchval(self, sql: str, *args) -> int:
         entry, self.next_id = self.next_id, self.next_id + 1

@@ -113,6 +113,24 @@ class Transaction:
         return False
 
 
+class Statement:
+    """A prepared statement: `fetch` runs it, and the tag can be read afterwards."""
+
+    def __init__(self, store: Store, text: str) -> None:
+        self.store = store
+        self.text = text
+
+    async def fetch(self) -> list:
+        if self.text == self.store.fail_statement:
+            self.store.step(f'run("{self.text}") raises InsufficientPrivilegeError')
+            raise asyncpg.InsufficientPrivilegeError("permission denied for table orders")
+        self.store.step(f'run("{self.text}") returns {TAGS[self.text]!r}')
+        return []
+
+    def get_statusmsg(self) -> str:
+        return TAGS[self.text]
+
+
 class Connection:
     def __init__(self, store: Store, read_only: bool) -> None:
         self.store = store
@@ -124,15 +142,11 @@ class Connection:
 
     async def execute(self, sql: str, *args) -> str:
         text = " ".join(sql.split())
-        if text.startswith("CREATE"):
-            self.store.step(f"execute({text[:48]}...)")
-            return "CREATE TABLE"
-        if text == self.store.fail_statement:
-            self.store.step(f'execute("{text}") raises InsufficientPrivilegeError')
-            raise asyncpg.InsufficientPrivilegeError("permission denied for table orders")
-        tag = TAGS[text]
-        self.store.step(f'execute("{text}") returns {tag!r}')
-        return tag
+        self.store.step(f"execute({text[:48]}...)")
+        return "CREATE TABLE"
+
+    async def prepare(self, sql: str) -> Statement:
+        return Statement(self.store, sql)
 
     async def fetchval(self, sql: str, *args) -> int:
         success = args[4]

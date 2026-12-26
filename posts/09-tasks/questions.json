@@ -326,7 +326,7 @@
       "answer": {
         "model": "`progressToken`, a `_meta` key without a prefix.",
         "accept": [
-          "(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|might|not sure|unsure|i think|i guess)\\b)(?![\\s\\S]*\\b(?:not|no|never|without)\\s+(?:a\\s+|the\\s+)?`?progress[\\s_-]?token)(?![\\s\\S]*\\bprogress[\\s_-]?token`?\\s+(?:is\\s+)?(?:not|isn't|never)\\b)^[\\s\\S]{0,200}\\bprogress[\\s_-]?token\\b[\\s\\S]{0,200}$"
+          "^(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|might|not sure|unsure|i think|i guess)\\b)(?![\\s\\S]*\\b(?:not|no|never|without)\\s+(?:a\\s+|the\\s+)?`?progress[\\s_-]?token)(?![\\s\\S]*\\bprogress[\\s_-]?token`?\\s+(?:is\\s+)?(?:not|isn['\\u2018\\u2019]t|never)\\b)[\\s\\S]{0,200}\\bprogress[\\s_-]?token\\b[\\s\\S]{0,200}$"
         ]
       },
       "explanation": "The client asks for progress by putting a `progressToken` into `_meta`. The notifications then travel on the response stream of that request. The SDK client adds the token when you pass a `progress_callback` to `call_tool`, as `progress_today.py` does.",
@@ -355,7 +355,7 @@
       "answer": {
         "model": "A JSON-RPC error: Missing Required Client Capability, code `-32021`. Its `data.requiredCapabilities` names the tasks extension.",
         "accept": [
-          "^(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|might|not sure|unsure|i think|i guess)\\b)(?![\\s\\S]*\\b(?:(?<!not )(?<!n't )(?<!never )returns? the task|answers?(?: the (?:poll|request|tasks/get))? normally|(?<!not )succeeds|(?<!not )works)\\b)(?![\\s\\S]*\\b(?:not|no|never)\\s+(?:a\\s+|an\\s+|the\\s+)?(?:-?\\s?32021|missing))(?=[\\s\\S]*(?:-?\\s?32021|missing[\\s_-]+required[\\s_-]+(?:client[\\s_-]+)?capabilit|missingrequiredclientcapability))[\\s\\S]{3,400}$"
+          "^(?![\\s\\S]*\\b(?:maybe|perhaps|probably|possibly|might|not sure|unsure|i think|i guess)\\b)(?![\\s\\S]*\\b(?:(?<!not )(?<!n['\\u2018\\u2019]t )(?<!never )returns? the task|answers?(?: the (?:poll|request|tasks/get))? normally|(?<!not )succeeds|(?<!not )works)\\b)(?![\\s\\S]*\\b(?:not|no|never)\\s+(?:a\\s+|an\\s+|the\\s+)?(?:-?\\s?32021|missing))(?=[\\s\\S]*(?:-?\\s?32021|missing[\\s_-]+required[\\s_-]+(?:client[\\s_-]+)?capabilit|missingrequiredclientcapability))[\\s\\S]{3,400}$"
         ]
       },
       "explanation": "The extension has to be declared on each task request: `tasks/get`, `tasks/update`, and `tasks/cancel`. If it is missing, the server must answer with Missing Required Client Capability, code `-32021`. In the post's run, the SDK's helper returned that code, with `requiredCapabilities` naming `io.modelcontextprotocol/tasks`.",

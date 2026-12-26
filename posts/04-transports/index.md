@@ -123,7 +123,7 @@ exit code 0 after stdin was closed
 stderr carried: ['INFO whoami called']
 ```
 
-That is the entire transport. `Windows 10` is simply the machine on which we ran it. Look at the last line: the log record took the other pipe, and no frame was disturbed.
+That is the entire transport. `Windows 10` is the machine on which we ran it. Look at the last line: the log record took the other pipe, and no frame was disturbed.
 
 > **Good to know.** If you start such a server by hand in a terminal, nothing happens. It prints nothing and seems to hang. It is waiting for a frame on standard input, and that is correct. End of file stops it: Ctrl+D, or Ctrl+Z and Enter on Windows.
 
@@ -258,7 +258,7 @@ The `\r` is a detail of Windows. Python turns each `\n` on standard output into 
 
 > **Watch out.** Do not count on being saved. The SDK's source calls this redirection best-effort, and where it is not possible, the frames go through the ordinary pipe, as they always did in version 1. Other SDKs may do nothing of the kind. Our client logged the bad line, skipped it, and carried on. That was generous, and another client may treat the same line as a broken connection.
 
-It need not be your own `print()` either. A library's deprecation notice, a progress bar, or a forgotten `breakpoint()` writes to the same place. So does a child process that you start without a `stdout=` argument.
+It need not be your own `print()` either. A library's start-up greeting, a debugging line left in a dependency, or a forgotten `breakpoint()` writes to the same place. So does a child process that you start without a `stdout=` argument.
 
 ### The repair, and a cheap check
 
@@ -507,7 +507,7 @@ Saying things twice is convenient, until the two copies differ.
 
 A request arrives with `Mcp-Name: get_weather` in the header and `"name": "whoami"` in the body. As post 03 said, a server that reads the body **must** refuse it, with `400 Bad Request` and the code `-32020` (`HeaderMismatch`).
 
-> **Predict first.** That looks strict. The body is the source of truth, and both tools exist. What could go wrong if the server simply ran `whoami`?
+> **Predict first.** That looks strict. The body is the source of truth, and both tools exist. What could go wrong if the server ran `whoami` anyway?
 >
 > - **A.** Nothing. The rule only keeps the traffic tidy.
 > - **B.** The answer could go to the wrong client, because headers decide where it is sent.
@@ -848,7 +848,7 @@ The four scripts linked above are in the [code panel](codebox), and they print w
 <details>
 <summary>Using the two hello files as real servers</summary>
 
-On your own machine the scripts need only `mcp[cli]==2.3.0` and `httpx`. With `--serve`, the two hello files are the servers themselves. `stdio_hello.py --serve` is what a host's configuration would name (post 05). `http_hello.py --serve` listens until Ctrl+C, and says so on standard error:
+On your own machine the scripts need only `mcp[cli]==2.3.0` and `httpx`. Each of the two hello files is also the server itself when you add `--serve`. A host would start `stdio_hello.py --serve` ([post 05](mcp-005)). `http_hello.py --serve` listens until Ctrl+C, and says so on standard error:
 
 ```text
 INFO:     Application startup complete.
