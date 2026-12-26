@@ -1,6 +1,6 @@
 id: mcp-020
 slug: 20-authorization
-title: "20 - Authorization: OAuth 2.1 for MCP servers"
+title: "20 - Authorisation: OAuth 2.1 for MCP servers"
 summary: "What an MCP server has to check when several people can reach it: the metadata and the challenge that it publishes, the five checks of a token, 401 against 403, what a good token leaves open, and two attacks behind the fussy rules."
 date: 2026-07-26
 updated: 2026-12-24

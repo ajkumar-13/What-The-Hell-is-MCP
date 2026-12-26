@@ -1,4 +1,4 @@
-# 20 - Authorization: OAuth 2.1 for MCP servers
+# 20 - Authorisation: OAuth 2.1 for MCP servers
 
 > **TL;DR.** As soon as several people can reach a Model Context Protocol (MCP) server over HTTP, it has to decide whom to serve. MCP leaves the login to an existing standard, OAuth 2.1 ("Open Authorization"), so your server only has to check a token that somebody else issued. In this post we follow one request from its first refusal to its answer, and build those checks. What may surprise you is how much a perfectly genuine token leaves open.
 

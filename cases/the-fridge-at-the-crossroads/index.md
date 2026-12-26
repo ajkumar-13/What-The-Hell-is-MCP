@@ -249,6 +249,6 @@ A genuine pass answers the question "who issued this?" Ask the second question t
 
 ## What to read next
 
-- [Post 20 - Authorization: OAuth 2.1 for MCP servers](mcp-020), if you agreed with Oskar about the genuine pass. Its Section 5 goes through the five checks that each token has to pass.
+- [Post 20 - Authorisation: OAuth 2.1 for MCP servers](mcp-020), if you agreed with Oskar about the genuine pass. Its Section 5 goes through the five checks that each token has to pass.
 - [Post 21 - Deploying to production: containers, scaling, and observability](mcp-021), if the green lights convinced you. It shows what a health check can miss, and what else belongs to one copy alone.
 - [Post 23 - Project 4: One server, every client](mcp-023) opens Part VI, where one server meets six different hosts.

@@ -57,7 +57,7 @@ After this part a reader has built three projects whose refusals, approvals, and
 After this part a reader can name every attack class by where it crosses the trust boundary, validate a token for an audience that is the server itself, containerise a server behind a round-robin load balancer, and publish it to the registry.
 
 19. [19 - Security: the attacks the protocol does not stop](mcp-019)
-20. [20 - Authorization: OAuth 2.1 for MCP servers](mcp-020)
+20. [20 - Authorisation: OAuth 2.1 for MCP servers](mcp-020)
 21. [21 - Deploying to production: containers, scaling, and observability](mcp-021)
 22. [22 - Publishing: the registry, server.json, and MCPB bundles](mcp-022)
 
